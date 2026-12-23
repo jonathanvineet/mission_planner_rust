@@ -44,9 +44,10 @@ own small input structs; `mp-core` / `mp-app` convert into them.
 // mp-mavlink
 pub enum ConnectionSpec { Serial { port: String, baud: u32 }, SerialAuto { port: String }, UdpServer { bind: SocketAddr },
     UdpClient { remote: SocketAddr }, TcpClient { remote: SocketAddr }, TcpServer { bind: SocketAddr }, TlogPlayback { path: PathBuf, speed: f32 } }
-pub type MavMsg = mavlink::ardupilotmega::MavMessage;
+pub type MavMsg = mavlink::dialects::ardupilotmega::MavMessage;
 pub struct Frame { pub header: mavlink::MavHeader, pub msg: MavMsg, pub link_id: u32, pub rx_time: std::time::Instant }
-pub struct Link { /* spawn worker; */ }
+// Implemented: MavTransport trait, Frame, MavMsg, Broadcaster, memory_pair() -> (MemoryLink, MemoryLink) in crates/mp-mavlink/src/lib.rs.
+pub struct Link { /* spawn worker; implements MavTransport */ }
 impl Link { pub fn open(spec: ConnectionSpec, cfg: LinkConfig) -> Result<Link, LinkError>;
     pub fn send(&self, msg: &MavMsg) -> Result<(), LinkError>; pub fn subscribe(&self) -> crossbeam_channel::Receiver<Frame>;
     pub fn stats(&self) -> LinkStats; pub fn close(self); }
