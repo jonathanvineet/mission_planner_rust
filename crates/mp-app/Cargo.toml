@@ -1,0 +1,29 @@
+[package]
+name = "mp-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mp-mavlink.workspace = true
+mp-core.workspace = true
+mp-geo.workspace = true
+mp-gnssdenied.workspace = true
+mp-sim.workspace = true
+mp-logs.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_plot.workspace = true
+walkers.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+env_logger.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+
+[[bin]]
+name = "missionplanner-rs"
+path = "src/main.rs"

@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/jonathanvineet/mission_planner_rust"
+rust-version = "1.85"
+
+[workspace.dependencies]
+mp-mavlink = { path = "crates/mp-mavlink" }
+mp-core = { path = "crates/mp-core" }
+mp-geo = { path = "crates/mp-geo" }
+mp-gnssdenied = { path = "crates/mp-gnssdenied" }
+mp-sim = { path = "crates/mp-sim" }
+mp-logs = { path = "crates/mp-logs" }
+mavlink = { version = "0.21", default-features = false, features = ["std", "dialect-ardupilotmega", "dialect-common", "transport-tcp", "transport-udp", "transport-direct-serial", "serde"] }
+serialport = "4.10"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+crossbeam-channel = "0.5"
+parking_lot = "0.13"
+log = "0.4"
+env_logger = "0.11"
+anyhow = "1"
+eframe = "0.38"
+egui = "0.38"
+egui_plot = "0.39"
+walkers = "0.68"
+quick-xml = "0.38"
+rand = "0.9"
+rand_distr = "0.5"
+nalgebra = "0.34"
+proptest = "1"
+approx = "0.5"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2
