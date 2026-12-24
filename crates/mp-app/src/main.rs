@@ -12,11 +12,16 @@ fn main() -> eframe::Result<()> {
     let viewport = egui::ViewportBuilder::default()
         .with_title("Mission Planner RS")
         .with_inner_size([size[0].max(800.0), size[1].max(600.0)])
-        .with_min_inner_size([800.0, 600.0]);
+        .with_min_inner_size([800.0, 600.0])
+        .with_icon(std::sync::Arc::new(mp_app::icon::app_icon()));
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         "Mission Planner RS",
         options,
-        Box::new(move |_cc| Ok(Box::new(MpApp::new(Box::new(DemoBackend::spawn()), store, true)))),
+        Box::new(move |_cc| {
+            let mut app = MpApp::new(Box::new(DemoBackend::spawn()), store, true);
+            app.set_speech(mp_app::speech::platform_default());
+            Ok(Box::new(app))
+        }),
     )
 }

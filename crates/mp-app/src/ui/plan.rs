@@ -405,6 +405,9 @@ fn plan_map(ui: &mut Ui, app: &mut MpApp) {
         map::draw_home(&p, hs);
         if v.connected {
             map::draw_vehicle(&p, map::to_screen(proj, v.lat, v.lon), v.heading_deg, MP_GREEN);
+            if app.settings.show_adsb {
+                map::draw_adsb(&p, proj, &snap.adsb, v.alt_amsl as f64, &units);
+            }
         }
         if resp.clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
