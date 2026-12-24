@@ -96,6 +96,7 @@ impl LiveConfig {
         c.hooks.sim = Some(Box::new(crate::sim_hook::SimHook::new()));
         c.hooks.gnss = Some(Box::new(crate::gnss_hook::GnssHook::new()));
         c.hooks.hw = Some(Box::new(crate::hw_hook::HwHook::default()));
+        c.hooks.extra.push(Box::new(crate::tools_hook::ToolsHook::new()));
         c
     }
 
@@ -132,7 +133,7 @@ impl LiveBackend {
             None => TerrainService::new(mp_geo::srtm::SrtmCache::in_memory(), None),
         };
         let (tx, rx) = crossbeam_channel::unbounded();
-        let w = Worker::new(cfg, rx, shared.clone(), terrain.cache());
+        let w = Worker::new(cfg, rx, shared.clone(), &terrain);
         let worker = match std::thread::Builder::new().name("mp:live-backend".into()).spawn(move || w.run()) {
             Ok(h) => Some(h),
             Err(e) => {

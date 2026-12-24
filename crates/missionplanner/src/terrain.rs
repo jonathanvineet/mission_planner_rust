@@ -80,6 +80,20 @@ impl TerrainService {
         self.cache.clone()
     }
 
+    /// Counts tiles currently held in memory (callable from other threads).
+    pub fn tile_counter(&self) -> impl Fn() -> usize + Send + Sync + 'static {
+        let tiles = self.tiles.clone();
+        move || tiles.read().values().filter(|t| t.is_some()).count()
+    }
+
+    /// Where heights come from (for status displays).
+    pub fn source(&self) -> String {
+        match &self.dir {
+            Some(d) => format!("SRTM ({})", d.display()),
+            None => "SRTM (memory)".to_string(),
+        }
+    }
+
     /// Directory tiles are read from.
     pub fn dir(&self) -> Option<&PathBuf> {
         self.dir.as_ref()

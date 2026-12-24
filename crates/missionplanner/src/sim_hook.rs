@@ -218,7 +218,7 @@ mod tests {
         assert!(h.handles(&Command::SimStop));
         assert!(!h.handles(&Command::Land));
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
         h.handle(Command::SimScenario("gps-jam-mid-mission".into()), &mut ctx);
         h.handle(Command::SimScenario("nope".into()), &mut ctx);
         h.handle(Command::SimInject(Injection::JamGps), &mut ctx);
@@ -237,7 +237,7 @@ mod tests {
         let mut h = SimHook::new();
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
         {
-            let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+            let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
             h.handle(Command::SimStart(VehicleType::Copter), &mut ctx);
         }
         assert!(at.is_some());
@@ -247,7 +247,7 @@ mod tests {
         h.fill_snapshot(&mut snap);
         assert!(snap.sim.running);
         let mut at2 = None;
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 1.0, events: &mut ev, attach: &mut at2, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 1.0, events: &mut ev, attach: &mut at2, disconnect: &mut dc };
         h.handle(Command::SimStop, &mut ctx);
         assert!(dc);
         assert!(!h.is_running());

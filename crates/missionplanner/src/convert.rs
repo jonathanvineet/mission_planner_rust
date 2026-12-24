@@ -431,6 +431,25 @@ pub fn entries_to_map(e: &[app::ParamEntry]) -> BTreeMap<String, f64> {
     e.iter().map(|p| (p.name.clone(), p.value)).collect()
 }
 
+/// mp-core inspector row → GUI entry.
+pub fn inspector_entry(r: mp_core::inspector::InspectorRow) -> app::InspectorEntry {
+    app::InspectorEntry { sysid: r.key.sysid, compid: r.key.compid, msgid: r.key.msgid, name: r.name, count: r.count, rate_hz: r.rate_hz as f32, fields: r.fields }
+}
+
+/// mp-core Quick values → GUI derived values.
+pub fn quick_derived(q: &mp_core::quick::QuickValues) -> app::QuickDerived {
+    app::QuickDerived {
+        dist_to_home_m: q.dist_to_home_m.unwrap_or(0.0) as f32,
+        dist_to_wp_m: q.dist_to_wp_m,
+        time_in_air_s: q.time_in_air_s as f32,
+        distance_travelled_m: q.distance_traveled_m as f32,
+        mah_used: q.battery_used_mah as f32,
+        mah_per_km: q.efficiency_mah_per_km.map(|v| v as f32),
+        range_left_m: q.km_left.map(|k| (k * 1000.0) as f32),
+        battery_time_left_s: q.battery_time_remaining_s.map(|v| v as f32),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

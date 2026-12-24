@@ -152,14 +152,19 @@ pub(crate) struct Worker {
     srtm: Arc<mp_geo::srtm::SrtmCache>,
     quick: mp_core::quick::QuickTracker,
     scripts: Vec<app::ScriptInfo>,
+    inspector_paused: bool,
+    terrain_enabled: bool,
+    terrain_tiles: Box<dyn Fn() -> usize + Send + Sync>,
+    terrain_source: String,
 }
 
 const TICK: Duration = Duration::from_millis(10);
 const MAX_PENDING_EVENTS: usize = 2000;
 
 impl Worker {
-    pub(crate) fn new(cfg: LiveConfig, rx: Receiver<Msg>, shared: Arc<Shared>, srtm: Arc<mp_geo::srtm::SrtmCache>) -> Worker {
+    pub(crate) fn new(cfg: LiveConfig, rx: Receiver<Msg>, shared: Arc<Shared>, terrain: &crate::terrain::TerrainService) -> Worker {
         let now = Instant::now();
+        let srtm = terrain.cache();
         let paths = cfg.metadata_paths.clone();
         let (mtx, mrx) = crossbeam_channel::bounded(1);
         let spawned = std::thread::Builder::new().name("mp:param-metadata".into()).spawn(move || {
@@ -193,6 +198,10 @@ impl Worker {
             srtm,
             quick: mp_core::quick::QuickTracker::new(),
             scripts: Vec::new(),
+            inspector_paused: false,
+            terrain_enabled: true,
+            terrain_tiles: Box::new(terrain.tile_counter()),
+            terrain_source: terrain.source(),
         }
     }
 
@@ -691,6 +700,44 @@ impl Worker {
                 });
                 self.jobs.push(Job::Unit { what, task });
             }
+            C::InspectorPause(p) => self.inspector_paused = p,
+            C::InspectorClear => self.shared.inspector.lock().clear(),
+            C::TerrainServerEnable(on) => {
+                self.terrain_enabled = on;
+                if on {
+                    if let Some(v) = self.vehicle() {
+                        self.start_terrain_server(&v);
+                    }
+                } else if let Some(mut t) = self.session.as_mut().and_then(|s| s.terrain.take()) {
+                    t.stop();
+                }
+            }
+            C::UploadScript(path) => {
+                let what = format!("Upload script {path}");
+                let Some(v) = self.need_vehicle(&what) else { return };
+                let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
+                let task = Task::spawn("script-upload", move |ctx| {
+                    let local = PathBuf::from(&path);
+                    let base = local.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                    let bytes = std::fs::read(&local)?;
+                    mgr.upload_blocking(ctx, &base, &bytes)?;
+                    Ok(())
+                });
+                self.jobs.push(Job::Unit { what, task });
+            }
+            C::DeleteScript(name) => {
+                let what = format!("Delete script {name}");
+                let Some(v) = self.need_vehicle(&what) else { return };
+                let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
+                let task = Task::spawn("script-delete", move |ctx| mgr.delete_blocking(ctx, &name));
+                self.jobs.push(Job::Unit { what, task });
+            }
+            C::RestartScripting => {
+                let Some(v) = self.need_vehicle("Restart scripting") else { return };
+                let cmds = v.commands().clone();
+                let task = Task::spawn("script-restart", move |_ctx| mp_core::scripts::restart_scripting(&cmds).wait().map(|_| ()));
+                self.jobs.push(Job::Unit { what: "Restart scripting".into(), task });
+            }
             other => {
                 let what = owner_of(&other).unwrap_or("this feature");
                 let text = format!("The {what} is not available in this build");
@@ -702,15 +749,17 @@ impl Worker {
         }
     }
 
-    fn hook_ctx_parts(&self) -> (Option<Arc<Vehicle>>, Option<Arc<dyn MavTransport>>, f64) {
-        (self.vehicle(), self.session.as_ref().map(|s| s.transport.clone()), self.time_s())
+    #[allow(clippy::type_complexity)]
+    fn hook_ctx_parts(&self) -> (Option<Arc<Vehicle>>, Vec<Arc<Vehicle>>, Option<Arc<dyn MavTransport>>, f64) {
+        let all = self.session.as_ref().map(|s| s.vehicles.vehicles()).unwrap_or_default();
+        (self.vehicle(), all, self.session.as_ref().map(|s| s.transport.clone()), self.time_s())
     }
 
     fn run_hook(&mut self, i: usize, cmd: Command) {
-        let (vehicle, transport, time_s) = self.hook_ctx_parts();
+        let (vehicle, vehicles, transport, time_s) = self.hook_ctx_parts();
         let (mut attach, mut disconnect) = (None, false);
         if let Some(h) = self.cfg.hooks.iter_mut().nth(i) {
-            let mut ctx = HookContext { vehicle, transport, time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
+            let mut ctx = HookContext { vehicle, vehicles, transport, time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
             h.handle(cmd, &mut ctx);
         }
         self.apply_hook_requests(attach, disconnect);
@@ -830,7 +879,9 @@ impl Worker {
             match s.frames.try_recv() {
                 Ok(f) => {
                     self.adsb.handle(&f.msg, now);
-                    self.shared.inspector.lock().observe(&f);
+                    if !self.inspector_paused {
+                        self.shared.inspector.lock().observe(&f);
+                    }
                 }
                 Err(_) => break,
             }
@@ -872,13 +923,36 @@ impl Worker {
                 if self.cfg.auto_fetch_params {
                     self.start_param_fetch(&v);
                 }
-                let terrain: Arc<dyn mp_geo::srtm::Terrain + Send + Sync> = self.srtm.clone();
-                let server = mp_core::terrain::TerrainServer::start(v.conn().clone(), terrain, mp_core::terrain::TerrainConfig::default());
-                if let Some(s) = &mut self.session {
-                    s.terrain = Some(server);
+                if self.terrain_enabled {
+                    self.start_terrain_server(&v);
                 }
             }
         }
+    }
+
+    fn start_terrain_server(&mut self, v: &Arc<Vehicle>) {
+        let terrain: Arc<dyn mp_geo::srtm::Terrain + Send + Sync> = self.srtm.clone();
+        let server = mp_core::terrain::TerrainServer::start(v.conn().clone(), terrain, mp_core::terrain::TerrainConfig::default());
+        if let Some(s) = &mut self.session {
+            if let Some(mut old) = s.terrain.replace(server) {
+                old.stop();
+            }
+        }
+    }
+
+    fn terrain_status(&self) -> app::TerrainServerStatus {
+        let mut t = app::TerrainServerStatus { enabled: self.terrain_enabled, source: self.terrain_source.clone(), tiles_cached: (self.terrain_tiles)(), ..Default::default() };
+        if let Some(srv) = self.session.as_ref().and_then(|s| s.terrain.as_ref()) {
+            let st = srv.stats();
+            t.requests_served = st.requests;
+            t.blocks_sent = st.blocks_sent;
+            t.requests_dropped = st.ignored_busy + st.blocks_missing;
+            if let Some(r) = srv.last_report() {
+                t.checks = 1;
+                t.last_request = Some(app::GeoPoint { lat: r.lat, lon: r.lon, alt: f64::from(r.terrain_height) });
+            }
+        }
+        t
     }
 
     fn poll_jobs(&mut self) {
@@ -912,7 +986,7 @@ impl Worker {
                 None => return Some(Job::Unit { what, task }),
                 Some(r) => {
                     let text = r.as_ref().err().map(convert::err_text).unwrap_or_else(|| "done".into());
-                    let refresh = what.starts_with("Run script") || what.starts_with("Stop script");
+                    let refresh = ["Run script", "Stop script", "Upload script", "Delete script", "Restart scripting"].iter().any(|p| what.starts_with(p));
                     self.result(what, r.is_ok(), text);
                     if refresh {
                         self.command(Command::RefreshScripts);
@@ -1098,10 +1172,10 @@ impl Worker {
         if self.cfg.hooks.is_empty() {
             return;
         }
-        let (vehicle, transport, time_s) = self.hook_ctx_parts();
+        let (vehicle, vehicles, transport, time_s) = self.hook_ctx_parts();
         let (mut attach, mut disconnect) = (None, false);
         for h in self.cfg.hooks.iter_mut() {
-            let mut ctx = HookContext { vehicle: vehicle.clone(), transport: transport.clone(), time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
+            let mut ctx = HookContext { vehicle: vehicle.clone(), vehicles: vehicles.clone(), transport: transport.clone(), time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
             h.tick(&mut ctx);
         }
         self.apply_hook_requests(attach, disconnect);
@@ -1184,6 +1258,11 @@ impl Worker {
         snap.log_download = self.log_download;
         let own = state.as_ref().and_then(|s| s.position.as_ref()).map(|p| (p.lat, p.lon, f64::from(p.alt_msl)));
         snap.adsb = self.adsb.list(now, own);
+        snap.terrain = self.terrain_status();
+        snap.inspector = app::InspectorStatus { entries: self.shared.inspector.lock().rows(now).into_iter().map(convert::inspector_entry).collect(), paused: self.inspector_paused };
+        if state.is_some() {
+            snap.quick = convert::quick_derived(&self.shared.quick.lock());
+        }
         for h in self.cfg.hooks.iter() {
             h.fill_snapshot(&mut snap);
         }

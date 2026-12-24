@@ -788,7 +788,7 @@ mod tests {
         assert!(!h.handles(&Command::Arm { arm: true, force: false }));
         assert!(!h.handles(&Command::Land));
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
         h.handle(Command::SetSourceSet(2), &mut ctx);
         h.handle(Command::HandTestStart, &mut ctx);
         h.handle(Command::HandTestNext, &mut ctx);
@@ -800,7 +800,7 @@ mod tests {
         assert_eq!(ev.iter().filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. })).count(), 4);
         h.alert(1.0, UiAlert::Warning, "x");
         let id = h.alerts[0].id;
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
         h.handle(Command::AcknowledgeAlert(id), &mut ctx);
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
@@ -808,7 +808,7 @@ mod tests {
         assert_eq!(snap.gnss.fallback_policy, UiPolicy::Land);
         assert!(!snap.checklist.is_empty());
         assert!(!snap.wizard.is_empty());
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
         h.handle(Command::ClearAlerts, &mut ctx);
         assert!(h.alerts.is_empty());
         // degraded GNSS blocks arming under RequireGnss

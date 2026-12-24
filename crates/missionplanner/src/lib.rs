@@ -18,6 +18,7 @@ mod live;
 pub mod net;
 pub mod sim_hook;
 pub mod terrain;
+pub mod tools_hook;
 mod worker;
 
 

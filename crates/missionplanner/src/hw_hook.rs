@@ -1205,7 +1205,7 @@ mod tests {
 
     fn run<F: FnMut(&mut HwHook, &mut HookContext<'_>)>(h: &mut HwHook, ev: &mut Vec<app::BackendEvent>, mut f: F) -> bool {
         let (mut at, mut dc) = (None, false);
-        let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: ev, attach: &mut at, disconnect: &mut dc };
         f(h, &mut ctx);
         dc
     }

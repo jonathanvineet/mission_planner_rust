@@ -148,6 +148,23 @@ fn fake_autopilot_end_to_end() {
     fake.inject(&MavMessage::STATUSTEXT(mp_core::dialect::STATUSTEXT_DATA { severity: mp_core::dialect::MavSeverity::MAV_SEVERITY_WARNING, text: chars50("Hello from fake"), ..Default::default() }));
     assert!(b.wait_snapshot(T, |s| s.messages.iter().any(|m| m.text == "Hello from fake")));
 
+    // MAVLink inspector, Quick derived values and terrain-server status
+    assert!(b.wait_snapshot(T, |s| s.inspector.entries.iter().any(|e| e.name == "HEARTBEAT" && e.count > 0)));
+    assert!(b.wait_snapshot(T, |s| s.terrain.enabled && s.quick.time_in_air_s >= 0.0));
+    b.send(Command::InspectorPause(true));
+    assert!(b.wait_snapshot(T, |s| s.inspector.paused));
+    b.send(Command::InspectorClear);
+    assert!(b.wait_snapshot(T, |s| s.inspector.entries.is_empty()));
+    b.send(Command::InspectorPause(false));
+    b.send(Command::TerrainServerEnable(false));
+    assert!(b.wait_snapshot(T, |s| !s.terrain.enabled && !s.inspector.paused));
+    b.send(Command::TerrainServerEnable(true));
+    assert!(b.wait_snapshot(T, |s| s.terrain.enabled));
+    // tools hook is not installed in the test config: a clean refusal
+    b.send(Command::SwarmArmAll(true));
+    let (ok, text) = result_for(&b, "SwarmArmAll");
+    assert!(!ok && text.contains("swarm"), "{text}");
+
     // tlog recording needs a real link
     b.send(Command::StartTlogRecording);
     assert!(!result_for(&b, "Record tlog").0);
@@ -304,4 +321,25 @@ fn sim_gps_jam_and_source_switch() {
     b.send(Command::SimStop);
     assert!(result_for(&b, "Stop simulator").0);
     assert!(b.wait_snapshot(T, |s| !s.sim.running && s.link.state == LinkState::Disconnected));
+}
+
+#[test]
+fn tools_swarm_against_fake_autopilot() {
+    let (gcs, fake) = FakeAutopilot::spawn_pair(FakeConfig { custom_mode: 4, ..Default::default() });
+    let mut cfg = LiveConfig::for_tests();
+    cfg.hooks.extra.push(Box::new(crate::tools_hook::ToolsHook::new()));
+    let b = LiveBackend::spawn(cfg);
+    b.attach_transport(gcs, "fake autopilot");
+    assert!(b.wait_snapshot(T, |s| s.swarm.vehicles.len() == 1 && s.swarm.vehicles[0].lat != 0.0), "{:?}", b.snapshot().swarm);
+    b.send(Command::SwarmArmAll(true));
+    let (ok, text) = result_for(&b, "Arm all");
+    assert!(ok, "{text}");
+    assert!(b.wait_snapshot(T, |s| s.swarm.vehicles[0].armed));
+    b.send(Command::SwarmSetModeAll("Loiter".into()));
+    let (ok, text) = result_for(&b, "Set mode all");
+    assert!(ok, "{text}");
+    b.send(Command::SwarmSetLeader(1));
+    b.send(Command::SwarmFollow(true));
+    assert!(b.wait_snapshot(T, |s| s.swarm.following && s.swarm.leader == Some(1)));
+    drop(fake);
 }

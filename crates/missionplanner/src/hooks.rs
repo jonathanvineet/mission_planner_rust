@@ -24,6 +24,8 @@ use mp_core::{MavTransport, Vehicle};
 pub struct HookContext<'a> {
     /// Currently selected vehicle session (None while disconnected / before the first heartbeat).
     pub vehicle: Option<Arc<Vehicle>>,
+    /// Every vehicle seen on the link (swarm, multi-vehicle tools).
+    pub vehicles: Vec<Arc<Vehicle>>,
     /// The vehicle-side transport (the link manager), for raw MAVLink.
     pub transport: Option<Arc<dyn MavTransport>>,
     /// Seconds since the backend started.
@@ -124,6 +126,9 @@ pub fn owner_of(cmd: &Command) -> Option<&'static str> {
         C::CanStartBus(_) | C::CanRefreshNodes | C::CanRestartNode(_) | C::CanReadNodeParams(_) | C::CanSetNodeParam { .. } | C::CanUpdateFirmware { .. } => "DroneCAN",
         C::TrackerConnect(_) | C::TrackerDisconnect | C::TrackerSetMode(_) | C::TrackerSetHomeHere | C::TrackerServoTest { .. } | C::TrackerSetParam { .. } => "antenna tracker",
         C::RefreshScripts | C::RunScript(_) | C::StopScript(_) => "scripting",
+        C::FollowMeStart(_) | C::FollowMeStop => "Follow-Me tool",
+        C::SwarmSetLeader(_) | C::SwarmSetFormation { .. } | C::SwarmFollow(_) | C::SwarmArmAll(_) | C::SwarmSetModeAll(_) | C::SwarmTakeoffAll(_) => "swarm tool",
+        C::GeotagLoad { .. } | C::GeotagEstimateOffset | C::GeotagSetOffset(_) | C::GeotagSetMode(_) | C::GeotagExport(_) => "geotag tool",
         _ => return None,
     })
 }
@@ -162,7 +167,7 @@ mod tests {
             assert_eq!(h.name(), "echo");
             assert!(!h.handles(&Command::Land));
             assert!(h.handles(&Command::SimStop));
-            let mut ctx = HookContext { vehicle: None, transport: None, time_s: 0.0, events: &mut events, attach: &mut attach, disconnect: &mut disc };
+            let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut events, attach: &mut attach, disconnect: &mut disc };
             h.handle(Command::SimStop, &mut ctx);
         }
         assert_eq!(events.len(), 2);
