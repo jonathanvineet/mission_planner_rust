@@ -96,14 +96,20 @@ fn main() {
         handle.control(SimControl::LoadScenario(sc));
     }
     let start = Instant::now();
+    let mut last_print = Instant::now();
     loop {
-        std::thread::sleep(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(200));
+        let done = args.duration.is_some_and(|d| start.elapsed().as_secs_f64() >= d) || !handle.is_running();
+        if !done && last_print.elapsed() < Duration::from_secs(5) {
+            continue;
+        }
+        last_print = Instant::now();
         let s = handle.snapshot();
         println!(
             "t={:7.1}s {:>9} armed={} alt={:6.1} err={:5.2}m gps={}/{} src={} ekf_pos={:.2}",
             s.t, s.mode, s.armed, -s.truth_ned[2], s.estimate_error_m, s.gps_fix, s.gps_sats, s.active_source_set, s.ekf.pos_horiz_variance
         );
-        if args.duration.is_some_and(|d| start.elapsed().as_secs_f64() >= d) || !handle.is_running() {
+        if done {
             break;
         }
     }

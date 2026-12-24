@@ -430,8 +430,7 @@ mod tests {
     fn gps_effects() {
         let (mut rng, mut s, mut p, o) = setup();
         let truth = RigidState::default();
-        let mut env = Environment::default();
-        env.gps_jam = 1.0;
+        let mut env = Environment { gps_jam: 1.0, ..Default::default() };
         s.update(0.0, 0.01, &truth, &env, &p, &o, 0.0, &mut rng);
         let g = s.gps.unwrap();
         assert_eq!(g.fix_type, 1);

@@ -181,7 +181,7 @@ impl CopterModel {
         let wdot = (torque - s.rates.cross(&iw) - s.rates * 0.002).component_div(&self.inertia);
         s.rates += wdot * dt;
         let dq = Quat::from_scaled_axis(s.rates * dt);
-        s.att = s.att * dq;
+        s.att *= dq;
         // translational
         let thrust_ned = s.att.transform_vector(&V3::new(0.0, 0.0, -total));
         let air = s.vel - wind;

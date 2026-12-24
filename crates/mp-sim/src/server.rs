@@ -928,10 +928,8 @@ impl SimServer {
                     self.send(m);
                 }
             }
-            MavMessage::TIMESYNC(d) => {
-                if d.tc1 == 0 {
-                    self.send(MavMessage::TIMESYNC(TIMESYNC_DATA { tc1: (self.sim.t * 1e9) as i64, ts1: d.ts1, ..Default::default() }));
-                }
+            MavMessage::TIMESYNC(d) if d.tc1 == 0 => {
+                self.send(MavMessage::TIMESYNC(TIMESYNC_DATA { tc1: (self.sim.t * 1e9) as i64, ts1: d.ts1, ..Default::default() }));
             }
             _ => {}
         }

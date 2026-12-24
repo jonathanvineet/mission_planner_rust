@@ -504,6 +504,21 @@ mod tests {
     }
 
     #[test]
+    fn deterministic_for_seed() {
+        let fly = |seed| {
+            let mut s = Sim::new(SimConfig { seed, ..Default::default() });
+            s.run_for(3.0);
+            s.set_mode(Mode::Guided).unwrap();
+            s.arm(false).unwrap();
+            s.takeoff(5.0).unwrap();
+            s.run_for(5.0);
+            (s.truth.pos, s.est.pos)
+        };
+        assert_eq!(fly(3), fly(3));
+        assert_ne!(fly(3).1, fly(4).1);
+    }
+
+    #[test]
     fn mode_and_arming_rejections() {
         let mut s = Sim::new(SimConfig::default());
         // no position yet
