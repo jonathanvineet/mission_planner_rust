@@ -56,6 +56,48 @@ pub enum ScenarioEvent {
     },
     /// Set a parameter.
     SetParam { name: String, value: f32 },
+    /// Inject ADS-B traffic (→ ADSB_VEHICLE): starts at an offset from the simulation origin and flies
+    /// a straight line for `duration_s` (0 = until removed).
+    AdsbTraffic {
+        icao: u32,
+        #[serde(default)]
+        callsign: String,
+        offset_n: f64,
+        offset_e: f64,
+        /// Altitude above the simulation origin (m).
+        alt_m: f64,
+        heading_deg: f64,
+        speed_m_s: f64,
+        #[serde(default)]
+        climb_m_s: f64,
+        #[serde(default)]
+        duration_s: f64,
+    },
+    /// Remove ADS-B traffic by ICAO address (0 = all).
+    AdsbClear { icao: u32 },
+}
+
+/// One simulated ADS-B aircraft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Traffic {
+    pub icao: u32,
+    pub callsign: String,
+    /// NED position at `t0` relative to the simulation origin.
+    pub start: [f64; 3],
+    pub vel: [f64; 3],
+    pub t0: f64,
+    pub until: Option<f64>,
+}
+
+impl Traffic {
+    /// NED position (relative to the simulation origin) at time `t`.
+    pub fn position(&self, t: f64) -> [f64; 3] {
+        let dt = (t - self.t0).max(0.0);
+        [self.start[0] + self.vel[0] * dt, self.start[1] + self.vel[1] * dt, self.start[2] + self.vel[2] * dt]
+    }
+    pub fn heading_deg(&self) -> f64 {
+        self.vel[1].atan2(self.vel[0]).to_degrees().rem_euclid(360.0)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,7 +162,7 @@ impl Scenario {
 
 /// Names of the built-in scenarios.
 pub fn builtin_names() -> &'static [&'static str] {
-    &["gps-jam-mid-mission", "slow-spoof-drift", "indoor-vio-only", "urban-canyon"]
+    &["gps-jam-mid-mission", "slow-spoof-drift", "indoor-vio-only", "urban-canyon", "adsb-crossing-traffic"]
 }
 
 fn ev(at_s: f64, event: ScenarioEvent) -> TimedEvent {
@@ -166,6 +208,15 @@ pub fn builtin(name: &str) -> Result<Scenario, ScenarioError> {
                 ev(20.0, MultipathStart { noise_m: 3.0 }),
                 ev(90.0, UrbanCanyonStop),
                 ev(90.0, MultipathStop),
+            ],
+        },
+        "adsb-crossing-traffic" => Scenario {
+            name: name.into(),
+            description: "Two ADS-B aircraft: a Cessna crossing 1 km north at 150 m from 10 s, and a helicopter approaching head-on from the east at 60 m from 20 s.".into(),
+            params: vec![],
+            events: vec![
+                ev(10.0, AdsbTraffic { icao: 0x7C1234, callsign: "VHABC".into(), offset_n: 1000.0, offset_e: -1500.0, alt_m: 150.0, heading_deg: 90.0, speed_m_s: 50.0, climb_m_s: 0.0, duration_s: 60.0 }),
+                ev(20.0, AdsbTraffic { icao: 0x7C5678, callsign: "RSCU1".into(), offset_n: 0.0, offset_e: 2000.0, alt_m: 60.0, heading_deg: 270.0, speed_m_s: 30.0, climb_m_s: 0.0, duration_s: 90.0 }),
             ],
         },
         other => return Err(ScenarioError::UnknownBuiltin(other.to_string())),
@@ -236,6 +287,9 @@ pub struct Environment {
     pub compass_until: Option<f64>,
     /// Parameter writes requested by events (drained by the simulator).
     pub pending_params: Vec<(String, f32)>,
+    /// ADS-B traffic currently flying.
+    #[serde(default)]
+    pub traffic: Vec<Traffic>,
 }
 
 impl Environment {
@@ -287,6 +341,19 @@ impl Environment {
                 self.compass_until = if *duration_s > 0.0 { Some(t + duration_s) } else { None };
             }
             SetParam { name, value } => self.pending_params.push((name.clone(), *value)),
+            AdsbTraffic { icao, callsign, offset_n, offset_e, alt_m, heading_deg, speed_m_s, climb_m_s, duration_s } => {
+                self.traffic.retain(|x| x.icao != *icao);
+                let h = heading_deg.to_radians();
+                self.traffic.push(Traffic {
+                    icao: *icao,
+                    callsign: if callsign.is_empty() { format!("SIM{:04X}", icao & 0xffff) } else { callsign.clone() },
+                    start: [*offset_n, *offset_e, -alt_m],
+                    vel: [speed_m_s * h.cos(), speed_m_s * h.sin(), -climb_m_s],
+                    t0: t,
+                    until: if *duration_s > 0.0 { Some(t + duration_s) } else { None },
+                });
+            }
+            AdsbClear { icao } => self.traffic.retain(|x| *icao != 0 && x.icao != *icao),
         }
     }
 
@@ -305,6 +372,7 @@ impl Environment {
             self.compass_offset_rad = 0.0;
             self.compass_until = None;
         }
+        self.traffic.retain(|x| x.until.is_none_or(|u| t < u));
     }
 
     /// Current spoof offset (NED, m).
@@ -425,5 +493,22 @@ duration_s = 2.0
         assert_eq!(e.urban_sat_loss, 0);
         e.apply(&ScenarioEvent::SetParam { name: "A".into(), value: 1.0 }, 0.0);
         assert_eq!(e.pending_params.len(), 1);
+        // ADS-B traffic
+        let tr = |icao, duration_s| ScenarioEvent::AdsbTraffic { icao, callsign: String::new(), offset_n: 100.0, offset_e: 0.0, alt_m: 50.0, heading_deg: 90.0, speed_m_s: 10.0, climb_m_s: 1.0, duration_s };
+        e.apply(&tr(1, 5.0), 100.0);
+        e.apply(&tr(2, 0.0), 100.0);
+        e.apply(&tr(2, 0.0), 101.0); // replaces
+        assert_eq!(e.traffic.len(), 2);
+        let p = e.traffic[0].position(102.0);
+        assert!((p[0] - 100.0).abs() < 1e-9 && (p[1] - 20.0).abs() < 1e-6 && (p[2] + 52.0).abs() < 1e-9);
+        assert!((e.traffic[0].heading_deg() - 90.0).abs() < 1e-6);
+        assert!(e.traffic[0].callsign.starts_with("SIM"));
+        e.update(106.0);
+        assert_eq!(e.traffic.len(), 1);
+        e.apply(&ScenarioEvent::AdsbClear { icao: 2 }, 107.0);
+        assert!(e.traffic.is_empty());
+        e.apply(&tr(3, 0.0), 108.0);
+        e.apply(&ScenarioEvent::AdsbClear { icao: 0 }, 108.0);
+        assert!(e.traffic.is_empty());
     }
 }

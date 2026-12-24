@@ -13,6 +13,8 @@ use crate::mission::MissionStore;
 use crate::params::ParamStore;
 use crate::physics::{Battery, CopterModel, MotorFrame, PlaneCmd, PlaneModel, RigidState, RoverCmd, RoverModel, SubCmd, SubModel, Turbulence, V3, VehicleKind};
 use crate::terrain::{self, TerrainFn};
+use crate::calibration::{AccelCal, MagCal};
+use crate::dataflash::{FlightRecorder, Sample};
 use crate::scenario::{Environment, Scenario, ScenarioRunner};
 use crate::sensors::{FrameError, Sensors};
 
@@ -75,7 +77,13 @@ pub struct Sim {
     pub cam_trigger_dist: f64,
     pub cam_count: u16,
     cam_last_pos: Option<V3>,
+    /// DataFlash logs of the simulated flights (one per arming).
+    pub recorder: FlightRecorder,
+    pub accel_cal: AccelCal,
+    pub mag_cal: MagCal,
     terrain: TerrainFn,
+    events_logged: usize,
+    was_armed: bool,
     scenario: Option<ScenarioRunner>,
     scenario_t0: f64,
     rng: StdRng,
@@ -147,6 +155,11 @@ impl Sim {
             cam_trigger_dist: 0.0,
             cam_count: 0,
             cam_last_pos: None,
+            recorder: FlightRecorder::new(),
+            accel_cal: AccelCal::default(),
+            mag_cal: MagCal::new([18.0, -42.0, 11.0]),
+            events_logged: 0,
+            was_armed: false,
             truth: RigidState { ground_d: -terrain(0.0, 0.0), pos: V3::new(0.0, 0.0, -terrain(0.0, 0.0)), on_ground: config.kind != VehicleKind::Sub, ..Default::default() },
             terrain,
             scenario: None,
@@ -275,6 +288,103 @@ impl Sim {
             }
         };
         self.battery.step(current, self.env.batt_sag_v, dt);
+        self.record();
+    }
+
+    fn record(&mut self) {
+        let armed = self.ap.armed;
+        if armed && !self.was_armed {
+            let params: Vec<(String, f32)> = self.params.iter().map(|p| (p.name.clone(), p.value)).collect();
+            self.recorder.start(self.t, &params, &format!("{:?}", self.config.kind));
+        }
+        for e in self.events.get(self.events_logged..).unwrap_or_default() {
+            if let ApEvent::StatusText(_, txt) = e {
+                self.recorder.message(self.t, txt);
+            }
+        }
+        self.events_logged = self.events.len();
+        if self.recorder.recording() {
+            let (roll, pitch, yaw) = self.truth.euler();
+            let g = self.sensors.gps.as_ref();
+            let est = self.est.global().unwrap_or(self.config.home);
+            let rep = self.est.report();
+            let vio = self.sensors.vio.latest().map(|r| ([r.pos.x, r.pos.y, r.pos.z], r.quality));
+            let sample = Sample {
+                t: self.t,
+                roll: roll.to_degrees(),
+                pitch: pitch.to_degrees(),
+                yaw: crate::geo::wrap_2pi(yaw).to_degrees(),
+                des_roll: roll.to_degrees(),
+                des_pitch: pitch.to_degrees(),
+                des_yaw: crate::geo::wrap_2pi(yaw).to_degrees(),
+                lat: est.lat,
+                lon: est.lon,
+                alt: est.alt,
+                rel_alt: self.relative_alt(),
+                gps_fix: g.map(|g| g.fix_type).unwrap_or(0),
+                gps_sats: g.map(|g| g.sats).unwrap_or(0),
+                gps_hdop: g.map(|g| g.hdop).unwrap_or(99.0),
+                gps_lat: g.map(|g| g.lla.lat).unwrap_or(0.0),
+                gps_lon: g.map(|g| g.lla.lon).unwrap_or(0.0),
+                gps_alt: g.map(|g| g.lla.alt).unwrap_or(0.0),
+                gps_spd: g.map(|g| g.vel.xy().norm()).unwrap_or(0.0),
+                volt: self.battery.voltage,
+                curr: self.battery.current,
+                curr_tot: self.battery.consumed_mah,
+                ekf_vel_var: f64::from(rep.velocity_variance),
+                ekf_pos_var: f64::from(rep.pos_horiz_variance),
+                ekf_hgt_var: f64::from(rep.pos_vert_variance),
+                ekf_mag_var: f64::from(rep.compass_variance),
+                source_set: self.est.active_set,
+                throttle: self.throttle(),
+                vio,
+                rcou: self.servo_pwm(),
+                mode: self.ap.mode.custom_mode(self.config.kind).unwrap_or(0) as u8,
+                mode_name: self.ap.mode.name_for(self.config.kind).to_string(),
+            };
+            self.recorder.sample(&sample);
+        }
+        if !armed && self.was_armed {
+            self.recorder.stop();
+        }
+        self.was_armed = armed;
+    }
+
+    /// SERVO_OUTPUT_RAW channels 1-8 (PWM µs). Copter motors map 0..1 → 1000..2000 (1000 when disarmed
+    /// unless a motor test runs); tricopter yaw servo on channel 7; plane throttle on 3; rover
+    /// throttle/steering on 3/1; sub thrusters centred at 1500.
+    pub fn servo_pwm(&self) -> [u16; 8] {
+        use crate::geo::sat_u16;
+        let mut out = [0u16; 8];
+        let unipolar = |x: f64| sat_u16(1000.0 + 1000.0 * x.clamp(0.0, 1.0));
+        let bipolar = |x: f64| sat_u16(1500.0 + 500.0 * x.clamp(-1.0, 1.0));
+        let live = self.ap.armed || self.motor_test.is_some();
+        match self.config.kind {
+            VehicleKind::Copter => {
+                for (i, m) in self.motor_out.iter().take(8).enumerate() {
+                    out[i] = if live { unipolar(*m) } else { 1000 };
+                }
+                if self.config.frame == MotorFrame::Tri {
+                    out[6] = bipolar(self.tri_servo / crate::physics::TRI_SERVO_MAX);
+                }
+            }
+            VehicleKind::Plane => {
+                out[0] = 1500;
+                out[1] = 1500;
+                out[2] = if live { unipolar(self.motor_out.first().copied().unwrap_or(0.0)) } else { 1000 };
+                out[3] = 1500;
+            }
+            VehicleKind::Rover => {
+                out[0] = bipolar(self.motor_out.get(1).copied().unwrap_or(0.0));
+                out[2] = if live { bipolar(self.motor_out.first().copied().unwrap_or(0.0)) } else { 1500 };
+            }
+            VehicleKind::Sub => {
+                for (i, m) in self.motor_out.iter().take(6).enumerate() {
+                    out[i] = bipolar(*m);
+                }
+            }
+        }
+        out
     }
 
     fn plane_cmd(&mut self, sp: Setpoint, nav: &NavState) -> PlaneCmd {
@@ -381,7 +491,8 @@ impl Sim {
         }
     }
 
-    fn camera_command(&mut self, c: CameraCommand) {
+    /// Execute a camera command (trigger now / distance trigger).
+    pub fn camera_command(&mut self, c: CameraCommand) {
         match c {
             CameraCommand::TriggerNow => self.take_photo(),
             CameraCommand::TriggerDistance(d) => {
@@ -473,6 +584,7 @@ impl Sim {
 
     /// Drain pending events (status text, mode/arming changes, mission progress).
     pub fn take_events(&mut self) -> Vec<ApEvent> {
+        self.events_logged = 0;
         std::mem::take(&mut self.events)
     }
 

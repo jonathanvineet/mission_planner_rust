@@ -10,8 +10,11 @@
 #![allow(deprecated)]
 
 pub mod autopilot;
+pub mod calibration;
 pub mod controller;
+pub mod dataflash;
 pub mod estimator;
+pub mod ftp;
 pub mod geo;
 pub mod mission;
 pub mod params;
@@ -19,6 +22,7 @@ pub mod physics;
 pub mod scenario;
 pub mod sensors;
 pub mod server;
+pub mod services;
 pub mod sim;
 pub mod sitl;
 pub mod terrain;
@@ -29,6 +33,7 @@ pub use geo::Lla;
 pub use physics::VehicleKind;
 pub use scenario::Scenario;
 pub use server::{ServerHandle, SimControl, SimServer, SimSnapshot, Stream};
+pub use services::SimFleet;
 pub use sim::{Sim, SimConfig};
 
 #[cfg(test)]

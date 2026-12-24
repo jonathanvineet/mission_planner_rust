@@ -304,7 +304,8 @@ fn guided_commands_rc_override_and_errors() {
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_SET_MODE, [1.0, 99.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_UNSUPPORTED);
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_CHANGE_SPEED, [1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_DENIED);
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_REPOSITION, [0.0; 7]), MavResult::MAV_RESULT_COMMAND_INT_ONLY);
-    assert_eq!(r.command(MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0; 7]), MavResult::MAV_RESULT_UNSUPPORTED);
+    assert_eq!(r.command(MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0; 7]), MavResult::MAV_RESULT_ACCEPTED);
+    assert_eq!(r.command(MavCmd::MAV_CMD_DO_GRIPPER, [0.0; 7]), MavResult::MAV_RESULT_UNSUPPORTED);
     assert_eq!(r.command(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET, [7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_DENIED);
     assert_eq!(r.command(MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION, [0.0; 7]), MavResult::MAV_RESULT_ACCEPTED);
     assert_eq!(r.command(MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_ACCEPTED);

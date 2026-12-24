@@ -160,42 +160,6 @@ pub fn mav_type(sim: &Sim) -> MavType {
     }
 }
 
-/// SERVO_OUTPUT_RAW channels 1-8 (PWM µs). Copter motors map 0..1 → 1000..2000 (1000 when disarmed
-/// unless a motor test runs); tricopter yaw servo on channel 7; plane throttle on 3; rover
-/// throttle/steering on 3/1; sub thrusters centred at 1500.
-pub fn servo_pwm(sim: &Sim) -> [u16; 8] {
-    let mut out = [0u16; 8];
-    let unipolar = |x: f64| sat_u16(1000.0 + 1000.0 * x.clamp(0.0, 1.0));
-    let bipolar = |x: f64| sat_u16(1500.0 + 500.0 * x.clamp(-1.0, 1.0));
-    let live = sim.ap.armed || sim.motor_test.is_some();
-    match sim.config.kind {
-        VehicleKind::Copter => {
-            for (i, m) in sim.motor_out.iter().take(8).enumerate() {
-                out[i] = if live { unipolar(*m) } else { 1000 };
-            }
-            if sim.config.frame == crate::physics::MotorFrame::Tri {
-                out[6] = bipolar(sim.tri_servo / crate::physics::TRI_SERVO_MAX);
-            }
-        }
-        VehicleKind::Plane => {
-            out[0] = 1500;
-            out[1] = 1500;
-            out[2] = if live { unipolar(sim.motor_out.first().copied().unwrap_or(0.0)) } else { 1000 };
-            out[3] = 1500;
-        }
-        VehicleKind::Rover => {
-            out[0] = bipolar(sim.motor_out.get(1).copied().unwrap_or(0.0));
-            out[2] = if live { bipolar(sim.motor_out.first().copied().unwrap_or(0.0)) } else { 1500 };
-        }
-        VehicleKind::Sub => {
-            for (i, m) in sim.motor_out.iter().take(6).enumerate() {
-                out[i] = bipolar(*m);
-            }
-        }
-    }
-    out
-}
-
 fn severity(s: u8) -> MavSeverity {
     match s {
         0 => MavSeverity::MAV_SEVERITY_EMERGENCY,
@@ -263,16 +227,20 @@ pub struct SimSnapshot {
 /// The MAVLink-speaking simulator.
 pub struct SimServer {
     pub sim: Sim,
-    link: Arc<dyn MavTransport>,
+    pub(crate) link: Arc<dyn MavTransport>,
     rx: Receiver<Frame>,
     intervals: HashMap<Stream, f64>,
     overrides: HashMap<Stream, f64>,
     next_due: HashMap<Stream, f64>,
     param_queue: VecDeque<usize>,
     upload: Option<Upload>,
-    gcs: (u8, u8),
+    pub(crate) gcs: (u8, u8),
+    /// A GCS heartbeat has been received.
+    pub(crate) gcs_seen: bool,
     sent: u64,
     last_vio_sent: f64,
+    /// FTP, logs, terrain, ADS-B and calibration services (see `services.rs`).
+    pub(crate) svc: crate::services::Services,
 }
 
 impl SimServer {
@@ -288,8 +256,10 @@ impl SimServer {
             param_queue: VecDeque::new(),
             upload: None,
             gcs: (255, 190),
+            gcs_seen: false,
             sent: 0,
             last_vio_sent: f64::NEG_INFINITY,
+            svc: crate::services::Services::default(),
         };
         s.recompute_intervals();
         s
@@ -300,18 +270,18 @@ impl SimServer {
         self.sent
     }
 
-    fn sysid(&self) -> u8 {
+    pub(crate) fn sysid(&self) -> u8 {
         self.sim.params.i("SYSID_THISMAV", 1).clamp(1, 255) as u8
     }
 
-    fn send_from(&mut self, compid: u8, msg: MavMsg) {
+    pub(crate) fn send_from(&mut self, compid: u8, msg: MavMsg) {
         let h = MavHeader { system_id: u32::from(self.sysid()), component_id: compid, sequence: 0 };
         if self.link.send(h, &msg).is_ok() {
             self.sent += 1;
         }
     }
 
-    fn send(&mut self, msg: MavMsg) {
+    pub(crate) fn send(&mut self, msg: MavMsg) {
         self.send_from(1, msg);
     }
 
@@ -367,6 +337,7 @@ impl SimServer {
         self.pump_params();
         self.mission_retries();
         self.stream_telemetry();
+        self.service_tick();
     }
 
     /// Run `secs` of simulated time in ticks of `tick_dt` (faster than real time).
@@ -637,7 +608,7 @@ impl SimServer {
                 })
             }
             Stream::ServoOutputRaw => {
-                let out = servo_pwm(sim);
+                let out = sim.servo_pwm();
                 MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
                     time_usec: tus as u32,
                     servo1_raw: out[0],
@@ -863,7 +834,12 @@ impl SimServer {
                     | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MAVLINK2
                     | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_FENCE
                     | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_RALLY
-                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_PARAM_ENCODE_C_CAST,
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_PARAM_ENCODE_C_CAST
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_FTP
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_TERRAIN
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_COMPASS_CALIBRATION
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_SET_ATTITUDE_TARGET
+                    | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_FLIGHT_TERMINATION,
                 uid: 0x4d50_5253_494d_0001,
                 flight_sw_version: 0x0406_00ff,
                 middleware_sw_version: 0,
@@ -876,21 +852,25 @@ impl SimServer {
         })
     }
 
-    fn ack(&mut self, command: MavCmd, result: MavResult) {
+    pub(crate) fn ack(&mut self, command: MavCmd, result: MavResult) {
         let (ts, tc) = self.gcs;
         self.send(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA { command, result, target_system: ts, target_component: tc, ..Default::default() }));
     }
 
-    fn for_us(&self, target_system: u8) -> bool {
+    pub(crate) fn for_us(&self, target_system: u8) -> bool {
         target_system == 0 || target_system == self.sysid()
     }
 
     fn handle(&mut self, f: Frame) {
         let src = (u8::try_from(f.header.system_id).unwrap_or(u8::MAX), f.header.component_id);
+        if self.service_handle(&f) {
+            return;
+        }
         match f.msg {
             MavMessage::HEARTBEAT(h) => {
                 if h.mavtype == MavType::MAV_TYPE_GCS {
                     self.gcs = src;
+                    self.gcs_seen = true;
                     self.sim.ap.gcs_heartbeat(self.sim.t);
                 }
             }
@@ -1118,6 +1098,9 @@ impl SimServer {
 
     /// Execute a command; returns the MAV_RESULT.
     fn command(&mut self, cmd: MavCmd, p: [f32; 7], int: Option<(MavFrame, i32, i32, f32)>) -> MavResult {
+        if let Some(r) = self.service_command(cmd, p) {
+            return r;
+        }
         let ok = |r: Result<(), String>| if r.is_ok() { MavResult::MAV_RESULT_ACCEPTED } else { MavResult::MAV_RESULT_FAILED };
         match cmd {
             MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
@@ -1223,7 +1206,7 @@ impl SimServer {
                 let target = self.sim.est.local_ned();
                 ok(self.sim.guided_local(target, Some(yaw)))
             }
-            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION | MavCmd::MAV_CMD_DO_SET_SERVO | MavCmd::MAV_CMD_DO_SET_RELAY => MavResult::MAV_RESULT_ACCEPTED,
+            MavCmd::MAV_CMD_DO_SET_SERVO | MavCmd::MAV_CMD_DO_SET_RELAY => MavResult::MAV_RESULT_ACCEPTED,
             MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN => {
                 if self.sim.ap.armed {
                     MavResult::MAV_RESULT_DENIED
