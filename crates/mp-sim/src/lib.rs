@@ -16,6 +16,7 @@ pub mod dataflash;
 pub mod estimator;
 pub mod ftp;
 pub mod geo;
+pub mod kf;
 pub mod mission;
 pub mod params;
 pub mod physics;

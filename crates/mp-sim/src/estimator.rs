@@ -1,10 +1,15 @@
 //! Simplified EKF3-like estimator: IMU dead-reckoning corrected by the sources of the active source set
 //! (`EK3_SRCn_*`), innovation gating, external-nav alignment on source switch, and EKF_STATUS_REPORT-style
 //! normalised variances that grow when the active source is lost.
+//!
+//! `SIM_EKF_TYPE = 1` (default) fuses through the 9-state Kalman filter in [`crate::kf`]: gains and
+//! innovation test ratios come from the propagated covariance. `SIM_EKF_TYPE = 0` uses the original
+//! fixed complementary gains.
 
 use serde::{Deserialize, Serialize};
 
 use crate::geo::{GRAVITY, Lla, wrap_pi};
+use crate::kf::{KfNoise, NavKf, Obs};
 use crate::params::ParamStore;
 use crate::physics::{Quat, RigidState, V3};
 use crate::sensors::{ExtNavReading, Sensors};
@@ -101,6 +106,8 @@ pub struct Estimator {
     /// Status texts to publish.
     pub messages: Vec<String>,
     now: f64,
+    /// Kalman filter (SIM_EKF_TYPE = 1).
+    pub kf: Option<NavKf>,
 }
 
 impl Estimator {
@@ -128,6 +135,33 @@ impl Estimator {
             initialised: false,
             messages: Vec::new(),
             now: 0.0,
+            kf: None,
+        }
+    }
+
+    /// Fuse an XY pair through the KF when both pass `accept`. Returns (ratio, fused), or None when
+    /// the KF is disabled.
+    fn kf_xy(&mut self, obs: [Obs; 2], z: [f64; 2], sigma: f64, gate: f64, accept: f64) -> Option<(f64, bool)> {
+        let kf = self.kf.as_mut()?;
+        let r = kf.ratio(&self.pos, &self.vel, obs[0], z[0], sigma, gate).max(kf.ratio(&self.pos, &self.vel, obs[1], z[1], sigma, gate));
+        let ok = r < accept;
+        if ok {
+            for (o, v) in obs.iter().zip(z) {
+                kf.fuse(&mut self.pos, &mut self.vel, *o, v, sigma, gate, true);
+            }
+        }
+        Some((r, ok))
+    }
+
+    /// Scalar KF fusion (always fused); None when the KF is disabled.
+    fn kf_one(&mut self, obs: Obs, z: f64, sigma: f64, gate: f64) -> Option<f64> {
+        let kf = self.kf.as_mut()?;
+        Some(kf.fuse(&mut self.pos, &mut self.vel, obs, z, sigma, gate, true).ratio)
+    }
+
+    fn kf_reset_h(&mut self, sigma: f64) {
+        if let Some(kf) = self.kf.as_mut() {
+            kf.reset_pos_h(sigma);
         }
     }
 
@@ -158,6 +192,7 @@ impl Estimator {
                 let p = self.sim_origin.ned_to(&g.lla);
                 self.pos.x = p.x;
                 self.pos.y = p.y;
+                self.kf_reset_h(g.hacc.max(0.5));
             } else {
                 self.gps_reset_pending = true;
             }
@@ -192,8 +227,21 @@ impl Estimator {
         // Attitude is assumed good (AHRS); predict with the IMU.
         let att = truth.att;
         let a = att.transform_vector(&sensors.imu.accel) + V3::new(0.0, 0.0, GRAVITY);
+        match (params.i("SIM_EKF_TYPE", 1), self.kf.is_some()) {
+            (1, false) => self.kf = Some(NavKf::new(KfNoise { accel: params.f("EK3_ACC_P_NSE", 0.35), accel_bias: params.f("EK3_ABIAS_P_NSE", 0.003) })),
+            (t, true) if t != 1 => self.kf = None,
+            _ => {}
+        }
         // zero-velocity update only while landed and stationary (land detector); ground rolls still integrate
-        if !(truth.on_ground && truth.vel.norm() < 0.2) || !self.initialised {
+        let landed = truth.on_ground && truth.vel.norm() < 0.2 && self.initialised;
+        if let Some(kf) = self.kf.as_mut() {
+            kf.predict(&mut self.pos, &mut self.vel, &a, dt);
+            if landed {
+                for o in [Obs::VelN, Obs::VelE, Obs::VelD] {
+                    kf.fuse(&mut self.pos, &mut self.vel, o, 0.0, 0.1, 5.0, true);
+                }
+            }
+        } else if !landed {
             self.vel += a * dt;
             self.pos += self.vel * dt;
         } else {
@@ -239,15 +287,24 @@ impl Estimator {
                     if self.gps_reset_pending {
                         self.pos.x = gp.x;
                         self.pos.y = gp.y;
+                        self.kf_reset_h(sigma);
                         self.gps_reset_pending = false;
                         self.messages.push("EKF3 IMU0 reset position to GPS".into());
                     }
                     let innov = V3::new(gp.x - self.pos.x, gp.y - self.pos.y, 0.0);
-                    let ratio = innov.norm() / gate;
+                    let (ratio, accepted) = match self.kf_xy([Obs::PosN, Obs::PosE], [gp.x, gp.y], sigma, 5.0, 1.0) {
+                        Some(r) => r,
+                        None => {
+                            let r = innov.norm() / gate;
+                            if r < 1.0 {
+                                self.pos += innov * 0.25;
+                                self.vel += innov * 0.15;
+                            }
+                            (r, r < 1.0)
+                        }
+                    };
                     self.pos_ratio = self.pos_ratio * 0.8 + 0.2 * ratio.min(2.0);
-                    if ratio < 1.0 {
-                        self.pos += innov * 0.25;
-                        self.vel += innov * 0.15;
+                    if accepted {
                         self.last_posxy = t;
                         self.gps_reject_since = None;
                         self.gps_glitch = false;
@@ -257,27 +314,43 @@ impl Estimator {
                         if t - since > 10.0 {
                             self.pos.x = gp.x;
                             self.pos.y = gp.y;
+                            self.kf_reset_h(sigma);
                             self.gps_reject_since = None;
                             self.messages.push("EKF3 IMU0 GPS Glitch: reset to GPS position".into());
                         }
                     }
                 }
                 if set.velxy == src::GPS {
-                    let innov = V3::new(g.vel.x - self.vel.x, g.vel.y - self.vel.y, 0.0);
-                    let ratio = innov.norm() / 2.5;
+                    let vsig = params.f("EK3_VELNE_M_NSE", 0.3).max(0.05);
+                    let (ratio, accepted) = match self.kf_xy([Obs::VelN, Obs::VelE], [g.vel.x, g.vel.y], vsig, 5.0, 1.0) {
+                        Some(r) => r,
+                        None => {
+                            let innov = V3::new(g.vel.x - self.vel.x, g.vel.y - self.vel.y, 0.0);
+                            let r = innov.norm() / 2.5;
+                            if r < 1.0 {
+                                self.vel += innov * 0.3;
+                            }
+                            (r, r < 1.0)
+                        }
+                    };
                     self.vel_ratio = self.vel_ratio * 0.8 + 0.2 * ratio.min(2.0);
-                    if ratio < 1.0 {
-                        self.vel += innov * 0.3;
+                    if accepted {
                         self.last_velxy = t;
                     }
                 }
-                if set.velz == src::GPS {
+                if set.velz == src::GPS && self.kf_one(Obs::VelD, g.vel.z, params.f("EK3_VELD_M_NSE", 0.5).max(0.05), 5.0).is_none() {
                     self.vel.z += (g.vel.z - self.vel.z) * 0.2;
                 }
                 if set.posz == src::GPS {
                     let innov = gp.z - self.pos.z;
-                    self.hgt_ratio = self.hgt_ratio * 0.8 + 0.2 * (innov.abs() / 5.0).min(2.0);
-                    self.pos.z += innov * 0.2;
+                    let ratio = match self.kf_one(Obs::PosD, gp.z, g.vacc.max(0.5), 5.0) {
+                        Some(r) => r,
+                        None => {
+                            self.pos.z += innov * 0.2;
+                            innov.abs() / 5.0
+                        }
+                    };
+                    self.hgt_ratio = self.hgt_ratio * 0.8 + 0.2 * ratio.min(2.0);
                     self.last_posz = t;
                 }
             }
@@ -305,28 +378,45 @@ impl Estimator {
             let sigma = params.f("VISO_POS_M_NSE", 0.2).max(0.05);
             if set.posxy == src::EXTNAV {
                 let innov = V3::new(m_now.x - self.pos.x, m_now.y - self.pos.y, 0.0);
-                let ratio = innov.norm() / (5.0 * sigma.max(0.5));
+                let (ratio, accepted) = match self.kf_xy([Obs::PosN, Obs::PosE], [m_now.x, m_now.y], sigma, 5.0, 1.5) {
+                    Some(r) => r,
+                    None => {
+                        let r = innov.norm() / (5.0 * sigma.max(0.5));
+                        if r < 1.5 {
+                            self.pos += innov * 0.3;
+                            self.vel += innov * 0.3;
+                        }
+                        (r, r < 1.5)
+                    }
+                };
                 self.pos_ratio = self.pos_ratio * 0.9 + 0.1 * ratio.min(2.0);
-                if ratio < 1.5 {
-                    self.pos += innov * 0.3;
-                    self.vel += innov * 0.3;
+                if accepted {
                     self.last_posxy = t;
                 }
             }
             if set.posz == src::EXTNAV {
-                self.pos.z += (m_now.z - self.pos.z) * 0.2;
+                if self.kf_one(Obs::PosD, m_now.z, sigma, 5.0).is_none() {
+                    self.pos.z += (m_now.z - self.pos.z) * 0.2;
+                }
                 self.last_posz = t;
             }
             if let Some((tp, pp)) = self.ext_last {
                 let dtm = r.t_sample - tp;
+                let vsig = params.f("VISO_VEL_M_NSE", 0.1).max(0.05) * 3.0;
                 if dtm > 1e-3 && set.velxy == src::EXTNAV {
                     let v = (m - pp) / dtm;
                     let innov = V3::new(v.x - self.vel.x, v.y - self.vel.y, 0.0);
-                    self.vel_ratio = self.vel_ratio * 0.9 + 0.1 * (innov.norm() / 2.5).min(2.0);
-                    self.vel += innov * 0.1;
+                    let ratio = match self.kf_xy([Obs::VelN, Obs::VelE], [v.x, v.y], vsig, 5.0, 1.0) {
+                        Some((r, _)) => r,
+                        None => {
+                            self.vel += innov * 0.1;
+                            innov.norm() / 2.5
+                        }
+                    };
+                    self.vel_ratio = self.vel_ratio * 0.9 + 0.1 * ratio.min(2.0);
                     self.last_velxy = t;
                 }
-                if dtm > 1e-3 && set.velz == src::EXTNAV {
+                if dtm > 1e-3 && set.velz == src::EXTNAV && self.kf_one(Obs::VelD, (m.z - pp.z) / dtm, vsig, 5.0).is_none() {
                     self.vel.z += ((m.z - pp.z) / dtm - self.vel.z) * 0.1;
                 }
             }
@@ -340,8 +430,14 @@ impl Estimator {
                 let (_, _, yaw) = truth.euler();
                 let v = Quat::from_euler_angles(0.0, 0.0, yaw).transform_vector(&vb);
                 let innov = V3::new(v.x - self.vel.x, v.y - self.vel.y, 0.0);
-                self.vel_ratio = self.vel_ratio * 0.9 + 0.1 * (innov.norm() / 2.5).min(2.0);
-                self.vel += innov * 0.3;
+                let ratio = match self.kf_xy([Obs::VelN, Obs::VelE], [v.x, v.y], 0.5, 5.0, 1.0) {
+                    Some((r, _)) => r,
+                    None => {
+                        self.vel += innov * 0.3;
+                        innov.norm() / 2.5
+                    }
+                };
+                self.vel_ratio = self.vel_ratio * 0.9 + 0.1 * ratio.min(2.0);
                 self.last_velxy = t;
             }
         }
@@ -350,16 +446,28 @@ impl Estimator {
         match set.posz {
             src::BARO => {
                 let innov = -sensors.baro.height - self.pos.z;
-                self.hgt_ratio = self.hgt_ratio * 0.95 + 0.05 * (innov.abs() / 5.0).min(2.0);
-                self.pos.z += innov * 0.05;
-                self.vel.z += innov * 0.02;
+                let ratio = match self.kf_one(Obs::PosD, -sensors.baro.height, params.f("EK3_ALT_M_NSE", 2.0).max(0.1), 5.0) {
+                    Some(r) => r,
+                    None => {
+                        self.pos.z += innov * 0.05;
+                        self.vel.z += innov * 0.02;
+                        innov.abs() / 5.0
+                    }
+                };
+                self.hgt_ratio = self.hgt_ratio * 0.95 + 0.05 * ratio.min(2.0);
                 self.last_posz = t;
             }
             src::RANGEFINDER if sensors.range_new && sensors.range.valid => {
                 let innov = -sensors.range.distance - self.pos.z;
-                self.hgt_ratio = self.hgt_ratio * 0.9 + 0.1 * (innov.abs() / 5.0).min(2.0);
-                self.pos.z += innov * 0.2;
-                self.vel.z += innov * 0.05;
+                let ratio = match self.kf_one(Obs::PosD, -sensors.range.distance, 0.5, 5.0) {
+                    Some(r) => r,
+                    None => {
+                        self.pos.z += innov * 0.2;
+                        self.vel.z += innov * 0.05;
+                        innov.abs() / 5.0
+                    }
+                };
+                self.hgt_ratio = self.hgt_ratio * 0.9 + 0.1 * ratio.min(2.0);
                 self.last_posz = t;
             }
             _ => {}
@@ -390,8 +498,9 @@ impl Estimator {
 
     /// EKF_STATUS_REPORT-style report.
     pub fn report(&self) -> EkfReport {
-        let vel = self.vel_ratio.max(self.growth(self.last_velxy.max(self.last_posxy)));
-        let posh = self.pos_ratio.max(self.growth(self.last_posxy.max(self.last_velxy)));
+        let (kf_vel, kf_pos) = self.kf.as_ref().map(|k| ((k.vel_h_sigma() / 5.0).min(2.0), (k.pos_h_sigma() / 10.0).min(2.0))).unwrap_or((0.0, 0.0));
+        let vel = self.vel_ratio.max(self.growth(self.last_velxy.max(self.last_posxy))).max(kf_vel);
+        let posh = self.pos_ratio.max(self.growth(self.last_posxy.max(self.last_velxy))).max(kf_pos);
         let posv = self.hgt_ratio.max(self.growth(self.last_posz));
         let aided_h = self.now - self.last_posxy < 1.0 || self.now - self.last_velxy < 1.0;
         let aided_pos = self.now - self.last_posxy < 1.0;
@@ -511,6 +620,31 @@ mod tests {
         assert!(r.est.global().is_some());
         assert!(r.est.take_messages().iter().any(|m| m.contains("origin")));
         assert!((r.est.local_ned() - r.est.pos).norm() < 5.0);
+    }
+
+    #[test]
+    fn complementary_and_kalman_modes_both_track() {
+        for ty in [0.0, 1.0] {
+            let mut r = Rig::new();
+            r.params.set("SIM_EKF_TYPE", ty).unwrap();
+            r.est.pos.z = -10.0;
+            r.run(20.0, 2.0);
+            assert_eq!(r.est.kf.is_some(), ty == 1.0);
+            assert!(r.err() < 2.0, "type {ty}: err {}", r.err());
+            assert!(r.est.report().pos_horiz_variance < 0.5);
+        }
+        // KF covariance grows while GPS is jammed and shows in the report
+        let mut r = Rig::new();
+        r.est.pos.z = -10.0;
+        r.run(10.0, 2.0);
+        let s0 = r.est.kf.as_ref().unwrap().pos_h_sigma();
+        r.env.gps_jam = 1.0;
+        r.run(15.0, 2.0);
+        assert!(r.est.kf.as_ref().unwrap().pos_h_sigma() > 5.0 * s0);
+        // switching the type at runtime drops / recreates the filter
+        r.params.set("SIM_EKF_TYPE", 0.0).unwrap();
+        r.run(0.1, 2.0);
+        assert!(r.est.kf.is_none());
     }
 
     #[test]
