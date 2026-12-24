@@ -59,6 +59,8 @@ pub struct LiveConfig {
     pub script_backup_dir: Option<PathBuf>,
     /// SRTM directory (None = memory only).
     pub srtm_dir: Option<PathBuf>,
+    /// Download missing SRTM tiles from terrain.ardupilot.org.
+    pub srtm_download: bool,
     /// Plug-in subsystems (simulator, GNSS-denied assistant, hardware).
     pub hooks: HookSet,
 }
@@ -81,6 +83,7 @@ impl Default for LiveConfig {
             log_dir: data.as_ref().map(|d| d.join("logs")),
             script_backup_dir: data.as_ref().map(|d| d.join("scripts")),
             srtm_dir: crate::terrain::default_srtm_dir(),
+            srtm_download: true,
             hooks: HookSet::default(),
         }
     }
@@ -92,6 +95,7 @@ impl LiveConfig {
         let mut c = LiveConfig::default();
         c.hooks.sim = Some(Box::new(crate::sim_hook::SimHook::new()));
         c.hooks.gnss = Some(Box::new(crate::gnss_hook::GnssHook::new()));
+        c.hooks.hw = Some(Box::new(crate::hw_hook::HwHook::default()));
         c
     }
 
@@ -104,6 +108,7 @@ impl LiveConfig {
             log_dir: Some(std::env::temp_dir().join("missionplanner-test-logs")),
             script_backup_dir: Some(std::env::temp_dir().join("missionplanner-test-scripts")),
             srtm_dir: None,
+            srtm_download: false,
             snapshot_hz: 50.0,
             ..LiveConfig::default()
         }
@@ -123,7 +128,7 @@ impl LiveBackend {
     pub fn spawn(mut cfg: LiveConfig) -> LiveBackend {
         let shared = Arc::new(Shared { snapshot: RwLock::new(Arc::new(BackendSnapshot::default())), params: RwLock::new(Arc::new(ParamSet::default())), events: Mutex::new(Vec::new()), inspector: Mutex::new(mp_core::inspector::Inspector::default()), quick: Mutex::new(Default::default()) });
         let terrain = match cfg.srtm_dir.take() {
-            Some(d) => TerrainService::with_dir(d),
+            Some(d) => TerrainService::with_dir_and_fetcher(d, cfg.srtm_download.then(|| Box::new(crate::net::SrtmFetcher::default()) as Box<dyn mp_geo::srtm::TileFetcher>)),
             None => TerrainService::new(mp_geo::srtm::SrtmCache::in_memory(), None),
         };
         let (tx, rx) = crossbeam_channel::unbounded();

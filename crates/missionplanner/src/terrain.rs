@@ -52,16 +52,25 @@ impl TerrainService {
 
     /// SRTM tiles from `dir` (created if missing).
     pub fn with_dir(dir: PathBuf) -> TerrainService {
+        Self::with_dir_and_fetcher(dir, None)
+    }
+
+    /// SRTM tiles from `dir`, downloading missing ones with `fetcher` (on the loader thread).
+    pub fn with_dir_and_fetcher(dir: PathBuf, fetcher: Option<Box<dyn mp_geo::srtm::TileFetcher>>) -> TerrainService {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log::debug!("srtm dir {}: {e}", dir.display());
         }
-        Self::new(SrtmCache::new(dir.clone()), Some(dir))
+        let mut cache = SrtmCache::new(dir.clone());
+        if let Some(f) = fetcher {
+            cache = cache.with_fetcher(f);
+        }
+        Self::new(cache, Some(dir))
     }
 
     /// The default location, or a memory-only cache when the OS has no cache dir.
     pub fn default_location() -> TerrainService {
         match default_srtm_dir() {
-            Some(d) => Self::with_dir(d),
+            Some(d) => Self::with_dir_and_fetcher(d, Some(Box::new(crate::net::SrtmFetcher::default()))),
             None => Self::new(SrtmCache::in_memory(), None),
         }
     }

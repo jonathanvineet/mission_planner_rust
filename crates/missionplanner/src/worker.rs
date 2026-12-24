@@ -414,6 +414,9 @@ impl Worker {
     // commands
 
     fn command(&mut self, cmd: Command) {
+        for h in self.cfg.hooks.iter_mut() {
+            h.observe(&cmd);
+        }
         // hooks get first refusal on every command
         let claimed = self.cfg.hooks.iter().position(|h| h.handles(&cmd));
         if let Some(i) = claimed {

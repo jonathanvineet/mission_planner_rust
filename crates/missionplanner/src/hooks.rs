@@ -65,6 +65,9 @@ pub trait BackendHook: Send {
     /// Short name for logs.
     fn name(&self) -> &str;
 
+    /// Sees every GUI command before dispatch (e.g. to remember the serial port in use).
+    fn observe(&mut self, _cmd: &Command) {}
+
     /// Does this hook handle `cmd`? Called before [`BackendHook::handle`].
     fn handles(&self, cmd: &Command) -> bool;
 

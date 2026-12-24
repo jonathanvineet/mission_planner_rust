@@ -1,4 +1,5 @@
 //! `missionplanner-rs`: Mission Planner RS with the live backend (`--demo` for the demo backend).
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use mp_app::app::MpApp;
 use mp_app::backend::Backend;
@@ -19,14 +20,17 @@ fn main() -> eframe::Result<()> {
     let viewport = egui::ViewportBuilder::default()
         .with_title("Mission Planner RS")
         .with_inner_size([size[0].max(800.0), size[1].max(600.0)])
-        .with_min_inner_size([800.0, 600.0]);
+        .with_min_inner_size([800.0, 600.0])
+        .with_icon(std::sync::Arc::new(mp_app::icon::app_icon()));
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         "Mission Planner RS",
         options,
         Box::new(move |_cc| {
             let backend: Box<dyn Backend> = if demo { Box::new(DemoBackend::spawn()) } else { Box::new(missionplanner::LiveBackend::new()) };
-            Ok(Box::new(MpApp::new(backend, store, true)))
+            let mut app = MpApp::new(backend, store, true);
+            app.set_speech(mp_app::speech::platform_default());
+            Ok(Box::new(app))
         }),
     )
 }
