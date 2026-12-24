@@ -139,6 +139,8 @@ pub struct FakeState {
     /// Legacy fence points (FENCE_POINT) and rally points (RALLY_POINT).
     pub legacy_fence: Vec<(f32, f32)>,
     pub legacy_rally: Vec<RALLY_POINT_DATA>,
+    /// TERRAIN_DATA blocks received from the GCS.
+    pub terrain_data: Vec<TERRAIN_DATA_DATA>,
     pub missions: HashMap<MissionType, Vec<MissionItem>>,
     pub current_seq: u16,
     pub commands: Vec<COMMAND_LONG_DATA>,
@@ -530,6 +532,10 @@ impl Inner {
                     }
                     self.send_as(ext, ack(ParamAck::PARAM_ACK_ACCEPTED));
                 }
+            }
+            MavMessage::TERRAIN_DATA(d) => self.state.lock().terrain_data.push(d.clone()),
+            MavMessage::TERRAIN_CHECK(d) => {
+                self.send(MavMessage::TERRAIN_REPORT(TERRAIN_REPORT_DATA { lat: d.lat, lon: d.lon, terrain_height: 584.0, current_height: 0.0, spacing: 100, pending: 0, loaded: 56 }));
             }
             MavMessage::FENCE_POINT(d) if to_me(d.target_system, d.target_component) => {
                 let total = self.param_f64("FENCE_TOTAL") as usize;

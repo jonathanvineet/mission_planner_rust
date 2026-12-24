@@ -22,6 +22,7 @@ pub mod params;
 pub mod state;
 pub mod statustext;
 pub mod task;
+pub mod terrain;
 pub mod testing;
 pub mod vehicle;
 
