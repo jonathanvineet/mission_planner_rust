@@ -18,6 +18,7 @@ pub mod legacy_geo;
 pub mod logs;
 pub mod mission;
 pub mod modes;
+pub mod nmea;
 pub mod params;
 pub mod state;
 pub mod statustext;
