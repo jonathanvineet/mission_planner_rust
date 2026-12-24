@@ -72,6 +72,12 @@ them `PartialEq`). None of them refer to MAVLink types, so the adapter does the 
 | `dronecan: DroneCanStatus` | MAVCAN/SLCAN node list (`CanNode`: id, name, health, mode, uptime, versions), selected node params, firmware update progress |
 | `adsb: Vec<AdsbTarget>` | ADSB_VEHICLE: icao, callsign, position, AMSL alt, track, speed, vertical speed, squawk, emitter, `ThreatLevel`, age |
 | `tracker: TrackerStatus` | second MAVLink link to AntennaTracker: connected, mode (`TrackerStatus::MODES`), yaw/pitch and targets, position, servo PWM, params |
+| `inspector: InspectorStatus` | `mp-core::inspector::Inspector`: one `InspectorEntry` per (sysid, compid, msgid) with name, count, sliding-window `rate_hz` and last fields as name/value text; `paused`. `filtered(text)` matches name, msgid, `sysid/compid` or field names |
+| `follow_me: FollowMeStatus` | `mp-core::followme`: `active`, the running `FollowMeConfig` (`NmeaSource::Serial{port, baud}` / `Udp{port}`, N/E offset, alt above home, rate), last GCS fix, last guided target, NMEA sentence and target counters, `error` |
+| `swarm: SwarmStatus` | `mp-core::swarm`: `SwarmVehicle` per sysid (position, alt, mode, armed, battery, GPS, `slot_error_m` for followers), `leader`, `formation` (`Formation::offsets(n, spacing)` = same layout as `swarm::formation_offsets`), `spacing_m`, `following` |
+| `geotag: GeotagStatus` | `mp-core::geotag`: picked log/folder, CAM event and photo counts, `offset_s` and the last `estimated_offset_s`, `GeotagMatch` mode (CAM sequence / CAM by time / GPS track), `GeotagRow`s (file, photo time, matched, lat/lon/alt, yaw/pitch/roll), busy, exported path. `location_txt(rows)` gives MP's location.txt |
+| `quick: QuickDerived` | `mp-core::quick::QuickTracker`: dist to home/WP, time in air, distance travelled, mAh used, mAh/km, range left, battery time left (Options until there is enough data). `QuickDerived::estimates` is the pure formula |
+| `terrain: TerrainServerStatus` | `mp-core::terrain::TerrainServer`: enabled, requests served, grid blocks sent, requests dropped while busy, TERRAIN_CHECKs, last request position, source, tiles cached |
 
 ## Commands (`Command`)
 
@@ -106,8 +112,18 @@ GNSS-denied: `SetSourceSet(1..=3)` (MAV_CMD_SET_EKF_SOURCE_SET), `ApplyFix(Sugge
 Logs: `ListLogs`, `DownloadLog{id, dest}` → `LogDownloaded`, `OpenLog(path)` →
 `LogOpened(Arc<LogData>)` (parse on a worker; `.bin`/`.log` via `mp-logs`, `.tlog` via
 `mp-mavlink` playback). Telemetry: `StartTlogRecording`, `StopTlogRecording`,
-`PlayTlog{path, speed}`, `PauseTlog`, `StopTlog`. Scripts: `RefreshScripts`, `RunScript`,
-`StopScript`.
+`PlayTlog{path, speed}`, `PauseTlog`, `StopTlog`. Scripts (`mp-core::scripts::ScriptManager`):
+`RefreshScripts`, `RunScript`, `StopScript`, `UploadScript(local path)` (to `/APM/scripts`,
+mkdir + CRC verify; → `CommandResult{what: "Upload script"}`), `DeleteScript(name)`,
+`RestartScripting` (MAV_CMD_SCRIPTING restart).
+
+Tools: `InspectorPause(bool)`, `InspectorClear`; `FollowMeStart(FollowMeConfig)` (→
+`CommandResult{what: "Follow-Me", ok}`; refuse without a source or a link), `FollowMeStop`;
+`SwarmSetLeader(sysid)`, `SwarmSetFormation{formation, spacing_m}`, `SwarmFollow(bool)` (hold
+formation on the leader), `SwarmArmAll(bool)`, `SwarmSetModeAll(mode)`, `SwarmTakeoffAll(alt)`;
+`GeotagLoad{log, folder}`, `GeotagEstimateOffset`, `GeotagSetOffset(s)`,
+`GeotagSetMode(GeotagMatch)`, `GeotagExport(path)` (write location.txt);
+`TerrainServerEnable(bool)`.
 
 Peripherals (mp-hw): `JoystickRefresh`, `JoystickSelect(Option<id>)`, `JoystickEnable(bool)`,
 `JoystickSetMapping`; `SikLoad`, `SikSave{local, remote}`, `SikResetDefaults`,
@@ -173,7 +189,14 @@ headless tests drive it.
   an error box with Retry).
 * `ui/`: one module per screen (`data`, `plan`, `setup`, `config`, `sim`, `gnss`, `logs`,
   `help`) plus `hud` (painter-drawn HUD), `map` (walkers OSM map with offline grid fallback)
-  and `common` (theme, widgets, toasts, non-blocking `rfd` file dialogs).
+  and `common` (theme, widgets, toasts, non-blocking `rfd` file and folder dialogs).
+* `ui/tools.rs`: the TOOLS tab (Ctrl/Cmd+F), with pages MAVLink Inspector (filter, expandable
+  fields, pause/clear), Follow Me (serial port/baud or UDP NMEA source, N/E offset, altitude,
+  rate, start/stop), Swarm / Formation (vehicle table with leader radio, formation + spacing,
+  arm/disarm/mode/takeoff all, hold formation, top-down preview), Geotag Images (log + photo
+  folder, match mode, clock offset + estimate, preview table, export location.txt) and Terrain
+  Server (enable, counters). The DATA Quick tab picker also offers the `QuickDerived` values,
+  and the Scripts tab has Upload…, Restart scripting and Delete.
 * Pure logic with unit tests: `frames.rs` (motor layouts), `speech.rs`, `mission.rs` (editor with undo/redo, stats, WPL 110 / .plan /
   KML / .poly, survey grid, fence normalisation), `mavcmd.rs` (the embedded `mavcmd.xml` parameter
   labels per vehicle family), `gnss_logic.rs` (estimator grading, occupancy grid, A*, path
@@ -183,7 +206,7 @@ headless tests drive it.
 
 ## Keyboard shortcuts
 
-Ctrl/Cmd+1…8 switch tabs · F1 help · Ctrl/Cmd+D connect/disconnect · F5 refresh params ·
+Ctrl/Cmd+1…9 switch tabs · Ctrl/Cmd+F opens TOOLS (MP's Ctrl-F menu) · F1 help · Ctrl/Cmd+D connect/disconnect · F5 refresh params ·
 Ctrl/Cmd+R read mission · PLAN: Ctrl/Cmd+S save, Ctrl/Cmd+O load, Ctrl/Cmd+Z / Y undo/redo,
 Delete removes the selected item.
 
