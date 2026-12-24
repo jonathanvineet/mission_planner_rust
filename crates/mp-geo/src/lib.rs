@@ -10,6 +10,7 @@ pub mod geofence;
 pub mod mission;
 pub mod polygon;
 pub mod spline;
+pub mod srtm;
 pub mod survey;
 pub mod types;
 pub mod utm;
