@@ -1,0 +1,30 @@
+[package]
+name = "missionplanner"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Mission Planner RS: the real application (GUI + live vehicle backend)"
+
+[dependencies]
+mp-app = { path = "../mp-app" }
+mp-mavlink.workspace = true
+mp-core.workspace = true
+mp-geo.workspace = true
+mp-logs.workspace = true
+mavlink.workspace = true
+eframe.workspace = true
+egui.workspace = true
+log.workspace = true
+env_logger.workspace = true
+anyhow.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[[bin]]
+name = "missionplanner-rs"
+path = "src/main.rs"

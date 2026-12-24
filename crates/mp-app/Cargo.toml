@@ -23,5 +23,5 @@ image.workspace = true
 quick-xml.workspace = true
 
 [[bin]]
-name = "missionplanner-rs"
+name = "missionplanner-demo"
 path = "src/main.rs"

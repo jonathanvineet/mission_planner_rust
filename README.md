@@ -10,7 +10,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Build & run
 
 ```sh
-cargo run --release -p mp-app          # GUI
+cargo run --release -p missionplanner          # GUI
 cargo test --workspace                  # all tests
 ```
 

@@ -2982,6 +2982,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "missionplanner"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "eframe",
+ "egui",
+ "env_logger",
+ "log",
+ "mavlink",
+ "mp-app",
+ "mp-core",
+ "mp-geo",
+ "mp-logs",
+ "mp-mavlink",
+ "parking_lot 0.13.0",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
