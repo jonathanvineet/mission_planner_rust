@@ -212,12 +212,12 @@ impl ParamExtManager {
         self.table.read().get(name).cloned()
     }
 
-    fn from_component(&self, f: &Frame) -> bool {
+    fn is_from_component(&self, f: &Frame) -> bool {
         self.conn.target().is_some_and(|t| f.header.system_id == t.sysid as u32) && f.header.component_id == self.compid
     }
 
     fn value_of(&self, f: &Frame) -> Option<ExtValue> {
-        if !self.from_component(f) {
+        if !self.is_from_component(f) {
             return None;
         }
         match &f.msg {
@@ -323,7 +323,7 @@ impl ParamExtManager {
             while Instant::now() < deadline {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let ack = wait_for(&rx, ctx, left, |f| match &f.msg {
-                    MavMessage::PARAM_EXT_ACK(d) if self.from_component(f) && chars_to_string(&d.param_id) == name => {
+                    MavMessage::PARAM_EXT_ACK(d) if self.is_from_component(f) && chars_to_string(&d.param_id) == name => {
                         Some((d.param_result, ParamExtValue::from_wire(&d.param_value, d.param_type)))
                     }
                     _ => None,
