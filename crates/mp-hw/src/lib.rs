@@ -20,6 +20,9 @@ pub mod port;
 pub mod sik;
 pub mod tracker;
 
+#[cfg(test)]
+mod proptests;
+
 pub use mp_mavlink::{Frame, MavHeader, MavMsg, MavTransport};
 
 /// Default GCS header (sysid 255, compid 190 = MAV_COMP_ID_MISSIONPLANNER) used when callers do not supply one.

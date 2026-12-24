@@ -593,7 +593,7 @@ mod tests {
                 FlashEvent::Progress { stage: FlashStage::Program, fraction } => Some(*fraction),
                 _ => None,
             })
-            .last()
+            .next_back()
             .unwrap();
         assert_eq!(last_prog, 1.0);
     }

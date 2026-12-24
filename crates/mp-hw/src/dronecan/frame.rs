@@ -175,7 +175,7 @@ mod tests {
         let t = TailByte { start: true, end: false, toggle: true, transfer_id: 31 };
         assert_eq!(t.encode(), 0xBF);
         assert_eq!(TailByte::decode(0xBF), t);
-        assert_eq!(TailByte::decode(0x40).end, true);
+        assert!(TailByte::decode(0x40).end);
     }
 
     #[test]

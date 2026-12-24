@@ -438,8 +438,7 @@ mod tests {
 
     #[test]
     fn json_persistence() {
-        let mut cfg = JoystickConfig::default();
-        cfg.device_name = Some("Xbox".into());
+        let mut cfg = JoystickConfig { device_name: Some("Xbox".into()), ..Default::default() };
         cfg.buttons.push(ButtonMapping { button: 2, action: ButtonAction::Command { command: MavCmd::MAV_CMD_NAV_LAND, params: [0.0; 7] } });
         let j = cfg.to_json().unwrap();
         assert_eq!(JoystickConfig::from_json(&j).unwrap(), cfg);
