@@ -489,5 +489,8 @@ mod tests {
         assert_abs_diff_eq!(q.x, 100.0, epsilon = 1e-6);
         assert_eq!(p.alt, 7.0);
         assert_eq!(LocalProjection::around(&[]).origin, Lla::default());
+        let v = proj.to_xy_vec(&[p, p]);
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0], q);
     }
 }

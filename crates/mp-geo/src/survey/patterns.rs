@@ -51,7 +51,8 @@ pub fn circle_survey(center: Lla, start_alt: f64, end_alt: f64, separation: f64,
         while h <= start_heading + 360.0 {
             let p = mp_newpos(center, h, radius);
             rows.push(WpRow { p1: 2.0, ..WpRow::nav(cmd::NAV_WAYPOINT, p.with_alt(alt)) });
-            rows.push(WpRow { lon: 1.0, ..WpRow::command(cmd::DO_DIGICAM_CONTROL, [0.0; 4]) });
+            // MP: DO_DIGICAM_CONTROL(0,0,0,0, x=0, y(lat/param5)=1, 0) -> shoot
+            rows.push(WpRow { lat: 1.0, ..WpRow::command(cmd::DO_DIGICAM_CONTROL, [0.0; 4]) });
             h += step;
         }
         alt += separation;
@@ -109,6 +110,7 @@ mod tests {
         assert_eq!(rows[1].command, cmd::NAV_WAYPOINT);
         assert_eq!(rows[1].alt, 10.0);
         assert_eq!(rows[2].command, cmd::DO_DIGICAM_CONTROL);
+        assert_eq!(rows[2].lat, 1.0);
         assert_eq!(circle_survey(c, 10.0, 20.0, 0.0, 5.0, 50, 0.0).len(), 1);
         assert_eq!(circle_survey(c, 10.0, 20.0, 1.0, 5.0, 0, 0.0).len(), 1);
     }

@@ -17,4 +17,7 @@ pub mod utm;
 pub mod waypoint_file;
 
 pub use geodesy::{lla_to_ned, ned_to_lla, lla_to_enu, enu_to_lla, lla_to_ecef, ecef_to_lla};
+pub use geofence::{Breach, FenceZone, Geofence};
+pub use mission::AltFrame;
 pub use types::{Ecef, Enu, Lla, Ned, Xy};
+pub use waypoint_file::WpRow;

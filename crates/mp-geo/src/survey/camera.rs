@@ -128,14 +128,12 @@ pub fn parse_camera_xml(text: &str) -> Result<Vec<Camera>, FileError> {
     r.config_mut().trim_text(true);
     let mut out = Vec::new();
     let mut cur: Option<Camera> = None;
-    let mut tag = String::new();
     let mut buf = String::new();
     loop {
         match r.read_event().map_err(|e| FileError::Xml(e.to_string()))? {
             Event::Start(e) => {
-                tag = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 buf.clear();
-                if tag == "Camera" {
+                if e.local_name().as_ref() == b"Camera" {
                     cur = Some(Camera::new("", 0.0, 0.0, 0.0, 0, 0));
                 }
             }
@@ -159,7 +157,6 @@ pub fn parse_camera_xml(text: &str) -> Result<Vec<Camera>, FileError> {
                         _ => {}
                     }
                 }
-                let _ = &tag;
                 buf.clear();
             }
             Event::Eof => break,

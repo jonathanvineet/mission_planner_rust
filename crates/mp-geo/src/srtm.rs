@@ -417,6 +417,8 @@ mod tests {
         assert_eq!(parse_tile_name("N99W119"), None);
         assert_eq!(parse_tile_name("N3"), None);
         assert_eq!(tile_origin(90.0, 180.0), (89, 179));
+        assert_eq!(tile_name_for(-36, 149), "S36E149.hgt");
+        assert_eq!(tile_name_for(5, -7), "N05W007.hgt");
     }
 
     #[test]

@@ -384,6 +384,7 @@ mod tests {
     #[test]
     fn kmz_roundtrip_and_errors() {
         let z = write_kmz(SAMPLE).unwrap();
+        assert_eq!(kmz_to_kml(&z).unwrap(), SAMPLE);
         let d = parse_kmz(&z).unwrap();
         assert_eq!(d.placemarks.len(), 5);
         assert!(parse_kmz(b"not a zip").is_err());
