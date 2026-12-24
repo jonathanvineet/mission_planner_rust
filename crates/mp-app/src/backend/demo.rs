@@ -4,6 +4,7 @@
 //! tooling has something to show.
 
 use super::demo_hw::DemoHw;
+use super::demo_tools::{DemoTools, ToolsCtx};
 use super::demo_params::{demo_params, demo_params_for};
 use super::*;
 use crate::gnss_logic::{EstimatorInputs, grade_estimator, grade_gnss};
@@ -250,6 +251,7 @@ struct DemoCore {
     scripts: Vec<ScriptInfo>,
     rng: u64,
     hw: DemoHw,
+    tools: DemoTools,
 }
 
 /// Firmware banner and frame string the demo reports for a vehicle type.
@@ -343,6 +345,7 @@ impl DemoCore {
             ],
             rng: 0x9E37_79B9_7F4A_7C15,
             hw: DemoHw::new(),
+            tools: DemoTools::new(),
         };
         c.calib.compass = (0..3)
             .map(|i| CompassCal {
@@ -524,6 +527,10 @@ impl DemoCore {
 
     fn handle(&mut self, cmd: Command) {
         if let Some(ev) = self.hw.handle(&cmd, self.t, self.home) {
+            self.events.extend(ev);
+            return;
+        }
+        if let Some(ev) = self.tools.handle(&cmd, self.t, self.connected) {
             self.events.extend(ev);
             return;
         }
@@ -937,6 +944,35 @@ impl DemoCore {
                     s.running = false;
                 }
             }
+            Command::UploadScript(path) => {
+                if !self.connected {
+                    return self.not_connected();
+                }
+                let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if !name.to_ascii_lowercase().ends_with(".lua") {
+                    self.events.push(BackendEvent::CommandResult { what: "Upload script".into(), ok: false, text: format!("{name}: not a .lua file") });
+                    return;
+                }
+                self.scripts.retain(|s| s.name != name);
+                self.scripts.push(ScriptInfo { name: name.clone(), description: "Uploaded to /APM/scripts (CRC verified)".into(), running: false });
+                self.events.push(BackendEvent::CommandResult { what: "Upload script".into(), ok: true, text: format!("{name} → /APM/scripts; restart scripting to run it") });
+            }
+            Command::DeleteScript(n) => {
+                let before = self.scripts.len();
+                self.scripts.retain(|s| s.name != n);
+                let ok = self.scripts.len() < before;
+                self.events.push(BackendEvent::CommandResult { what: "Delete script".into(), ok, text: if ok { format!("Deleted /APM/scripts/{n}") } else { format!("{n} not found") } });
+            }
+            Command::RestartScripting => {
+                if !self.connected {
+                    return self.not_connected();
+                }
+                for s in self.scripts.iter_mut().filter(|s| s.name.ends_with(".lua")) {
+                    s.running = true;
+                }
+                self.msg(6, "Scripting: restarted");
+                self.events.push(BackendEvent::CommandResult { what: "Restart scripting".into(), ok: true, text: "MAV_CMD_SCRIPTING restart accepted".into() });
+            }
             // peripheral commands are consumed by DemoHw::handle above
             other => log::debug!("demo: unhandled {other:?}"),
         }
@@ -972,6 +1008,8 @@ impl DemoCore {
             let pos = (lat, lon, self.home.alt + self.alt);
             let mut ev = Vec::new();
             self.hw.tick(self.t, dt, pos, self.home, &mut ev);
+            let ctx = self.tools_ctx();
+            self.tools.tick(self.t, dt, &ctx, &mut ev);
             self.events.extend(ev);
         }
         if let Some(u) = self.connecting_until {
@@ -1536,6 +1574,35 @@ impl DemoCore {
         ]
     }
 
+    fn tools_ctx(&self) -> ToolsCtx {
+        let (lat, lon) = self.latlon();
+        let capacity = self.param("BATT_CAPACITY").unwrap_or(5200.0);
+        let gs = self.groundspeed();
+        let wp_dist = self.mission[0].get(self.wp_index).filter(|r| r.lat != 0.0 && self.mode == "Auto").map(|r| geo::haversine_m(lat, lon, r.lat, r.lon) as f32).unwrap_or(0.0);
+        ToolsCtx {
+            connected: self.connected,
+            sysid: self.sysid,
+            vtype: self.vtype,
+            lat,
+            lon,
+            alt_rel: self.alt,
+            home: self.home,
+            heading_deg: self.heading,
+            roll_deg: self.roll.to_degrees(),
+            pitch_deg: self.pitch.to_degrees(),
+            groundspeed: gs,
+            armed: self.armed,
+            mode: self.mode.clone(),
+            voltage: (16.6 - self.battery_mah / capacity * 3.0) as f32,
+            current_a: if self.armed { (14.0 + gs * 1.2) as f32 } else { 0.4 },
+            mah_used: self.battery_mah as f32,
+            capacity_mah: capacity as f32,
+            remaining_pct: (100.0 * (1.0 - self.battery_mah / capacity)).clamp(0.0, 100.0) as f32,
+            wp_dist,
+            time_in_air: self.time_in_air as f32,
+        }
+    }
+
     fn snapshot(&self) -> BackendSnapshot {
         let (lat, lon) = self.latlon();
         let jammed = self.gps_jammed();
@@ -1721,6 +1788,12 @@ impl DemoCore {
             dronecan: self.hw.can.clone(),
             adsb: if self.connected { self.hw.adsb.clone() } else { Vec::new() },
             tracker: self.hw.tracker.clone(),
+            inspector: self.tools.inspector.clone(),
+            follow_me: self.tools.follow_me.clone(),
+            swarm: self.tools.swarm.clone(),
+            geotag: self.tools.geotag.clone(),
+            quick: self.tools.quick,
+            terrain: self.tools.terrain.clone(),
         }
     }
 }

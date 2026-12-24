@@ -12,6 +12,7 @@
 pub mod demo;
 mod demo_hw;
 mod demo_params;
+mod demo_tools;
 mod types;
 
 pub use types::*;
