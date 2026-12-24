@@ -3019,6 +3019,7 @@ dependencies = [
  "crossbeam-channel",
  "log",
  "mavlink",
+ "mp-geo",
  "mp-mavlink",
  "parking_lot 0.13.0",
  "proptest",
