@@ -37,7 +37,10 @@ pub struct KfNoise {
 
 impl Default for KfNoise {
     fn default() -> Self {
-        Self { accel: 0.35, accel_bias: 0.003 }
+        Self {
+            accel: 0.35,
+            accel_bias: 0.003,
+        }
     }
 }
 
@@ -75,12 +78,20 @@ impl NavKf {
             p[(i + 3, i + 3)] = 4.0;
             p[(i + 6, i + 6)] = 0.01;
         }
-        Self { p, bias: V3::zeros(), noise }
+        Self {
+            p,
+            bias: V3::zeros(),
+            noise,
+        }
     }
 
     /// Standard deviation of a state.
     pub fn sigma(&self, i: usize) -> f64 {
-        if i < N { self.p[(i, i)].max(0.0).sqrt() } else { f64::NAN }
+        if i < N {
+            self.p[(i, i)].max(0.0).sqrt()
+        } else {
+            f64::NAN
+        }
     }
 
     /// Horizontal position standard deviation (m).
@@ -124,7 +135,13 @@ impl NavKf {
     fn condition(&mut self) {
         self.p = (self.p + self.p.transpose()) * 0.5;
         for i in 0..N {
-            let cap = if i < 3 { 1e6 } else if i < 6 { 1e4 } else { 1.0 };
+            let cap = if i < 3 {
+                1e6
+            } else if i < 6 {
+                1e4
+            } else {
+                1.0
+            };
             self.p[(i, i)] = self.p[(i, i)].clamp(1e-9, cap);
         }
     }
@@ -141,7 +158,16 @@ impl NavKf {
     /// Fuse a direct observation `z` of `obs` with noise `sigma` and gate `gate` (in sigma).
     /// When `force`, the measurement is fused even if it fails the gate (used for resets).
     #[allow(clippy::too_many_arguments)]
-    pub fn fuse(&mut self, pos: &mut V3, vel: &mut V3, obs: Obs, z: f64, sigma: f64, gate: f64, force: bool) -> Fusion {
+    pub fn fuse(
+        &mut self,
+        pos: &mut V3,
+        vel: &mut V3,
+        obs: Obs,
+        z: f64,
+        sigma: f64,
+        gate: f64,
+        force: bool,
+    ) -> Fusion {
         let i = obs as usize;
         let current = if i < 3 { pos[i] } else { vel[i - 3] };
         let innovation = z - current;
@@ -162,7 +188,12 @@ impl NavKf {
             self.p -= k * row;
             self.condition();
         }
-        Fusion { innovation, s, ratio, fused }
+        Fusion {
+            innovation,
+            s,
+            ratio,
+            fused,
+        }
     }
 
     /// Re-initialise the horizontal position uncertainty after a reset to a measurement.
@@ -197,10 +228,26 @@ mod tests {
             kf.predict(&mut pos, &mut vel, &(ta + true_bias), dt);
             if k % 20 == 0 {
                 for (o, z) in [(Obs::PosN, tp.x), (Obs::PosE, tp.y), (Obs::PosD, tp.z)] {
-                    kf.fuse(&mut pos, &mut vel, o, z + rng.random_range(-0.3..0.3), 0.5, 5.0, false);
+                    kf.fuse(
+                        &mut pos,
+                        &mut vel,
+                        o,
+                        z + rng.random_range(-0.3..0.3),
+                        0.5,
+                        5.0,
+                        false,
+                    );
                 }
                 for (o, z) in [(Obs::VelN, tv.x), (Obs::VelE, tv.y), (Obs::VelD, tv.z)] {
-                    kf.fuse(&mut pos, &mut vel, o, z + rng.random_range(-0.1..0.1), 0.3, 5.0, false);
+                    kf.fuse(
+                        &mut pos,
+                        &mut vel,
+                        o,
+                        z + rng.random_range(-0.1..0.1),
+                        0.3,
+                        5.0,
+                        false,
+                    );
                 }
             }
         }

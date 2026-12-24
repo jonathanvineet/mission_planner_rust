@@ -57,7 +57,11 @@ pub fn binary_name(kind: VehicleKind) -> String {
         VehicleKind::Rover => "ardurover",
         VehicleKind::Sub => "ardusub",
     };
-    if cfg!(windows) { format!("{base}.exe") } else { base.to_string() }
+    if cfg!(windows) {
+        format!("{base}.exe")
+    } else {
+        base.to_string()
+    }
 }
 
 /// Default SITL model name.
@@ -83,7 +87,13 @@ pub fn default_search_dirs() -> Vec<PathBuf> {
         v.push(PathBuf::from(h).join("build").join("sitl").join("bin"));
     }
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        v.push(PathBuf::from(home).join("ardupilot").join("build").join("sitl").join("bin"));
+        v.push(
+            PathBuf::from(home)
+                .join("ardupilot")
+                .join("build")
+                .join("sitl")
+                .join("bin"),
+        );
     }
     if let Some(path) = std::env::var_os("PATH") {
         v.extend(std::env::split_paths(&path));
@@ -101,16 +111,27 @@ pub fn find_binary(kind: VehicleKind, dirs: &[PathBuf]) -> Option<PathBuf> {
 pub fn build_args(cfg: &SitlConfig) -> Vec<String> {
     let mut a = vec![
         "--model".to_string(),
-        cfg.model.clone().unwrap_or_else(|| default_model(cfg.kind).to_string()),
+        cfg.model
+            .clone()
+            .unwrap_or_else(|| default_model(cfg.kind).to_string()),
         "--home".to_string(),
-        format!("{:.7},{:.7},{:.1},{:.0}", cfg.home.lat, cfg.home.lon, cfg.home.alt, cfg.heading_deg),
+        format!(
+            "{:.7},{:.7},{:.1},{:.0}",
+            cfg.home.lat, cfg.home.lon, cfg.home.alt, cfg.heading_deg
+        ),
         "--speedup".to_string(),
         format!("{}", cfg.speedup.max(0.1)),
         format!("-I{}", cfg.instance),
     ];
     if !cfg.defaults.is_empty() {
         a.push("--defaults".into());
-        a.push(cfg.defaults.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(","));
+        a.push(
+            cfg.defaults
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
     }
     if cfg.wipe {
         a.push("-w".into());
@@ -150,11 +171,22 @@ pub fn launch(cfg: &SitlConfig) -> Result<SitlProcess, SitlError> {
     let binary = match &cfg.binary {
         Some(b) if b.is_file() => b.clone(),
         Some(b) => return Err(SitlError::NotFound(b.display().to_string())),
-        None => find_binary(cfg.kind, &default_search_dirs()).ok_or_else(|| SitlError::NotFound(binary_name(cfg.kind)))?,
+        None => find_binary(cfg.kind, &default_search_dirs())
+            .ok_or_else(|| SitlError::NotFound(binary_name(cfg.kind)))?,
     };
     std::fs::create_dir_all(&cfg.workdir)?;
-    let child = Command::new(&binary).args(build_args(cfg)).current_dir(&cfg.workdir).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    Ok(SitlProcess { child, port: tcp_port(cfg.instance), binary })
+    let child = Command::new(&binary)
+        .args(build_args(cfg))
+        .current_dir(&cfg.workdir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(SitlProcess {
+        child,
+        port: tcp_port(cfg.instance),
+        binary,
+    })
 }
 
 /// True if a path looks like a SITL binary for any vehicle.
@@ -174,7 +206,11 @@ mod tests {
         assert!(binary_name(VehicleKind::Rover).starts_with("ardurover"));
         assert_eq!(default_model(VehicleKind::Rover), "rover");
         assert_eq!(tcp_port(2), 5780);
-        let mut c = SitlConfig { defaults: vec![PathBuf::from("a.parm"), PathBuf::from("b.parm")], wipe: true, ..Default::default() };
+        let mut c = SitlConfig {
+            defaults: vec![PathBuf::from("a.parm"), PathBuf::from("b.parm")],
+            wipe: true,
+            ..Default::default()
+        };
         let a = build_args(&c);
         assert_eq!(a[1], "quad");
         assert!(a.contains(&"--defaults".to_string()));
@@ -184,7 +220,10 @@ mod tests {
         c.model = Some("hexa".into());
         assert_eq!(build_args(&c)[1], "hexa");
         assert!(!default_search_dirs().is_empty() || std::env::var_os("PATH").is_none());
-        assert!(is_sitl_binary(Path::new(&format!("/x/{}", binary_name(VehicleKind::Plane)))));
+        assert!(is_sitl_binary(Path::new(&format!(
+            "/x/{}",
+            binary_name(VehicleKind::Plane)
+        ))));
         assert!(!is_sitl_binary(Path::new("/x/ls")));
     }
 
@@ -195,8 +234,14 @@ mod tests {
         assert!(find_binary(VehicleKind::Copter, std::slice::from_ref(&dir)).is_none());
         let fake = dir.join(binary_name(VehicleKind::Copter));
         std::fs::write(&fake, b"").unwrap();
-        assert_eq!(find_binary(VehicleKind::Copter, std::slice::from_ref(&dir)), Some(fake.clone()));
-        let cfg = SitlConfig { binary: Some(dir.join("missing")), ..Default::default() };
+        assert_eq!(
+            find_binary(VehicleKind::Copter, std::slice::from_ref(&dir)),
+            Some(fake.clone())
+        );
+        let cfg = SitlConfig {
+            binary: Some(dir.join("missing")),
+            ..Default::default()
+        };
         assert!(matches!(launch(&cfg), Err(SitlError::NotFound(_))));
         let _ = std::fs::remove_dir_all(&dir);
     }

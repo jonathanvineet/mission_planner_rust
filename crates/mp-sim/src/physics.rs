@@ -25,7 +25,12 @@ pub enum VehicleKind {
 }
 
 impl VehicleKind {
-    pub const ALL: [VehicleKind; 4] = [VehicleKind::Copter, VehicleKind::Plane, VehicleKind::Rover, VehicleKind::Sub];
+    pub const ALL: [VehicleKind; 4] = [
+        VehicleKind::Copter,
+        VehicleKind::Plane,
+        VehicleKind::Rover,
+        VehicleKind::Sub,
+    ];
 
     pub fn parse(s: &str) -> Option<VehicleKind> {
         match s.to_ascii_lowercase().as_str() {
@@ -55,7 +60,15 @@ pub struct RigidState {
 
 impl Default for RigidState {
     fn default() -> Self {
-        Self { pos: V3::zeros(), vel: V3::zeros(), att: Quat::identity(), rates: V3::zeros(), accel: V3::zeros(), on_ground: true, ground_d: 0.0 }
+        Self {
+            pos: V3::zeros(),
+            vel: V3::zeros(),
+            att: Quat::identity(),
+            rates: V3::zeros(),
+            accel: V3::zeros(),
+            on_ground: true,
+            ground_d: 0.0,
+        }
     }
 }
 
@@ -102,7 +115,8 @@ pub fn inverse_thrust_curve(frac: f64, expo: f64) -> f64 {
     if expo.abs() < 1e-6 {
         return f;
     }
-    ((-(1.0 - expo) + ((1.0 - expo).powi(2) + 4.0 * expo * f).sqrt()) / (2.0 * expo)).clamp(0.0, 1.0)
+    ((-(1.0 - expo) + ((1.0 - expo).powi(2) + 4.0 * expo * f).sqrt()) / (2.0 * expo))
+        .clamp(0.0, 1.0)
 }
 
 /// Multicopter frame geometry (ArduPilot FRAME_CLASS / FRAME_TYPE equivalents).
@@ -122,19 +136,29 @@ pub enum MotorFrame {
 }
 
 impl MotorFrame {
-    pub const ALL: [MotorFrame; 7] = [MotorFrame::QuadX, MotorFrame::QuadPlus, MotorFrame::HexaX, MotorFrame::OctaX, MotorFrame::X8, MotorFrame::Y6, MotorFrame::Tri];
+    pub const ALL: [MotorFrame; 7] = [
+        MotorFrame::QuadX,
+        MotorFrame::QuadPlus,
+        MotorFrame::HexaX,
+        MotorFrame::OctaX,
+        MotorFrame::X8,
+        MotorFrame::Y6,
+        MotorFrame::Tri,
+    ];
 
     pub fn parse(s: &str) -> Option<MotorFrame> {
-        Some(match s.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
-            "quad" | "quadx" | "x" => MotorFrame::QuadX,
-            "quadplus" | "plus" | "+" => MotorFrame::QuadPlus,
-            "hexa" | "hexax" | "hex" => MotorFrame::HexaX,
-            "octa" | "octax" | "octo" => MotorFrame::OctaX,
-            "x8" | "octaquad" => MotorFrame::X8,
-            "y6" => MotorFrame::Y6,
-            "tri" | "tricopter" => MotorFrame::Tri,
-            _ => return None,
-        })
+        Some(
+            match s.to_ascii_lowercase().replace(['-', '_'], "").as_str() {
+                "quad" | "quadx" | "x" => MotorFrame::QuadX,
+                "quadplus" | "plus" | "+" => MotorFrame::QuadPlus,
+                "hexa" | "hexax" | "hex" => MotorFrame::HexaX,
+                "octa" | "octax" | "octo" => MotorFrame::OctaX,
+                "x8" | "octaquad" => MotorFrame::X8,
+                "y6" => MotorFrame::Y6,
+                "tri" | "tricopter" => MotorFrame::Tri,
+                _ => return None,
+            },
+        )
     }
 
     /// ArduCopter `FRAME_CLASS` value.
@@ -176,7 +200,14 @@ impl MotorFrame {
         match self {
             MotorFrame::QuadX => vec![(45.0, CCW), (-135.0, CCW), (-45.0, CW), (135.0, CW)],
             MotorFrame::QuadPlus => vec![(90.0, CCW), (-90.0, CCW), (0.0, CW), (180.0, CW)],
-            MotorFrame::HexaX => vec![(90.0, CW), (-90.0, CCW), (-30.0, CW), (150.0, CCW), (30.0, CCW), (-150.0, CW)],
+            MotorFrame::HexaX => vec![
+                (90.0, CW),
+                (-90.0, CCW),
+                (-30.0, CW),
+                (150.0, CCW),
+                (30.0, CCW),
+                (-150.0, CW),
+            ],
             MotorFrame::OctaX => vec![
                 (22.5, CW),
                 (-157.5, CW),
@@ -187,8 +218,24 @@ impl MotorFrame {
                 (-67.5, CW),
                 (112.5, CW),
             ],
-            MotorFrame::X8 => vec![(45.0, CCW), (-45.0, CW), (-135.0, CCW), (135.0, CW), (-45.0, CCW), (45.0, CW), (135.0, CCW), (-135.0, CW)],
-            MotorFrame::Y6 => vec![(-60.0, CW), (-60.0, CCW), (60.0, CW), (60.0, CCW), (180.0, CW), (180.0, CCW)],
+            MotorFrame::X8 => vec![
+                (45.0, CCW),
+                (-45.0, CW),
+                (-135.0, CCW),
+                (135.0, CW),
+                (-45.0, CCW),
+                (45.0, CW),
+                (135.0, CCW),
+                (-135.0, CW),
+            ],
+            MotorFrame::Y6 => vec![
+                (-60.0, CW),
+                (-60.0, CCW),
+                (60.0, CW),
+                (60.0, CCW),
+                (180.0, CW),
+                (180.0, CCW),
+            ],
             MotorFrame::Tri => vec![(60.0, 0.0), (-60.0, 0.0), (180.0, 0.0)],
         }
     }
@@ -282,7 +329,9 @@ impl CopterModel {
                 a[(3, j)] = y * self.yaw_coeff;
             }
         }
-        let pinv = a.pseudo_inverse(1e-9).unwrap_or_else(|_| nalgebra::DMatrix::zeros(n, rows));
+        let pinv = a
+            .pseudo_inverse(1e-9)
+            .unwrap_or_else(|_| nalgebra::DMatrix::zeros(n, rows));
         (0..n)
             .map(|j| {
                 let mut row = [0.0; 4];
@@ -322,30 +371,51 @@ impl CopterModel {
         if self.frame != MotorFrame::Tri || rear_thrust <= 1e-3 {
             return 0.0;
         }
-        (tz / (rear_thrust * self.arm)).clamp(-1.0, 1.0).asin().clamp(-TRI_SERVO_MAX, TRI_SERVO_MAX)
+        (tz / (rear_thrust * self.arm))
+            .clamp(-1.0, 1.0)
+            .asin()
+            .clamp(-TRI_SERVO_MAX, TRI_SERVO_MAX)
     }
 
     /// Thrust per motor (N) from current motor states.
     pub fn motor_thrusts(&self) -> Vec<f64> {
-        self.motors.iter().map(|m| thrust_curve(*m, self.expo) * self.tmax).collect()
+        self.motors
+            .iter()
+            .map(|m| thrust_curve(*m, self.expo) * self.tmax)
+            .collect()
     }
 
     /// Hover command (0..1) for the evenly loaded case.
     pub fn hover_throttle(&self) -> f64 {
-        inverse_thrust_curve(self.mass * GRAVITY / (self.motor_count() as f64 * self.tmax), self.expo)
+        inverse_thrust_curve(
+            self.mass * GRAVITY / (self.motor_count() as f64 * self.tmax),
+            self.expo,
+        )
     }
 
     /// Integrate one step with motor commands `cmd` and air velocity `wind` (NED). `servo` is the
     /// tricopter yaw-servo command (rad, ignored for other frames).
     pub fn step(&mut self, s: &mut RigidState, cmd: &[f64], servo: f64, wind: V3, dt: f64) {
-        let k = if self.motor_tau > 0.0 { (dt / self.motor_tau).min(1.0) } else { 1.0 };
+        let k = if self.motor_tau > 0.0 {
+            (dt / self.motor_tau).min(1.0)
+        } else {
+            1.0
+        };
         for (i, m) in self.motors.iter_mut().enumerate() {
             let c = cmd.get(i).copied().unwrap_or(0.0);
-            let c = if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 };
+            let c = if c.is_finite() {
+                c.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             *m += (c - *m) * k;
         }
         if self.frame == MotorFrame::Tri {
-            let sv = if servo.is_finite() { servo.clamp(-TRI_SERVO_MAX, TRI_SERVO_MAX) } else { 0.0 };
+            let sv = if servo.is_finite() {
+                servo.clamp(-TRI_SERVO_MAX, TRI_SERVO_MAX)
+            } else {
+                0.0
+            };
             self.tri_servo += (sv - self.tri_servo) * (dt / 0.03).min(1.0);
         }
         let th = self.motor_thrusts();
@@ -388,7 +458,11 @@ impl CopterModel {
 
     /// Electrical current estimate (A) from thrust.
     pub fn current(&self) -> f64 {
-        0.5 + self.motor_thrusts().iter().map(|t| 0.9 * t.max(0.0).powf(1.5)).sum::<f64>()
+        0.5 + self
+            .motor_thrusts()
+            .iter()
+            .map(|t| 0.9 * t.max(0.0).powf(1.5))
+            .sum::<f64>()
     }
 }
 
@@ -407,7 +481,16 @@ pub struct PlaneModel {
 
 impl Default for PlaneModel {
     fn default() -> Self {
-        Self { mass: 2.5, max_thrust: 20.0, drag_k: 0.035, stall_speed: 10.0, airspeed: 0.0, bank: 0.0, gamma: 0.0, heading: 0.0 }
+        Self {
+            mass: 2.5,
+            max_thrust: 20.0,
+            drag_k: 0.035,
+            stall_speed: 10.0,
+            airspeed: 0.0,
+            bank: 0.0,
+            gamma: 0.0,
+            heading: 0.0,
+        }
     }
 }
 
@@ -421,9 +504,21 @@ pub struct PlaneCmd {
 
 impl PlaneModel {
     pub fn step(&mut self, s: &mut RigidState, cmd: PlaneCmd, wind: V3, dt: f64) {
-        let bank_cmd = if cmd.bank.is_finite() { cmd.bank.clamp(-0.8, 0.8) } else { 0.0 };
-        let gamma_cmd = if cmd.gamma.is_finite() { cmd.gamma.clamp(-0.35, 0.35) } else { 0.0 };
-        let thr = if cmd.throttle.is_finite() { cmd.throttle.clamp(0.0, 1.0) } else { 0.0 };
+        let bank_cmd = if cmd.bank.is_finite() {
+            cmd.bank.clamp(-0.8, 0.8)
+        } else {
+            0.0
+        };
+        let gamma_cmd = if cmd.gamma.is_finite() {
+            cmd.gamma.clamp(-0.35, 0.35)
+        } else {
+            0.0
+        };
+        let thr = if cmd.throttle.is_finite() {
+            cmd.throttle.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let flying = self.airspeed > self.stall_speed * 1.1 || !s.on_ground;
         self.bank += (if flying { bank_cmd } else { 0.0 } - self.bank) * (dt / 0.6).min(1.0);
         let gamma_target = if flying { gamma_cmd } else { 0.0 };
@@ -432,24 +527,39 @@ impl PlaneModel {
             // stalled: nose drops
             self.gamma = (self.gamma - 0.5 * dt).max(-0.5);
         }
-        let drag = self.drag_k * self.airspeed * self.airspeed + if s.on_ground { 0.8 * self.airspeed } else { 0.0 };
+        let drag = self.drag_k * self.airspeed * self.airspeed
+            + if s.on_ground {
+                0.8 * self.airspeed
+            } else {
+                0.0
+            };
         let vdot = (thr * self.max_thrust - drag) / self.mass - GRAVITY * self.gamma.sin();
         self.airspeed = (self.airspeed + vdot * dt).max(0.0);
         if self.airspeed > 1.0 {
-            self.heading = crate::geo::wrap_pi(self.heading + GRAVITY * self.bank.tan() / self.airspeed.max(5.0) * dt);
+            self.heading = crate::geo::wrap_pi(
+                self.heading + GRAVITY * self.bank.tan() / self.airspeed.max(5.0) * dt,
+            );
         }
         let v_air = V3::new(
             self.airspeed * self.gamma.cos() * self.heading.cos(),
             self.airspeed * self.gamma.cos() * self.heading.sin(),
             -self.airspeed * self.gamma.sin(),
         );
-        let new_vel = if s.on_ground && self.gamma <= 0.0 { V3::new(v_air.x, v_air.y, 0.0) } else { v_air + wind };
+        let new_vel = if s.on_ground && self.gamma <= 0.0 {
+            V3::new(v_air.x, v_air.y, 0.0)
+        } else {
+            v_air + wind
+        };
         s.accel = (new_vel - s.vel) / dt.max(1e-6);
         let old_rates = s.att.euler_angles();
         s.vel = new_vel;
         s.pos += s.vel * dt;
         s.att = Quat::from_euler_angles(self.bank, self.gamma + 0.05, self.heading);
-        s.rates = V3::new((self.bank - old_rates.0) / dt.max(1e-6), 0.0, GRAVITY * self.bank.tan() / self.airspeed.max(5.0));
+        s.rates = V3::new(
+            (self.bank - old_rates.0) / dt.max(1e-6),
+            0.0,
+            GRAVITY * self.bank.tan() / self.airspeed.max(5.0),
+        );
         s.ground_contact();
         if s.on_ground {
             self.gamma = self.gamma.max(0.0);
@@ -470,7 +580,14 @@ pub struct RoverModel {
 
 impl Default for RoverModel {
     fn default() -> Self {
-        Self { wheelbase: 0.5, max_accel: 3.0, max_speed: 8.0, max_steer: 0.6, speed: 0.0, heading: 0.0 }
+        Self {
+            wheelbase: 0.5,
+            max_accel: 3.0,
+            max_speed: 8.0,
+            max_steer: 0.6,
+            speed: 0.0,
+            heading: 0.0,
+        }
     }
 }
 
@@ -483,14 +600,26 @@ pub struct RoverCmd {
 
 impl RoverModel {
     pub fn step(&mut self, s: &mut RigidState, cmd: RoverCmd, dt: f64) {
-        let thr = if cmd.throttle.is_finite() { cmd.throttle.clamp(-1.0, 1.0) } else { 0.0 };
-        let steer = if cmd.steering.is_finite() { cmd.steering.clamp(-1.0, 1.0) } else { 0.0 } * self.max_steer;
+        let thr = if cmd.throttle.is_finite() {
+            cmd.throttle.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        let steer = if cmd.steering.is_finite() {
+            cmd.steering.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        } * self.max_steer;
         let target = thr * self.max_speed;
         let dv = (target - self.speed).clamp(-self.max_accel * dt, self.max_accel * dt);
         self.speed += dv;
         let yaw_rate = self.speed * steer.tan() / self.wheelbase;
         self.heading = crate::geo::wrap_pi(self.heading + yaw_rate * dt);
-        let new_vel = V3::new(self.speed * self.heading.cos(), self.speed * self.heading.sin(), 0.0);
+        let new_vel = V3::new(
+            self.speed * self.heading.cos(),
+            self.speed * self.heading.sin(),
+            0.0,
+        );
         s.accel = (new_vel - s.vel) / dt.max(1e-6);
         s.vel = new_vel;
         s.pos += s.vel * dt;
@@ -516,7 +645,14 @@ pub struct SubModel {
 
 impl Default for SubModel {
     fn default() -> Self {
-        Self { max_speed: 1.5, max_vz: 1.0, max_yaw_rate: 1.0, tau: 0.8, heading: 0.0, vel_body: V3::zeros() }
+        Self {
+            max_speed: 1.5,
+            max_vz: 1.0,
+            max_yaw_rate: 1.0,
+            tau: 0.8,
+            heading: 0.0,
+            vel_body: V3::zeros(),
+        }
     }
 }
 
@@ -531,14 +667,29 @@ pub struct SubCmd {
 
 impl SubModel {
     pub fn step(&mut self, s: &mut RigidState, cmd: SubCmd, current: V3, dt: f64) {
-        let f = |v: f64| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
-        let target = V3::new(f(cmd.forward) * self.max_speed, f(cmd.lateral) * self.max_speed, f(cmd.vertical) * self.max_vz);
+        let f = |v: f64| {
+            if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let target = V3::new(
+            f(cmd.forward) * self.max_speed,
+            f(cmd.lateral) * self.max_speed,
+            f(cmd.vertical) * self.max_vz,
+        );
         self.vel_body += (target - self.vel_body) * (dt / self.tau).min(1.0);
-        let yr = if cmd.yaw_rate.is_finite() { cmd.yaw_rate.clamp(-self.max_yaw_rate, self.max_yaw_rate) } else { 0.0 };
+        let yr = if cmd.yaw_rate.is_finite() {
+            cmd.yaw_rate.clamp(-self.max_yaw_rate, self.max_yaw_rate)
+        } else {
+            0.0
+        };
         self.heading = crate::geo::wrap_pi(self.heading + yr * dt);
         let (sy, cy) = self.heading.sin_cos();
         let b = self.vel_body;
-        let mut new_vel = V3::new(b.x * cy - b.y * sy, b.x * sy + b.y * cy, b.z) + V3::new(current.x, current.y, 0.0);
+        let mut new_vel = V3::new(b.x * cy - b.y * sy, b.x * sy + b.y * cy, b.z)
+            + V3::new(current.x, current.y, 0.0);
         s.accel = (new_vel - s.vel) / dt.max(1e-6);
         let mut p = s.pos + new_vel * dt;
         if p.z < 0.0 {
@@ -597,17 +748,32 @@ pub struct Battery {
 
 impl Default for Battery {
     fn default() -> Self {
-        Self { cells: 4, capacity_mah: 5000.0, consumed_mah: 0.0, internal_r: 0.015, voltage: 16.8, current: 0.0 }
+        Self {
+            cells: 4,
+            capacity_mah: 5000.0,
+            consumed_mah: 0.0,
+            internal_r: 0.015,
+            voltage: 16.8,
+            current: 0.0,
+        }
     }
 }
 
 impl Battery {
     /// Remaining fraction 0..1.
     pub fn soc(&self) -> f64 {
-        if self.capacity_mah <= 0.0 { 0.0 } else { (1.0 - self.consumed_mah / self.capacity_mah).clamp(0.0, 1.0) }
+        if self.capacity_mah <= 0.0 {
+            0.0
+        } else {
+            (1.0 - self.consumed_mah / self.capacity_mah).clamp(0.0, 1.0)
+        }
     }
     pub fn step(&mut self, current_a: f64, sag_v: f64, dt: f64) {
-        let i = if current_a.is_finite() { current_a.max(0.0) } else { 0.0 };
+        let i = if current_a.is_finite() {
+            current_a.max(0.0)
+        } else {
+            0.0
+        };
         self.current = i;
         self.consumed_mah += i * dt / 3.6;
         let soc = self.soc();
@@ -629,7 +795,11 @@ mod tests {
         assert_eq!(VehicleKind::parse("rover"), Some(VehicleKind::Rover));
         assert_eq!(VehicleKind::parse("hovercraft"), None);
         for u in [0.0, 0.2, 0.5, 0.9, 1.0] {
-            assert_relative_eq!(inverse_thrust_curve(thrust_curve(u, 0.65), 0.65), u, epsilon = 1e-9);
+            assert_relative_eq!(
+                inverse_thrust_curve(thrust_curve(u, 0.65), 0.65),
+                u,
+                epsilon = 1e-9
+            );
         }
         assert_relative_eq!(inverse_thrust_curve(0.3, 0.0), 0.3);
         assert_eq!(thrust_curve(2.0, 0.5), 1.0);
@@ -647,7 +817,11 @@ mod tests {
     #[test]
     fn copter_hovers_with_hover_throttle_and_mixes_torques() {
         let mut m = CopterModel::default();
-        let mut s = RigidState { pos: V3::new(0.0, 0.0, -10.0), on_ground: false, ..Default::default() };
+        let mut s = RigidState {
+            pos: V3::new(0.0, 0.0, -10.0),
+            on_ground: false,
+            ..Default::default()
+        };
         let h = m.hover_throttle();
         m.motors = vec![h; 4];
         for _ in 0..400 {
@@ -684,14 +858,23 @@ mod tests {
             assert_eq!(MotorFrame::parse(&format!("{f:?}")), Some(f), "{f:?}");
             let weight = m.mass * GRAVITY;
             // allocation reproduces thrust and torques
-            for torque in [V3::zeros(), V3::new(0.2, 0.0, 0.0), V3::new(0.0, -0.2, 0.0), V3::new(0.0, 0.0, 0.05)] {
+            for torque in [
+                V3::zeros(),
+                V3::new(0.2, 0.0, 0.0),
+                V3::new(0.0, -0.2, 0.0),
+                V3::new(0.0, 0.0, 0.05),
+            ] {
                 let cmd = m.mix(weight, torque);
                 m.motors = cmd.clone();
-                let servo = m.tri_servo_for(torque.z, m.motor_thrusts().get(2).copied().unwrap_or(0.0));
+                let servo =
+                    m.tri_servo_for(torque.z, m.motor_thrusts().get(2).copied().unwrap_or(0.0));
                 m.tri_servo = servo;
                 let th = m.motor_thrusts();
                 let total: f64 = th.iter().sum();
-                assert!((total - weight).abs() < 0.05 * weight, "{f:?} thrust {total}");
+                assert!(
+                    (total - weight).abs() < 0.05 * weight,
+                    "{f:?} thrust {total}"
+                );
                 let mut tq = V3::zeros();
                 for (t, (r, p, y)) in th.iter().zip(m.factors()) {
                     tq += V3::new(r * m.arm * t, p * m.arm * t, y * m.yaw_coeff * t);
@@ -699,17 +882,29 @@ mod tests {
                 if f == MotorFrame::Tri {
                     tq.z += th[2] * m.arm * servo.sin();
                 }
-                assert!((tq - torque).norm() < 0.01, "{f:?} wanted {torque:?} got {tq:?}");
+                assert!(
+                    (tq - torque).norm() < 0.01,
+                    "{f:?} wanted {torque:?} got {tq:?}"
+                );
             }
             // open-loop hover with the mixed commands stays put for 1 s
-            let mut s = RigidState { pos: V3::new(0.0, 0.0, -10.0), on_ground: false, ..Default::default() };
+            let mut s = RigidState {
+                pos: V3::new(0.0, 0.0, -10.0),
+                on_ground: false,
+                ..Default::default()
+            };
             let cmd = m.mix(weight, V3::zeros());
             m.motors = cmd.clone();
             m.tri_servo = 0.0;
             for _ in 0..400 {
                 m.step(&mut s, &cmd, 0.0, V3::zeros(), 0.0025);
             }
-            assert!(s.vel.norm() < 0.1 && s.rates.norm() < 0.05, "{f:?} {:?} {:?}", s.vel, s.rates);
+            assert!(
+                s.vel.norm() < 0.1 && s.rates.norm() < 0.05,
+                "{f:?} {:?} {:?}",
+                s.vel,
+                s.rates
+            );
         }
         assert_eq!(MotorFrame::parse("nonsense"), None);
         assert_eq!(CopterModel::default().tri_servo_for(1.0, 5.0), 0.0);
@@ -718,7 +913,12 @@ mod tests {
     #[test]
     fn terrain_ground_contact_and_agl() {
         let mut m = CopterModel::default();
-        let mut s = RigidState { pos: V3::new(0.0, 0.0, -20.0), on_ground: false, ground_d: -12.0, ..Default::default() };
+        let mut s = RigidState {
+            pos: V3::new(0.0, 0.0, -20.0),
+            on_ground: false,
+            ground_d: -12.0,
+            ..Default::default()
+        };
         assert!((s.height_agl() - 8.0).abs() < 1e-9);
         for _ in 0..4000 {
             m.step(&mut s, &[0.0; 4], 0.0, V3::zeros(), 0.0025);
@@ -727,30 +927,79 @@ mod tests {
         assert_eq!(s.pos.z, -12.0);
         assert!(s.height_agl().abs() < 1e-9);
         let mut r = RoverModel::default();
-        let mut rs = RigidState { ground_d: -3.0, ..Default::default() };
-        r.step(&mut rs, RoverCmd { throttle: 0.2, steering: 0.0 }, 0.01);
+        let mut rs = RigidState {
+            ground_d: -3.0,
+            ..Default::default()
+        };
+        r.step(
+            &mut rs,
+            RoverCmd {
+                throttle: 0.2,
+                steering: 0.0,
+            },
+            0.01,
+        );
         assert_eq!(rs.pos.z, -3.0);
     }
 
     #[test]
     fn sub_moves_in_3d_and_respects_surface_and_seabed() {
         let mut m = SubModel::default();
-        let mut s = RigidState { on_ground: false, ground_d: 20.0, ..Default::default() };
+        let mut s = RigidState {
+            on_ground: false,
+            ground_d: 20.0,
+            ..Default::default()
+        };
         for _ in 0..1000 {
-            m.step(&mut s, SubCmd { forward: 1.0, lateral: 0.0, vertical: 1.0, yaw_rate: 0.0 }, V3::zeros(), 0.01);
+            m.step(
+                &mut s,
+                SubCmd {
+                    forward: 1.0,
+                    lateral: 0.0,
+                    vertical: 1.0,
+                    yaw_rate: 0.0,
+                },
+                V3::zeros(),
+                0.01,
+            );
         }
         assert!(s.pos.x > 10.0 && s.pos.z > 5.0, "{:?}", s.pos);
         for _ in 0..5000 {
-            m.step(&mut s, SubCmd { vertical: 1.0, ..Default::default() }, V3::zeros(), 0.01);
+            m.step(
+                &mut s,
+                SubCmd {
+                    vertical: 1.0,
+                    ..Default::default()
+                },
+                V3::zeros(),
+                0.01,
+            );
         }
         assert_eq!(s.pos.z, 20.0);
         for _ in 0..5000 {
-            m.step(&mut s, SubCmd { vertical: -1.0, yaw_rate: 0.5, ..Default::default() }, V3::new(0.1, 0.0, 0.0), 0.01);
+            m.step(
+                &mut s,
+                SubCmd {
+                    vertical: -1.0,
+                    yaw_rate: 0.5,
+                    ..Default::default()
+                },
+                V3::new(0.1, 0.0, 0.0),
+                0.01,
+            );
         }
         assert_eq!(s.pos.z, 0.0);
         assert!(m.heading.abs() > 0.0);
         assert!(m.current() > 0.0);
-        m.step(&mut s, SubCmd { forward: f64::NAN, ..Default::default() }, V3::zeros(), 0.01);
+        m.step(
+            &mut s,
+            SubCmd {
+                forward: f64::NAN,
+                ..Default::default()
+            },
+            V3::zeros(),
+            0.01,
+        );
         assert!(s.pos.x.is_finite());
         assert_eq!(VehicleKind::parse("ROV"), Some(VehicleKind::Sub));
     }
@@ -760,17 +1009,44 @@ mod tests {
         let mut p = PlaneModel::default();
         let mut s = RigidState::default();
         for _ in 0..2000 {
-            p.step(&mut s, PlaneCmd { bank: 0.0, gamma: 0.15, throttle: 1.0 }, V3::zeros(), 0.01);
+            p.step(
+                &mut s,
+                PlaneCmd {
+                    bank: 0.0,
+                    gamma: 0.15,
+                    throttle: 1.0,
+                },
+                V3::zeros(),
+                0.01,
+            );
         }
         assert!(s.height() > 5.0, "h={}", s.height());
         let h0 = p.heading;
         for _ in 0..200 {
-            p.step(&mut s, PlaneCmd { bank: 0.5, gamma: 0.0, throttle: 0.7 }, V3::zeros(), 0.01);
+            p.step(
+                &mut s,
+                PlaneCmd {
+                    bank: 0.5,
+                    gamma: 0.0,
+                    throttle: 0.7,
+                },
+                V3::zeros(),
+                0.01,
+            );
         }
         assert!(p.heading > h0);
         // throttle off: stalls & comes down eventually
         for _ in 0..20000 {
-            p.step(&mut s, PlaneCmd { bank: 0.0, gamma: -0.1, throttle: 0.0 }, V3::zeros(), 0.01);
+            p.step(
+                &mut s,
+                PlaneCmd {
+                    bank: 0.0,
+                    gamma: -0.1,
+                    throttle: 0.0,
+                },
+                V3::zeros(),
+                0.01,
+            );
         }
         assert!(s.on_ground);
     }
@@ -780,11 +1056,25 @@ mod tests {
         let mut r = RoverModel::default();
         let mut s = RigidState::default();
         for _ in 0..300 {
-            r.step(&mut s, RoverCmd { throttle: 0.5, steering: 0.0 }, 0.01);
+            r.step(
+                &mut s,
+                RoverCmd {
+                    throttle: 0.5,
+                    steering: 0.0,
+                },
+                0.01,
+            );
         }
         assert!(s.pos.x > 5.0);
         for _ in 0..20 {
-            r.step(&mut s, RoverCmd { throttle: 0.5, steering: 1.0 }, 0.01);
+            r.step(
+                &mut s,
+                RoverCmd {
+                    throttle: 0.5,
+                    steering: 1.0,
+                },
+                0.01,
+            );
         }
         assert!(r.heading > 0.5);
         assert_eq!(s.pos.z, 0.0);

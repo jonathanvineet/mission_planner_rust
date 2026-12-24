@@ -74,7 +74,11 @@ pub struct Breadcrumbs {
 
 impl Breadcrumbs {
     pub fn new(spacing_m: f64, max: usize) -> Self {
-        Self { points: Vec::new(), spacing: spacing_m.max(0.1), max: max.max(2) }
+        Self {
+            points: Vec::new(),
+            spacing: spacing_m.max(0.1),
+            max: max.max(2),
+        }
     }
     /// Record a position if it is at least `spacing` from the last one. When full, every other point is
     /// dropped (keeps the whole route at lower resolution). Returns true if stored.
@@ -82,7 +86,11 @@ impl Breadcrumbs {
         if !p.is_finite() {
             return false;
         }
-        if self.points.last().is_some_and(|l| l.distance(&p) < self.spacing) {
+        if self
+            .points
+            .last()
+            .is_some_and(|l| l.distance(&p) < self.spacing)
+        {
             return false;
         }
         if self.points.len() >= self.max {
@@ -119,7 +127,11 @@ impl Breadcrumbs {
             .points
             .iter()
             .enumerate()
-            .min_by(|a, b| a.1.distance(&current).partial_cmp(&b.1.distance(&current)).unwrap_or(std::cmp::Ordering::Equal))
+            .min_by(|a, b| {
+                a.1.distance(&current)
+                    .partial_cmp(&b.1.distance(&current))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
             .map(|(i, _)| i)
             .unwrap_or(self.points.len() - 1);
         self.points[..=nearest].iter().rev().copied().collect()
@@ -143,7 +155,12 @@ pub struct FallbackMachine {
 impl FallbackMachine {
     pub fn new(config: FallbackConfig) -> Self {
         let breadcrumbs = Breadcrumbs::new(config.breadcrumb_spacing_m, config.max_breadcrumbs);
-        Self { config, breadcrumbs, state: FallbackState::Monitoring, normal_since: None }
+        Self {
+            config,
+            breadcrumbs,
+            state: FallbackState::Monitoring,
+            normal_since: None,
+        }
     }
 
     pub fn state(&self) -> FallbackState {
@@ -151,30 +168,60 @@ impl FallbackMachine {
     }
 
     /// Feed the detector status and the current local position. Returns actions to execute now.
-    pub fn update(&mut self, now: f64, status: &DegradationStatus, position: Option<Ned>) -> Vec<FallbackAction> {
+    pub fn update(
+        &mut self,
+        now: f64,
+        status: &DegradationStatus,
+        position: Option<Ned>,
+    ) -> Vec<FallbackAction> {
         let mut out = Vec::new();
         match self.state {
             FallbackState::Monitoring => {
                 if status.level >= self.config.trigger {
                     self.state = FallbackState::Engaged { since: now };
                     self.normal_since = None;
-                    let reason = status.findings.first().map(|f| f.detail.clone()).unwrap_or_else(|| "GPS degraded".into());
-                    out.push(FallbackAction::Notify(format!("GPS fallback ({:?}): {reason}", self.config.policy)));
+                    let reason = status
+                        .findings
+                        .first()
+                        .map(|f| f.detail.clone())
+                        .unwrap_or_else(|| "GPS degraded".into());
+                    out.push(FallbackAction::Notify(format!(
+                        "GPS fallback ({:?}): {reason}",
+                        self.config.policy
+                    )));
                     match self.config.policy {
-                        FallbackPolicy::SwitchSource(n) => out.push(FallbackAction::SwitchSourceSet(n)),
+                        FallbackPolicy::SwitchSource(n) => {
+                            out.push(FallbackAction::SwitchSourceSet(n))
+                        }
                         FallbackPolicy::Hold => {
-                            out.extend(self.config.nav_fallback_set.map(FallbackAction::SwitchSourceSet));
+                            out.extend(
+                                self.config
+                                    .nav_fallback_set
+                                    .map(FallbackAction::SwitchSourceSet),
+                            );
                             out.push(FallbackAction::Hold);
                         }
                         FallbackPolicy::Land => {
-                            out.extend(self.config.nav_fallback_set.map(FallbackAction::SwitchSourceSet));
+                            out.extend(
+                                self.config
+                                    .nav_fallback_set
+                                    .map(FallbackAction::SwitchSourceSet),
+                            );
                             out.push(FallbackAction::Land);
                         }
                         FallbackPolicy::Retrace => {
-                            out.extend(self.config.nav_fallback_set.map(FallbackAction::SwitchSourceSet));
-                            let path = position.map(|p| self.breadcrumbs.retrace_path(p)).unwrap_or_default();
+                            out.extend(
+                                self.config
+                                    .nav_fallback_set
+                                    .map(FallbackAction::SwitchSourceSet),
+                            );
+                            let path = position
+                                .map(|p| self.breadcrumbs.retrace_path(p))
+                                .unwrap_or_default();
                             if path.is_empty() {
-                                out.push(FallbackAction::Notify("No breadcrumbs recorded: holding instead of retracing.".into()));
+                                out.push(FallbackAction::Notify(
+                                    "No breadcrumbs recorded: holding instead of retracing.".into(),
+                                ));
                                 out.push(FallbackAction::Hold);
                             } else {
                                 out.push(FallbackAction::FollowPath(path));
@@ -194,7 +241,10 @@ impl FallbackMachine {
                         self.state = FallbackState::Monitoring;
                         self.normal_since = None;
                         out.push(FallbackAction::SwitchSourceSet(self.config.recover_set));
-                        out.push(FallbackAction::Notify(format!("GPS healthy for {:.0} s: back on source set {}.", self.config.recover_after_s, self.config.recover_set)));
+                        out.push(FallbackAction::Notify(format!(
+                            "GPS healthy for {:.0} s: back on source set {}.",
+                            self.config.recover_after_s, self.config.recover_set
+                        )));
                     }
                 } else {
                     self.normal_since = None;
@@ -220,7 +270,11 @@ mod tests {
         DegradationStatus {
             level,
             raw_level: level,
-            findings: vec![Finding { kind: FindingKind::Jamming, level, detail: "jam".into() }],
+            findings: vec![Finding {
+                kind: FindingKind::Jamming,
+                level,
+                detail: "jam".into(),
+            }],
             since: 0.0,
         }
     }
@@ -247,14 +301,24 @@ mod tests {
 
     #[test]
     fn switch_policy_and_auto_recover() {
-        let mut m = FallbackMachine::new(FallbackConfig { auto_recover: true, recover_after_s: 5.0, ..Default::default() });
-        assert!(m.update(0.0, &status(AlertLevel::Normal), Some(Ned::ZERO)).is_empty());
+        let mut m = FallbackMachine::new(FallbackConfig {
+            auto_recover: true,
+            recover_after_s: 5.0,
+            ..Default::default()
+        });
+        assert!(
+            m.update(0.0, &status(AlertLevel::Normal), Some(Ned::ZERO))
+                .is_empty()
+        );
         assert!(m.update(1.0, &status(AlertLevel::Caution), None).is_empty());
         let a = m.update(2.0, &status(AlertLevel::Critical), None);
         assert!(a.contains(&FallbackAction::SwitchSourceSet(2)));
         assert!(matches!(a[0], FallbackAction::Notify(_)));
         assert!(matches!(m.state(), FallbackState::Engaged { .. }));
-        assert!(m.update(3.0, &status(AlertLevel::Critical), None).is_empty());
+        assert!(
+            m.update(3.0, &status(AlertLevel::Critical), None)
+                .is_empty()
+        );
         assert!(m.update(4.0, &status(AlertLevel::Normal), None).is_empty());
         assert!(m.update(6.0, &status(AlertLevel::Caution), None).is_empty()); // resets timer
         assert!(m.update(7.0, &status(AlertLevel::Normal), None).is_empty());
@@ -265,24 +329,60 @@ mod tests {
 
     #[test]
     fn hold_land_retrace() {
-        let mut h = FallbackMachine::new(FallbackConfig { policy: FallbackPolicy::Hold, ..Default::default() });
+        let mut h = FallbackMachine::new(FallbackConfig {
+            policy: FallbackPolicy::Hold,
+            ..Default::default()
+        });
         let a = h.update(0.0, &status(AlertLevel::Warning), None);
-        assert_eq!(&a[1..], &[FallbackAction::SwitchSourceSet(2), FallbackAction::Hold]);
-        let mut l = FallbackMachine::new(FallbackConfig { policy: FallbackPolicy::Land, nav_fallback_set: None, ..Default::default() });
-        assert_eq!(&l.update(0.0, &status(AlertLevel::Warning), None)[1..], &[FallbackAction::Land]);
+        assert_eq!(
+            &a[1..],
+            &[FallbackAction::SwitchSourceSet(2), FallbackAction::Hold]
+        );
+        let mut l = FallbackMachine::new(FallbackConfig {
+            policy: FallbackPolicy::Land,
+            nav_fallback_set: None,
+            ..Default::default()
+        });
+        assert_eq!(
+            &l.update(0.0, &status(AlertLevel::Warning), None)[1..],
+            &[FallbackAction::Land]
+        );
         l.reset();
         assert_eq!(l.state(), FallbackState::Monitoring);
 
-        let mut r = FallbackMachine::new(FallbackConfig { policy: FallbackPolicy::Retrace, ..Default::default() });
+        let mut r = FallbackMachine::new(FallbackConfig {
+            policy: FallbackPolicy::Retrace,
+            ..Default::default()
+        });
         for i in 0..20 {
-            r.update(f64::from(i), &status(AlertLevel::Normal), Some(Ned::new(f64::from(i), 0.0, -5.0)));
+            r.update(
+                f64::from(i),
+                &status(AlertLevel::Normal),
+                Some(Ned::new(f64::from(i), 0.0, -5.0)),
+            );
         }
-        let a = r.update(21.0, &status(AlertLevel::Critical), Some(Ned::new(20.0, 0.0, -5.0)));
-        let path = a.iter().find_map(|x| if let FallbackAction::FollowPath(p) = x { Some(p.clone()) } else { None }).unwrap();
+        let a = r.update(
+            21.0,
+            &status(AlertLevel::Critical),
+            Some(Ned::new(20.0, 0.0, -5.0)),
+        );
+        let path = a
+            .iter()
+            .find_map(|x| {
+                if let FallbackAction::FollowPath(p) = x {
+                    Some(p.clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
         assert_eq!(path.last(), Some(&Ned::new(0.0, 0.0, -5.0)));
         assert!(path.first().unwrap().n >= 18.0);
         // retrace with no crumbs -> hold
-        let mut r2 = FallbackMachine::new(FallbackConfig { policy: FallbackPolicy::Retrace, ..Default::default() });
+        let mut r2 = FallbackMachine::new(FallbackConfig {
+            policy: FallbackPolicy::Retrace,
+            ..Default::default()
+        });
         let a = r2.update(0.0, &status(AlertLevel::Critical), Some(Ned::ZERO));
         assert!(a.contains(&FallbackAction::Hold));
     }

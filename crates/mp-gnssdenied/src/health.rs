@@ -19,7 +19,10 @@ impl<T: Clone> RingBuffer<T> {
     /// Capacity 0 is raised to 1.
     pub fn new(cap: usize) -> Self {
         let cap = cap.max(1);
-        Self { buf: VecDeque::with_capacity(cap), cap }
+        Self {
+            buf: VecDeque::with_capacity(cap),
+            cap,
+        }
     }
     pub fn push(&mut self, v: T) {
         if self.buf.len() == self.cap {
@@ -89,21 +92,32 @@ pub struct Series {
 
 impl Series {
     pub fn new(cap: usize) -> Self {
-        Self { data: RingBuffer::new(cap) }
+        Self {
+            data: RingBuffer::new(cap),
+        }
     }
     pub fn push(&mut self, t: f64, v: f64) {
         self.data.push((t, v));
     }
     /// Stats of samples with `t >= now - window`.
     pub fn window_stats(&self, now: f64, window: f64) -> Stats {
-        stats(self.data.iter().filter(|(t, _)| *t >= now - window).map(|(_, v)| *v))
+        stats(
+            self.data
+                .iter()
+                .filter(|(t, _)| *t >= now - window)
+                .map(|(_, v)| *v),
+        )
     }
     /// Samples per second over the window (counts samples in `(now - window, now]`).
     pub fn rate_hz(&self, now: f64, window: f64) -> f64 {
         if window <= 0.0 {
             return 0.0;
         }
-        let n = self.data.iter().filter(|(t, _)| *t > now - window && *t <= now).count();
+        let n = self
+            .data
+            .iter()
+            .filter(|(t, _)| *t > now - window && *t <= now)
+            .count();
         n as f64 / window
     }
     pub fn last(&self) -> Option<(f64, f64)> {
@@ -148,10 +162,15 @@ impl EkfSample {
     }
     /// Largest of velocity / horizontal / vertical / compass variances.
     pub fn max_variance(&self) -> f32 {
-        [self.velocity_variance, self.pos_horiz_variance, self.pos_vert_variance, self.compass_variance]
-            .into_iter()
-            .filter(|v| v.is_finite())
-            .fold(0.0, f32::max)
+        [
+            self.velocity_variance,
+            self.pos_horiz_variance,
+            self.pos_vert_variance,
+            self.compass_variance,
+        ]
+        .into_iter()
+        .filter(|v| v.is_finite())
+        .fold(0.0, f32::max)
     }
 }
 
@@ -188,7 +207,9 @@ pub struct InnovationSample {
 }
 
 /// Traffic-light grade (ordered: Green < Amber < Red).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 pub enum Grade {
     #[default]
     Green,
@@ -358,7 +379,10 @@ impl EstimatorHealth {
     }
 
     pub fn push_vision(&mut self, s: VisionSample) {
-        if let (Some(prev), Some(rc)) = (self.last_vision.and_then(|v| v.reset_counter), s.reset_counter) {
+        if let (Some(prev), Some(rc)) = (
+            self.last_vision.and_then(|v| v.reset_counter),
+            s.reset_counter,
+        ) {
             if prev != rc {
                 self.resets += 1;
                 self.reset_times.push(s.t);
@@ -413,11 +437,16 @@ impl EstimatorHealth {
         let w = th.window_s;
         let mut reasons: Vec<Reason> = Vec::new();
         let mut add = |g: Grade, t: String| reasons.push(Reason { grade: g, text: t });
-        let mut m = HealthMetrics { resets: self.resets, ..Default::default() };
+        let mut m = HealthMetrics {
+            resets: self.resets,
+            ..Default::default()
+        };
 
         match self.last_ekf {
             None => add(Grade::Red, "No EKF status received yet.".into()),
-            Some(e) if now - e.t > th.ekf_stale_s => add(Grade::Red, format!("EKF status is {:.1} s old.", now - e.t)),
+            Some(e) if now - e.t > th.ekf_stale_s => {
+                add(Grade::Red, format!("EKF status is {:.1} s old.", now - e.t))
+            }
             Some(e) => {
                 m.max_variance = e.max_variance();
                 let names = [
@@ -428,9 +457,15 @@ impl EstimatorHealth {
                 ];
                 for (n, v) in names {
                     if v >= th.variance_red {
-                        add(Grade::Red, format!("EKF {n} variance {v:.2} is above {:.2}.", th.variance_red));
+                        add(
+                            Grade::Red,
+                            format!("EKF {n} variance {v:.2} is above {:.2}.", th.variance_red),
+                        );
                     } else if v >= th.variance_amber {
-                        add(Grade::Amber, format!("EKF {n} variance {v:.2} is above {:.2}.", th.variance_amber));
+                        add(
+                            Grade::Amber,
+                            format!("EKF {n} variance {v:.2} is above {:.2}.", th.variance_amber),
+                        );
                     }
                 }
                 if e.has(ekf_flags::UNINITIALIZED) {
@@ -440,10 +475,17 @@ impl EstimatorHealth {
                     add(Grade::Red, "EKF attitude is not good.".into());
                 }
                 if e.flags & (ekf_flags::POS_HORIZ_REL | ekf_flags::POS_HORIZ_ABS) == 0 {
-                    add(Grade::Red, "EKF has no horizontal position estimate (position modes unavailable).".into());
+                    add(
+                        Grade::Red,
+                        "EKF has no horizontal position estimate (position modes unavailable)."
+                            .into(),
+                    );
                 }
                 if e.has(ekf_flags::CONST_POS_MODE) {
-                    add(Grade::Red, "EKF is in constant-position mode (no aiding).".into());
+                    add(
+                        Grade::Red,
+                        "EKF is in constant-position mode (no aiding).".into(),
+                    );
                 }
                 if e.has(ekf_flags::GPS_GLITCHING) {
                     add(Grade::Amber, "EKF reports a GPS glitch.".into());
@@ -457,9 +499,15 @@ impl EstimatorHealth {
             if s.count > 0 {
                 let mx = s.max as f32;
                 if mx >= th.innovation_red {
-                    add(Grade::Red, format!("{name} innovations reached {mx:.2} of the gate."));
+                    add(
+                        Grade::Red,
+                        format!("{name} innovations reached {mx:.2} of the gate."),
+                    );
                 } else if mx >= th.innovation_amber {
-                    add(Grade::Amber, format!("{name} innovations reached {mx:.2} of the gate."));
+                    add(
+                        Grade::Amber,
+                        format!("{name} innovations reached {mx:.2} of the gate."),
+                    );
                 }
             }
         }
@@ -469,12 +517,27 @@ impl EstimatorHealth {
             m.vision_rate_hz = self.vision_t.rate_hz(now, w);
             match self.vision_t.last() {
                 None => add(Grade::Red, "No external-nav (VIO) data received.".into()),
-                Some((t, _)) if now - t > th.vision_stale_s => add(Grade::Red, format!("External-nav data stopped {:.1} s ago.", now - t)),
+                Some((t, _)) if now - t > th.vision_stale_s => add(
+                    Grade::Red,
+                    format!("External-nav data stopped {:.1} s ago.", now - t),
+                ),
                 _ => {
                     if m.vision_rate_hz < th.vision_rate_red_hz {
-                        add(Grade::Red, format!("External-nav rate {:.1} Hz is below {:.0} Hz.", m.vision_rate_hz, th.vision_rate_red_hz));
+                        add(
+                            Grade::Red,
+                            format!(
+                                "External-nav rate {:.1} Hz is below {:.0} Hz.",
+                                m.vision_rate_hz, th.vision_rate_red_hz
+                            ),
+                        );
                     } else if m.vision_rate_hz < th.vision_rate_amber_hz {
-                        add(Grade::Amber, format!("External-nav rate {:.1} Hz is below {:.0} Hz.", m.vision_rate_hz, th.vision_rate_amber_hz));
+                        add(
+                            Grade::Amber,
+                            format!(
+                                "External-nav rate {:.1} Hz is below {:.0} Hz.",
+                                m.vision_rate_hz, th.vision_rate_amber_hz
+                            ),
+                        );
                     }
                 }
             }
@@ -484,18 +547,39 @@ impl EstimatorHealth {
                 if self.quality.last().is_some_and(|(_, v)| v < 0.0) {
                     add(Grade::Red, "VIO reports tracking lost (quality -1).".into());
                 } else if q.mean < th.quality_red {
-                    add(Grade::Red, format!("VIO quality {:.0}% is below {:.0}%.", q.mean, th.quality_red));
+                    add(
+                        Grade::Red,
+                        format!(
+                            "VIO quality {:.0}% is below {:.0}%.",
+                            q.mean, th.quality_red
+                        ),
+                    );
                 } else if q.mean < th.quality_amber {
-                    add(Grade::Amber, format!("VIO quality {:.0}% is below {:.0}%.", q.mean, th.quality_amber));
+                    add(
+                        Grade::Amber,
+                        format!(
+                            "VIO quality {:.0}% is below {:.0}%.",
+                            q.mean, th.quality_amber
+                        ),
+                    );
                 }
             }
             let f = self.features.window_stats(now, w);
             if f.count > 0 {
                 m.features = Some(f.mean);
                 if f.mean < th.features_red {
-                    add(Grade::Red, format!("Only {:.0} tracked features (need {:.0}).", f.mean, th.features_red));
+                    add(
+                        Grade::Red,
+                        format!(
+                            "Only {:.0} tracked features (need {:.0}).",
+                            f.mean, th.features_red
+                        ),
+                    );
                 } else if f.mean < th.features_amber {
-                    add(Grade::Amber, format!("Only {:.0} tracked features.", f.mean));
+                    add(
+                        Grade::Amber,
+                        format!("Only {:.0} tracked features.", f.mean),
+                    );
                 }
             }
             let l = self.latency.window_stats(now, w);
@@ -503,12 +587,27 @@ impl EstimatorHealth {
                 m.latency_ms = Some(l.mean);
                 m.jitter_ms = Some(l.std);
                 if l.mean > th.latency_red_ms {
-                    add(Grade::Red, format!("External-nav latency {:.0} ms is above {:.0} ms.", l.mean, th.latency_red_ms));
+                    add(
+                        Grade::Red,
+                        format!(
+                            "External-nav latency {:.0} ms is above {:.0} ms.",
+                            l.mean, th.latency_red_ms
+                        ),
+                    );
                 } else if l.mean > th.latency_amber_ms {
-                    add(Grade::Amber, format!("External-nav latency {:.0} ms is above {:.0} ms.", l.mean, th.latency_amber_ms));
+                    add(
+                        Grade::Amber,
+                        format!(
+                            "External-nav latency {:.0} ms is above {:.0} ms.",
+                            l.mean, th.latency_amber_ms
+                        ),
+                    );
                 }
                 if l.std > th.jitter_amber_ms {
-                    add(Grade::Amber, format!("External-nav latency jitter {:.0} ms.", l.std));
+                    add(
+                        Grade::Amber,
+                        format!("External-nav latency jitter {:.0} ms.", l.std),
+                    );
                 }
             }
             if let Some((t, d)) = self.drift.last() {
@@ -526,13 +625,24 @@ impl EstimatorHealth {
             }
             let recent = self.reset_times.iter().filter(|t| **t > now - 10.0).count();
             if recent > 0 {
-                add(Grade::Amber, format!("VIO reset {recent} time(s) in the last 10 s."));
+                add(
+                    Grade::Amber,
+                    format!("VIO reset {recent} time(s) in the last 10 s."),
+                );
             }
         }
 
-        let grade = reasons.iter().map(|r| r.grade).max().unwrap_or(Grade::Green);
+        let grade = reasons
+            .iter()
+            .map(|r| r.grade)
+            .max()
+            .unwrap_or(Grade::Green);
         reasons.sort_by_key(|r| std::cmp::Reverse(r.grade));
-        HealthReport { grade, reasons, metrics: m }
+        HealthReport {
+            grade,
+            reasons,
+            metrics: m,
+        }
     }
 }
 
@@ -549,7 +659,10 @@ mod tests {
             pos_vert_variance: 0.1,
             compass_variance: 0.1,
             terrain_alt_variance: 0.0,
-            flags: ekf_flags::ATTITUDE | ekf_flags::VELOCITY_HORIZ | ekf_flags::POS_HORIZ_REL | ekf_flags::POS_HORIZ_ABS,
+            flags: ekf_flags::ATTITUDE
+                | ekf_flags::VELOCITY_HORIZ
+                | ekf_flags::POS_HORIZ_REL
+                | ekf_flags::POS_HORIZ_ABS,
         }
     }
 
@@ -612,10 +725,18 @@ mod tests {
         let r = h.report(1.1);
         assert_eq!(r.grade, Grade::Green, "{:?}", r.reasons);
         assert_eq!(h.report(5.0).grade, Grade::Red);
-        let th = HealthThresholds { expect_vision: true, ..Default::default() };
+        let th = HealthThresholds {
+            expect_vision: true,
+            ..Default::default()
+        };
         let mut h2 = EstimatorHealth::new(th, 10);
         h2.push_ekf(good_ekf(0.0));
-        assert!(h2.report(0.1).reasons.iter().any(|r| r.text.contains("No external-nav")));
+        assert!(
+            h2.report(0.1)
+                .reasons
+                .iter()
+                .any(|r| r.text.contains("No external-nav"))
+        );
     }
 
     #[test]
@@ -627,16 +748,32 @@ mod tests {
         h.push_ekf(e);
         let r = h.report(0.0);
         assert_eq!(r.grade, Grade::Amber);
-        assert!(r.reasons.iter().any(|x| x.text.contains("horizontal position variance")));
+        assert!(
+            r.reasons
+                .iter()
+                .any(|x| x.text.contains("horizontal position variance"))
+        );
         e.velocity_variance = 0.95;
         e.flags = ekf_flags::CONST_POS_MODE | ekf_flags::UNINITIALIZED;
         h.push_ekf(e);
         let r = h.report(0.0);
         assert_eq!(r.grade, Grade::Red);
-        assert!(r.reasons.iter().any(|x| x.text.contains("constant-position")));
-        assert!(r.reasons.iter().any(|x| x.text.contains("never been healthy")));
+        assert!(
+            r.reasons
+                .iter()
+                .any(|x| x.text.contains("constant-position"))
+        );
+        assert!(
+            r.reasons
+                .iter()
+                .any(|x| x.text.contains("never been healthy"))
+        );
         assert!(r.reasons.iter().any(|x| x.text.contains("attitude")));
-        assert!(r.reasons.iter().any(|x| x.text.contains("no horizontal position")));
+        assert!(
+            r.reasons
+                .iter()
+                .any(|x| x.text.contains("no horizontal position"))
+        );
         assert_eq!(r.reasons[0].grade, Grade::Red);
         assert_relative_eq!(r.metrics.max_variance, 0.95);
         assert_eq!(h.series(Channel::VelocityVariance).len(), 2);
@@ -649,22 +786,43 @@ mod tests {
     fn innovation_grading() {
         let mut h = EstimatorHealth::new(HealthThresholds::default(), 100);
         h.push_ekf(good_ekf(0.0));
-        h.push_innovation(InnovationSample { t: 0.0, pos_ratio: 0.8, vel_ratio: 0.1 });
+        h.push_innovation(InnovationSample {
+            t: 0.0,
+            pos_ratio: 0.8,
+            vel_ratio: 0.1,
+        });
         assert_eq!(h.report(0.0).grade, Grade::Amber);
-        h.push_innovation(InnovationSample { t: 0.1, pos_ratio: 0.1, vel_ratio: 1.2 });
+        h.push_innovation(InnovationSample {
+            t: 0.1,
+            pos_ratio: 0.1,
+            vel_ratio: 1.2,
+        });
         assert_eq!(h.report(0.1).grade, Grade::Red);
         assert_eq!(h.series(Channel::PosInnovation).len(), 2);
         assert_eq!(h.series(Channel::VelInnovation).len(), 2);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn feed_vision(h: &mut EstimatorHealth, t0: f64, secs: f64, hz: f64, q: i8, feats: u32, lat: f64, drift_per_s: f64) {
+    fn feed_vision(
+        h: &mut EstimatorHealth,
+        t0: f64,
+        secs: f64,
+        hz: f64,
+        q: i8,
+        feats: u32,
+        lat: f64,
+        drift_per_s: f64,
+    ) {
         let n = (secs * hz) as usize;
         for i in 0..n {
             let t = t0 + i as f64 / hz;
             h.push_ekf(good_ekf(t));
             let gps = Ned::new(t, 0.0, 0.0);
-            h.push_gps(GpsRefSample { t, pos: gps, good: true });
+            h.push_gps(GpsRefSample {
+                t,
+                pos: gps,
+                good: true,
+            });
             h.push_vision(VisionSample {
                 t,
                 sample_time: Some(t - lat),
@@ -707,15 +865,30 @@ mod tests {
         h.reset_drift();
         assert!(h.series(Channel::DriftM).is_empty());
         // stale
-        assert!(h.report(20.0).reasons.iter().any(|x| x.text.contains("stopped")));
+        assert!(
+            h.report(20.0)
+                .reasons
+                .iter()
+                .any(|x| x.text.contains("stopped"))
+        );
     }
 
     #[test]
     fn tracking_lost_and_resets() {
         let mut h = EstimatorHealth::new(HealthThresholds::default(), 100);
         h.push_ekf(good_ekf(0.0));
-        h.push_vision(VisionSample { t: 0.0, quality: Some(80), reset_counter: Some(1), ..Default::default() });
-        h.push_vision(VisionSample { t: 0.05, quality: Some(-1), reset_counter: Some(2), ..Default::default() });
+        h.push_vision(VisionSample {
+            t: 0.0,
+            quality: Some(80),
+            reset_counter: Some(1),
+            ..Default::default()
+        });
+        h.push_vision(VisionSample {
+            t: 0.05,
+            quality: Some(-1),
+            reset_counter: Some(2),
+            ..Default::default()
+        });
         let r = h.report(0.06);
         assert!(r.reasons.iter().any(|x| x.text.contains("tracking lost")));
         assert!(r.reasons.iter().any(|x| x.text.contains("reset")));

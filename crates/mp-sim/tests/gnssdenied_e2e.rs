@@ -10,7 +10,9 @@ use mavlink::dialects::ardupilotmega::*;
 use mp_gnssdenied::Ned;
 use mp_gnssdenied::fallback::{FallbackAction, FallbackConfig, FallbackMachine, FallbackPolicy};
 use mp_gnssdenied::frame_check::{FrameIssue, MotionPair, diagnose};
-use mp_gnssdenied::gps_degradation::{AlertLevel, BaroSample, DetectorConfig, GpsDegradationDetector, GpsSample, VoSample};
+use mp_gnssdenied::gps_degradation::{
+    AlertLevel, BaroSample, DetectorConfig, GpsDegradationDetector, GpsSample, VoSample,
+};
 use mp_gnssdenied::health::{EkfSample, EstimatorHealth, Grade, HealthThresholds, VisionSample};
 use mp_mavlink::{Frame, MavHeader, MavMsg, MavTransport, MemoryLink, memory_pair};
 use mp_sim::geo::{Lla, e7_to_deg};
@@ -18,7 +20,11 @@ use mp_sim::scenario::builtin;
 use mp_sim::sensors::FrameError;
 use mp_sim::{Mode, Sim, SimConfig, SimControl, SimServer, VehicleKind};
 
-const GCS: MavHeader = MavHeader { system_id: 255, component_id: 190, sequence: 0 };
+const GCS: MavHeader = MavHeader {
+    system_id: 255,
+    component_id: 190,
+    sequence: 0,
+};
 const TICK: f64 = 0.02;
 
 /// Minimal GNSS-denied-aware ground station.
@@ -97,20 +103,25 @@ impl Gcs {
 
     fn set_mode(&self, m: Mode) {
         let cm = m.custom_mode(VehicleKind::Copter).unwrap() as f32;
-        self.command(MavCmd::MAV_CMD_DO_SET_MODE, [1.0, cm, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        self.command(
+            MavCmd::MAV_CMD_DO_SET_MODE,
+            [1.0, cm, 0.0, 0.0, 0.0, 0.0, 0.0],
+        );
     }
 
     fn goto_local(&self, p: Ned) {
-        self.send(MavMessage::SET_POSITION_TARGET_LOCAL_NED(SET_POSITION_TARGET_LOCAL_NED_DATA {
-            x: p.n as f32,
-            y: p.e as f32,
-            z: p.d as f32,
-            type_mask: PositionTargetTypemask::from_bits_truncate(3576),
-            target_system: 1,
-            target_component: 1,
-            coordinate_frame: MavFrame::MAV_FRAME_LOCAL_NED,
-            ..Default::default()
-        }));
+        self.send(MavMessage::SET_POSITION_TARGET_LOCAL_NED(
+            SET_POSITION_TARGET_LOCAL_NED_DATA {
+                x: p.n as f32,
+                y: p.e as f32,
+                z: p.d as f32,
+                type_mask: PositionTargetTypemask::from_bits_truncate(3576),
+                target_system: 1,
+                target_component: 1,
+                coordinate_frame: MavFrame::MAV_FRAME_LOCAL_NED,
+                ..Default::default()
+            },
+        ));
     }
 
     fn to_local(&self, lat: f64, lon: f64, alt: f64) -> Option<Ned> {
@@ -123,11 +134,23 @@ impl Gcs {
         let t = self.t();
         match m {
             MavMessage::GPS_GLOBAL_ORIGIN(o) => {
-                self.origin = Some(Lla::new(e7_to_deg(o.latitude), e7_to_deg(o.longitude), f64::from(o.altitude) / 1000.0));
+                self.origin = Some(Lla::new(
+                    e7_to_deg(o.latitude),
+                    e7_to_deg(o.longitude),
+                    f64::from(o.altitude) / 1000.0,
+                ));
             }
             MavMessage::GPS_RAW_INT(g) => {
                 let fix = g.fix_type as u8;
-                let pos = if fix >= 3 { self.to_local(e7_to_deg(g.lat), e7_to_deg(g.lon), f64::from(g.alt) / 1000.0) } else { Some(Ned::new(f64::NAN, f64::NAN, f64::NAN)) };
+                let pos = if fix >= 3 {
+                    self.to_local(
+                        e7_to_deg(g.lat),
+                        e7_to_deg(g.lon),
+                        f64::from(g.alt) / 1000.0,
+                    )
+                } else {
+                    Some(Ned::new(f64::NAN, f64::NAN, f64::NAN))
+                };
                 let Some(pos) = pos else { return };
                 let spd = f64::from(g.vel) / 100.0;
                 let cog = (f64::from(g.cog) / 100.0).to_radians();
@@ -145,7 +168,11 @@ impl Gcs {
             MavMessage::ODOMETRY(o) => {
                 let p = Ned::new(f64::from(o.x), f64::from(o.y), f64::from(o.z));
                 self.odometry.push((t, p));
-                self.det.push_vo(VoSample { t, pos: p, quality: Some(o.quality) });
+                self.det.push_vo(VoSample {
+                    t,
+                    pos: p,
+                    quality: Some(o.quality),
+                });
                 self.health.push_vision(VisionSample {
                     t,
                     sample_time: Some(o.time_usec as f64 / 1e6),
@@ -164,13 +191,20 @@ impl Gcs {
                 terrain_alt_variance: e.terrain_alt_variance,
                 flags: e.flags.bits(),
             }),
-            MavMessage::LOCAL_POSITION_NED(l) => self.local = Ned::new(f64::from(l.x), f64::from(l.y), f64::from(l.z)),
+            MavMessage::LOCAL_POSITION_NED(l) => {
+                self.local = Ned::new(f64::from(l.x), f64::from(l.y), f64::from(l.z))
+            }
             MavMessage::VFR_HUD(v) => {
                 if let Some(o) = self.origin {
-                    self.det.push_baro(BaroSample { t, height_m: f64::from(v.alt) - o.alt });
+                    self.det.push_baro(BaroSample {
+                        t,
+                        height_m: f64::from(v.alt) - o.alt,
+                    });
                 }
             }
-            MavMessage::STATUSTEXT(s) => self.statustext.push(s.text.to_str().unwrap_or("").to_string()),
+            MavMessage::STATUSTEXT(s) => self
+                .statustext
+                .push(s.text.to_str().unwrap_or("").to_string()),
             MavMessage::COMMAND_ACK(a) => self.acks.push((a.command, a.result)),
             _ => {}
         }
@@ -179,7 +213,10 @@ impl Gcs {
     fn execute(&mut self, a: FallbackAction) {
         match &a {
             FallbackAction::SwitchSourceSet(n) => {
-                self.command(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET, [f32::from(*n), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+                self.command(
+                    MavCmd::MAV_CMD_SET_EKF_SOURCE_SET,
+                    [f32::from(*n), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                );
                 self.switch_at.get_or_insert(self.t());
                 self.det.reset_vo_baseline();
             }
@@ -238,14 +275,34 @@ impl Gcs {
 
     /// Arm, take off to `alt` in Guided and wait until the GCS knows the EKF origin.
     fn takeoff(&mut self, alt: f32) {
-        self.send(MavMessage::HEARTBEAT(HEARTBEAT_DATA { mavtype: MavType::MAV_TYPE_GCS, ..Default::default() }));
+        self.send(MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            mavtype: MavType::MAV_TYPE_GCS,
+            ..Default::default()
+        }));
         self.run(3.0);
-        self.command(MavCmd::MAV_CMD_REQUEST_MESSAGE, [GPS_GLOBAL_ORIGIN_DATA::ID as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        self.command(
+            MavCmd::MAV_CMD_REQUEST_MESSAGE,
+            [
+                GPS_GLOBAL_ORIGIN_DATA::ID as f32,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ],
+        );
         self.set_mode(Mode::Guided);
         self.run(0.2);
-        self.command(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        self.command(
+            MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+            [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        );
         self.run(0.2);
-        self.command(MavCmd::MAV_CMD_NAV_TAKEOFF, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, alt]);
+        self.command(
+            MavCmd::MAV_CMD_NAV_TAKEOFF,
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, alt],
+        );
         self.run(f64::from(alt) + 8.0);
         assert!(self.origin.is_some(), "no GPS_GLOBAL_ORIGIN");
         assert!(self.server.sim.ap.armed);
@@ -255,7 +312,11 @@ impl Gcs {
     /// Load a built-in scenario with its first event moved to `lead_s` seconds from now.
     fn scenario_in(&mut self, name: &str, lead_s: f64) -> f64 {
         let mut sc = builtin(name).unwrap();
-        let first = sc.events.iter().map(|e| e.at_s).fold(f64::INFINITY, f64::min);
+        let first = sc
+            .events
+            .iter()
+            .map(|e| e.at_s)
+            .fold(f64::INFINITY, f64::min);
         for e in &mut sc.events {
             e.at_s += lead_s - first;
         }
@@ -272,27 +333,43 @@ impl Gcs {
     }
 
     fn acked(&self, cmd: MavCmd) -> bool {
-        self.acks.iter().any(|(c, r)| *c == cmd && *r == MavResult::MAV_RESULT_ACCEPTED)
+        self.acks
+            .iter()
+            .any(|(c, r)| *c == cmd && *r == MavResult::MAV_RESULT_ACCEPTED)
     }
 }
 
 fn policy(p: FallbackPolicy) -> FallbackConfig {
-    FallbackConfig { policy: p, ..Default::default() }
+    FallbackConfig {
+        policy: p,
+        ..Default::default()
+    }
 }
 
 #[test]
 fn jam_detect_switch_source_and_hold_position() {
-    let mut g = Gcs::new(SimConfig::default(), policy(FallbackPolicy::SwitchSource(2)));
+    let mut g = Gcs::new(
+        SimConfig::default(),
+        policy(FallbackPolicy::SwitchSource(2)),
+    );
     g.takeoff(10.0);
     let hold = g.truth_local();
     let jam_at = g.scenario_in("gps-jam-mid-mission", 2.0);
     g.run(60.0);
     let alert = g.alert_at.expect("detector never alerted");
-    assert!(alert >= jam_at && alert - jam_at < 2.0, "alert latency {}", alert - jam_at);
+    assert!(
+        alert >= jam_at && alert - jam_at < 2.0,
+        "alert latency {}",
+        alert - jam_at
+    );
     let sw = g.switch_at.expect("no source switch");
     assert!(sw - jam_at < 2.0);
     assert!(g.acked(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET));
-    assert!(g.statustext.iter().any(|t| t.contains("source set 2")), "{:?}", g.statustext);
+    assert!(
+        g.statustext.iter().any(|t| t.contains("source set 2")),
+        "{:?}",
+        g.statustext
+    );
     assert_eq!(g.server.sim.est.active_set, 2);
     assert_eq!(g.server.sim.ap.mode, Mode::Guided);
     let err = g.truth_local().distance_xy(&hold);
@@ -329,7 +406,11 @@ fn jam_with_land_policy_lands_in_place() {
     g.scenario_in("gps-jam-mid-mission", 1.0);
     g.run(40.0);
     assert!(g.actions.contains(&FallbackAction::Land));
-    assert!(!g.server.sim.ap.armed, "should have landed and disarmed (mode {:?})", g.server.sim.ap.mode);
+    assert!(
+        !g.server.sim.ap.armed,
+        "should have landed and disarmed (mode {:?})",
+        g.server.sim.ap.mode
+    );
     assert!(g.server.sim.truth.on_ground);
     assert!(g.truth_local().distance_xy(&p0) < 3.0);
 }
@@ -348,42 +429,76 @@ fn jam_with_retrace_policy_returns_along_breadcrumbs() {
     let jam_at = g.scenario_in("gps-jam-mid-mission", 0.5);
     g.run(80.0);
     assert!(g.alert_at.unwrap() - jam_at < 2.0);
-    assert!(g.actions.iter().any(|a| matches!(a, FallbackAction::FollowPath(p) if p.len() > 10)), "{:?}", g.actions);
-    assert!(g.path.is_empty(), "retrace unfinished, {} points left", g.path.len());
+    assert!(
+        g.actions
+            .iter()
+            .any(|a| matches!(a, FallbackAction::FollowPath(p) if p.len() > 10)),
+        "{:?}",
+        g.actions
+    );
+    assert!(
+        g.path.is_empty(),
+        "retrace unfinished, {} points left",
+        g.path.len()
+    );
     let end = g.truth_local();
-    assert!(end.distance_xy(&start) < 4.0, "ended {:.1} m from the start", end.distance_xy(&start));
+    assert!(
+        end.distance_xy(&start) < 4.0,
+        "ended {:.1} m from the start",
+        end.distance_xy(&start)
+    );
     assert_eq!(g.server.sim.est.active_set, 2);
 }
 
 #[test]
 fn slow_spoof_detected_by_vo_disagreement_and_contained() {
-    let mut g = Gcs::new(SimConfig::default(), policy(FallbackPolicy::SwitchSource(2)));
+    let mut g = Gcs::new(
+        SimConfig::default(),
+        policy(FallbackPolicy::SwitchSource(2)),
+    );
     g.takeoff(10.0);
     let hold = g.truth_local();
     let spoof_at = g.scenario_in("slow-spoof-drift", 2.0);
     g.run(40.0);
     let alert = g.alert_at.expect("spoof not detected");
-    assert!(alert > spoof_at && alert - spoof_at < 20.0, "spoof detection latency {}", alert - spoof_at);
+    assert!(
+        alert > spoof_at && alert - spoof_at < 20.0,
+        "spoof detection latency {}",
+        alert - spoof_at
+    );
     let sw = g.switch_at.unwrap();
     // the vehicle was dragged by the spoofed GPS until the switch; after it, no more drift
     let err_at_switch_bound = 0.5 * (sw - spoof_at) + 2.0;
     let err_now = g.truth_local().distance_xy(&hold);
-    assert!(err_now < err_at_switch_bound + 2.0, "error {err_now} (bound {err_at_switch_bound})");
+    assert!(
+        err_now < err_at_switch_bound + 2.0,
+        "error {err_now} (bound {err_at_switch_bound})"
+    );
     let p1 = g.truth_local();
     g.run(30.0);
-    assert!(g.truth_local().distance_xy(&p1) < 2.0, "still drifting after switch");
+    assert!(
+        g.truth_local().distance_xy(&p1) < 2.0,
+        "still drifting after switch"
+    );
     assert_eq!(g.server.sim.est.active_set, 2);
 }
 
 #[test]
 fn urban_canyon_degrades_health_and_triggers_hold() {
-    let cfg = FallbackConfig { policy: FallbackPolicy::Hold, trigger: AlertLevel::Caution, ..Default::default() };
+    let cfg = FallbackConfig {
+        policy: FallbackPolicy::Hold,
+        trigger: AlertLevel::Caution,
+        ..Default::default()
+    };
     let mut g = Gcs::new(SimConfig::default(), cfg);
     g.takeoff(10.0);
     let canyon_at = g.scenario_in("urban-canyon", 2.0);
     g.run(40.0);
     let status = g.det.evaluate(g.t());
-    assert!(status.level >= AlertLevel::Caution || g.actions.contains(&FallbackAction::Hold), "{status:?}");
+    assert!(
+        status.level >= AlertLevel::Caution || g.actions.contains(&FallbackAction::Hold),
+        "{status:?}"
+    );
     assert!(g.actions.contains(&FallbackAction::Hold), "{:?}", g.actions);
     assert_eq!(g.server.sim.ap.mode, Mode::Loiter);
     assert!(g.server.sim.est.position_ok());
@@ -404,12 +519,22 @@ fn healthy_flight_raises_no_alert() {
 
 /// Fly the move-by-hand pattern and compare truth motion with what ODOMETRY reported.
 fn frame_test(err: FrameError) -> mp_gnssdenied::frame_check::FrameDiagnosis {
-    let mut g = Gcs::new(SimConfig { ext_nav_frame_error: err, ..Default::default() }, policy(FallbackPolicy::Land));
+    let mut g = Gcs::new(
+        SimConfig {
+            ext_nav_frame_error: err,
+            ..Default::default()
+        },
+        policy(FallbackPolicy::Land),
+    );
     g.fallback_enabled = false;
     g.takeoff(5.0);
     let mut pairs = Vec::new();
     let base = g.truth_local();
-    for d in [Ned::new(4.0, 0.0, 0.0), Ned::new(0.0, 4.0, 0.0), Ned::new(0.0, 0.0, -2.0)] {
+    for d in [
+        Ned::new(4.0, 0.0, 0.0),
+        Ned::new(0.0, 4.0, 0.0),
+        Ned::new(0.0, 0.0, -2.0),
+    ] {
         let a0 = g.truth_local();
         let r0 = g.odometry.last().unwrap().1;
         let tgt = a0.add(&d);
@@ -417,8 +542,17 @@ fn frame_test(err: FrameError) -> mp_gnssdenied::frame_check::FrameDiagnosis {
         g.run(10.0);
         let a1 = g.truth_local();
         let r1 = g.odometry.last().unwrap().1;
-        assert!(a1.distance(&tgt) < 1.0, "move did not complete: {err:?} {d:?} a0 {a0:?} a1 {a1:?} local {:?} mode {:?} {:?}", g.local, g.server.sim.ap.mode, g.statustext);
-        pairs.push(MotionPair { actual: a1.sub(&a0), reported: r1.sub(&r0) });
+        assert!(
+            a1.distance(&tgt) < 1.0,
+            "move did not complete: {err:?} {d:?} a0 {a0:?} a1 {a1:?} local {:?} mode {:?} {:?}",
+            g.local,
+            g.server.sim.ap.mode,
+            g.statustext
+        );
+        pairs.push(MotionPair {
+            actual: a1.sub(&a0),
+            reported: r1.sub(&r0),
+        });
     }
     assert!(g.truth_local().distance(&base) > 4.0);
     let params = g.server.sim.params.to_map();
@@ -431,14 +565,35 @@ fn frame_check_on_sim_vio_suggests_fixes() {
     assert!(ok.ok, "{ok:?}");
 
     let yaw = frame_test(FrameError::YawOffsetDeg(-90.0));
-    assert!(yaw.issues.iter().any(|i| matches!(i, FrameIssue::YawOffset { .. })), "{yaw:?}");
-    assert!(yaw.fixes.iter().any(|f| f.name == "VISO_ORIENT" && f.value == 2.0), "{:?}", yaw.fixes);
+    assert!(
+        yaw.issues
+            .iter()
+            .any(|i| matches!(i, FrameIssue::YawOffset { .. })),
+        "{yaw:?}"
+    );
+    assert!(
+        yaw.fixes
+            .iter()
+            .any(|f| f.name == "VISO_ORIENT" && f.value == 2.0),
+        "{:?}",
+        yaw.fixes
+    );
 
     let yaw180 = frame_test(FrameError::YawOffsetDeg(180.0));
-    assert!(yaw180.fixes.iter().any(|f| f.name == "VISO_ORIENT" && f.value == 4.0), "{:?}", yaw180.fixes);
+    assert!(
+        yaw180
+            .fixes
+            .iter()
+            .any(|f| f.name == "VISO_ORIENT" && f.value == 4.0),
+        "{:?}",
+        yaw180.fixes
+    );
 
     let enu = frame_test(FrameError::EnuAsNed);
-    assert!(enu.mirrored && enu.issues.contains(&FrameIssue::EnuSentAsNed), "{enu:?}");
+    assert!(
+        enu.mirrored && enu.issues.contains(&FrameIssue::EnuSentAsNed),
+        "{enu:?}"
+    );
     assert!(enu.z_flipped);
     assert!(!enu.companion_fixes.is_empty());
 

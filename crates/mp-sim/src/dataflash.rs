@@ -67,11 +67,19 @@ fn encode_field(out: &mut Vec<u8>, c: char, v: &Value) {
     match c {
         'b' => out.push(i.clamp(-128, 127) as i8 as u8),
         'B' | 'M' => out.push(i.clamp(0, 255) as u8),
-        'h' => out.extend_from_slice(&(i.clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes()),
+        'h' => {
+            out.extend_from_slice(&(i.clamp(i16::MIN.into(), i16::MAX.into()) as i16).to_le_bytes())
+        }
         'H' => out.extend_from_slice(&(i.clamp(0, u16::MAX.into()) as u16).to_le_bytes()),
-        'c' => out.extend_from_slice(&((f * 100.0).round().clamp(-32768.0, 32767.0) as i16).to_le_bytes()),
-        'C' => out.extend_from_slice(&((f * 100.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes()),
-        'i' | 'L' => out.extend_from_slice(&(i.clamp(i32::MIN.into(), i32::MAX.into()) as i32).to_le_bytes()),
+        'c' => out.extend_from_slice(
+            &((f * 100.0).round().clamp(-32768.0, 32767.0) as i16).to_le_bytes(),
+        ),
+        'C' => {
+            out.extend_from_slice(&((f * 100.0).round().clamp(0.0, 65535.0) as u16).to_le_bytes())
+        }
+        'i' | 'L' => {
+            out.extend_from_slice(&(i.clamp(i32::MIN.into(), i32::MAX.into()) as i32).to_le_bytes())
+        }
         'I' => out.extend_from_slice(&(i.clamp(0, u32::MAX.into()) as u32).to_le_bytes()),
         'e' => out.extend_from_slice(&((f * 100.0).round() as i32).to_le_bytes()),
         'E' => out.extend_from_slice(&((f * 100.0).round().max(0.0) as u32).to_le_bytes()),
@@ -93,7 +101,9 @@ fn decode_field(b: &[u8], c: char) -> Option<Value> {
     let text = |n: usize| -> Option<Value> {
         let s = b.get(..n)?;
         let end = s.iter().position(|x| *x == 0).unwrap_or(n);
-        Some(Value::Str(String::from_utf8_lossy(s.get(..end)?).into_owned()))
+        Some(Value::Str(
+            String::from_utf8_lossy(s.get(..end)?).into_owned(),
+        ))
     };
     Some(match c {
         'b' => Value::Int(i64::from(*b.first()? as i8)),
@@ -129,7 +139,11 @@ pub struct Format {
 impl Format {
     /// Total message length including the 3-byte header.
     pub fn length(&self) -> usize {
-        3 + self.format.chars().map(|c| field_size(c).unwrap_or(0)).sum::<usize>()
+        3 + self
+            .format
+            .chars()
+            .map(|c| field_size(c).unwrap_or(0))
+            .sum::<usize>()
     }
 }
 
@@ -143,8 +157,19 @@ pub struct Writer {
 
 impl Writer {
     pub fn new() -> Self {
-        let mut w = Writer { buf: Vec::new(), formats: HashMap::new(), next_id: 129 };
-        let fmt = Format { id: FMT_ID, name: "FMT".into(), format: "BBnNZ".into(), columns: ["Type", "Length", "Name", "Format", "Columns"].map(String::from).to_vec() };
+        let mut w = Writer {
+            buf: Vec::new(),
+            formats: HashMap::new(),
+            next_id: 129,
+        };
+        let fmt = Format {
+            id: FMT_ID,
+            name: "FMT".into(),
+            format: "BBnNZ".into(),
+            columns: ["Type", "Length", "Name", "Format", "Columns"]
+                .map(String::from)
+                .to_vec(),
+        };
         w.emit_fmt(&fmt);
         w.formats.insert("FMT".into(), fmt);
         w
@@ -172,10 +197,21 @@ impl Writer {
             return true;
         }
         let n = format.chars().count();
-        if n > 16 || columns.join(",").len() > 64 || name.len() > 4 || format.chars().any(|c| field_size(c).is_none()) || n != columns.len() || self.next_id == u8::MAX {
+        if n > 16
+            || columns.join(",").len() > 64
+            || name.len() > 4
+            || format.chars().any(|c| field_size(c).is_none())
+            || n != columns.len()
+            || self.next_id == u8::MAX
+        {
             return false;
         }
-        let f = Format { id: self.next_id, name: name.into(), format: format.into(), columns: columns.iter().map(|s| s.to_string()).collect() };
+        let f = Format {
+            id: self.next_id,
+            name: name.into(),
+            format: format.into(),
+            columns: columns.iter().map(|s| s.to_string()).collect(),
+        };
         self.next_id += 1;
         self.emit_fmt(&f);
         self.formats.insert(name.into(), f);
@@ -184,7 +220,9 @@ impl Writer {
 
     /// Write one message; ignored (false) if the type is undefined or the value count is wrong.
     pub fn write(&mut self, name: &str, values: &[Value]) -> bool {
-        let Some(f) = self.formats.get(name) else { return false };
+        let Some(f) = self.formats.get(name) else {
+            return false;
+        };
         if f.format.chars().count() != values.len() {
             return false;
         }
@@ -228,7 +266,17 @@ impl Message {
 /// Parse a DataFlash log, resynchronising on garbage. Unknown types are skipped.
 pub fn parse(data: &[u8]) -> Vec<Message> {
     let mut formats: HashMap<u8, Format> = HashMap::new();
-    formats.insert(FMT_ID, Format { id: FMT_ID, name: "FMT".into(), format: "BBnNZ".into(), columns: ["Type", "Length", "Name", "Format", "Columns"].map(String::from).to_vec() });
+    formats.insert(
+        FMT_ID,
+        Format {
+            id: FMT_ID,
+            name: "FMT".into(),
+            format: "BBnNZ".into(),
+            columns: ["Type", "Length", "Name", "Format", "Columns"]
+                .map(String::from)
+                .to_vec(),
+        },
+    );
     let mut out = Vec::new();
     let mut i = 0;
     while i + 3 <= data.len() {
@@ -241,7 +289,9 @@ pub fn parse(data: &[u8]) -> Vec<Message> {
             continue;
         };
         let len = f.length();
-        let Some(body) = data.get(i + 3..i + len) else { break };
+        let Some(body) = data.get(i + 3..i + len) else {
+            break;
+        };
         let mut off = 0;
         let mut fields = Vec::new();
         for (c, col) in f.format.chars().zip(&f.columns) {
@@ -253,11 +303,32 @@ pub fn parse(data: &[u8]) -> Vec<Message> {
         }
         if f.id == FMT_ID {
             let gi = |k: usize| fields.get(k).and_then(|(_, v)| v.as_f64()).unwrap_or(0.0) as u8;
-            let gs = |k: usize| fields.get(k).and_then(|(_, v)| v.as_str()).unwrap_or("").to_string();
+            let gs = |k: usize| {
+                fields
+                    .get(k)
+                    .and_then(|(_, v)| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
             let cols = gs(4);
-            formats.insert(gi(0), Format { id: gi(0), name: gs(2), format: gs(3), columns: cols.split(',').filter(|s| !s.is_empty()).map(String::from).collect() });
+            formats.insert(
+                gi(0),
+                Format {
+                    id: gi(0),
+                    name: gs(2),
+                    format: gs(3),
+                    columns: cols
+                        .split(',')
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect(),
+                },
+            );
         }
-        out.push(Message { name: f.name.clone(), fields });
+        out.push(Message {
+            name: f.name.clone(),
+            fields,
+        });
         i += len;
     }
     out
@@ -316,7 +387,11 @@ pub struct Sample {
 
 impl FlightRecorder {
     pub fn new() -> Self {
-        Self { rate_hz: 10.0, max_logs: 20, ..Default::default() }
+        Self {
+            rate_hz: 10.0,
+            max_logs: 20,
+            ..Default::default()
+        }
     }
 
     pub fn recording(&self) -> bool {
@@ -339,18 +414,41 @@ impl FlightRecorder {
         w.define("PARM", "QNf", &["TimeUS", "Name", "Value"]);
         w.define("MSG", "QZ", &["TimeUS", "Message"]);
         w.define("MODE", "QMBB", &["TimeUS", "Mode", "ModeNum", "Rsn"]);
-        w.define("ATT", "Qffffff", &["TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch", "DesYaw", "Yaw"]);
-        w.define("GPS", "QBBfLLff", &["TimeUS", "Status", "NSats", "HDop", "Lat", "Lng", "Alt", "Spd"]);
-        w.define("POS", "QLLff", &["TimeUS", "Lat", "Lng", "Alt", "RelHomeAlt"]);
+        w.define(
+            "ATT",
+            "Qffffff",
+            &[
+                "TimeUS", "DesRoll", "Roll", "DesPitch", "Pitch", "DesYaw", "Yaw",
+            ],
+        );
+        w.define(
+            "GPS",
+            "QBBfLLff",
+            &[
+                "TimeUS", "Status", "NSats", "HDop", "Lat", "Lng", "Alt", "Spd",
+            ],
+        );
+        w.define(
+            "POS",
+            "QLLff",
+            &["TimeUS", "Lat", "Lng", "Alt", "RelHomeAlt"],
+        );
         w.define("BAT", "Qfff", &["TimeUS", "Volt", "Curr", "CurrTot"]);
         w.define("XKF4", "QffffB", &["TimeUS", "SV", "SP", "SH", "SM", "SS"]);
         w.define("CTUN", "Qff", &["TimeUS", "ThO", "Alt"]);
         w.define("VISO", "QfffB", &["TimeUS", "PX", "PY", "PZ", "Qual"]);
-        w.define("RCOU", "QHHHHHHHH", &["TimeUS", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+        w.define(
+            "RCOU",
+            "QHHHHHHHH",
+            &["TimeUS", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"],
+        );
         let us = |t: f64| Value::Int((t * 1e6) as i64);
         w.write("MSG", &[us(t), Value::Str(format!("mp-sim {vehicle}"))]);
         for (n, v) in params {
-            w.write("PARM", &[us(t), Value::Str(n.clone()), Value::Float(f64::from(*v))]);
+            w.write(
+                "PARM",
+                &[us(t), Value::Str(n.clone()), Value::Float(f64::from(*v))],
+            );
         }
         self.current = Some(w);
         self.starts.push(t);
@@ -361,13 +459,18 @@ impl FlightRecorder {
     /// Record a status text.
     pub fn message(&mut self, t: f64, text: &str) {
         if let Some(w) = self.current.as_mut() {
-            w.write("MSG", &[Value::Int((t * 1e6) as i64), Value::Str(text.into())]);
+            w.write(
+                "MSG",
+                &[Value::Int((t * 1e6) as i64), Value::Str(text.into())],
+            );
         }
     }
 
     /// Record a sample if one is due.
     pub fn sample(&mut self, s: &Sample) {
-        let Some(w) = self.current.as_mut() else { return };
+        let Some(w) = self.current.as_mut() else {
+            return;
+        };
         if s.t + 1e-9 < self.next_sample {
             return;
         }
@@ -376,20 +479,79 @@ impl FlightRecorder {
         let f = Value::Float;
         if self.last_mode != Some(s.mode) {
             self.last_mode = Some(s.mode);
-            w.write("MODE", &[us.clone(), Value::Int(i64::from(s.mode)), Value::Int(i64::from(s.mode)), Value::Int(0)]);
-            w.write("MSG", &[us.clone(), Value::Str(format!("Mode {}", s.mode_name))]);
+            w.write(
+                "MODE",
+                &[
+                    us.clone(),
+                    Value::Int(i64::from(s.mode)),
+                    Value::Int(i64::from(s.mode)),
+                    Value::Int(0),
+                ],
+            );
+            w.write(
+                "MSG",
+                &[us.clone(), Value::Str(format!("Mode {}", s.mode_name))],
+            );
         }
-        w.write("ATT", &[us.clone(), f(s.des_roll), f(s.roll), f(s.des_pitch), f(s.pitch), f(s.des_yaw), f(s.yaw)]);
+        w.write(
+            "ATT",
+            &[
+                us.clone(),
+                f(s.des_roll),
+                f(s.roll),
+                f(s.des_pitch),
+                f(s.pitch),
+                f(s.des_yaw),
+                f(s.yaw),
+            ],
+        );
         w.write(
             "GPS",
-            &[us.clone(), Value::Int(i64::from(s.gps_fix)), Value::Int(i64::from(s.gps_sats)), f(s.gps_hdop), Value::Int(crate::geo::deg_to_e7(s.gps_lat).into()), Value::Int(crate::geo::deg_to_e7(s.gps_lon).into()), f(s.gps_alt), f(s.gps_spd)],
+            &[
+                us.clone(),
+                Value::Int(i64::from(s.gps_fix)),
+                Value::Int(i64::from(s.gps_sats)),
+                f(s.gps_hdop),
+                Value::Int(crate::geo::deg_to_e7(s.gps_lat).into()),
+                Value::Int(crate::geo::deg_to_e7(s.gps_lon).into()),
+                f(s.gps_alt),
+                f(s.gps_spd),
+            ],
         );
-        w.write("POS", &[us.clone(), Value::Int(crate::geo::deg_to_e7(s.lat).into()), Value::Int(crate::geo::deg_to_e7(s.lon).into()), f(s.alt), f(s.rel_alt)]);
+        w.write(
+            "POS",
+            &[
+                us.clone(),
+                Value::Int(crate::geo::deg_to_e7(s.lat).into()),
+                Value::Int(crate::geo::deg_to_e7(s.lon).into()),
+                f(s.alt),
+                f(s.rel_alt),
+            ],
+        );
         w.write("BAT", &[us.clone(), f(s.volt), f(s.curr), f(s.curr_tot)]);
-        w.write("XKF4", &[us.clone(), f(s.ekf_vel_var), f(s.ekf_pos_var), f(s.ekf_hgt_var), f(s.ekf_mag_var), Value::Int(i64::from(s.source_set))]);
+        w.write(
+            "XKF4",
+            &[
+                us.clone(),
+                f(s.ekf_vel_var),
+                f(s.ekf_pos_var),
+                f(s.ekf_hgt_var),
+                f(s.ekf_mag_var),
+                Value::Int(i64::from(s.source_set)),
+            ],
+        );
         w.write("CTUN", &[us.clone(), f(s.throttle), f(s.rel_alt)]);
         if let Some((p, q)) = s.vio {
-            w.write("VISO", &[us.clone(), f(p[0]), f(p[1]), f(p[2]), Value::Int(i64::from(q.max(0)))]);
+            w.write(
+                "VISO",
+                &[
+                    us.clone(),
+                    f(p[0]),
+                    f(p[1]),
+                    f(p[2]),
+                    Value::Int(i64::from(q.max(0))),
+                ],
+            );
         }
         let mut rc = vec![us];
         rc.extend(s.rcou.iter().map(|c| Value::Int(i64::from(*c))));
@@ -431,7 +593,13 @@ mod tests {
     #[test]
     fn writer_roundtrip_all_types() {
         let mut w = Writer::new();
-        assert!(w.define("TST", "bBhHiIqQfdnNZcCe", &["b", "B", "h", "H", "i", "I", "q", "Q", "f", "d", "n", "N", "Z", "c", "C", "e"]));
+        assert!(w.define(
+            "TST",
+            "bBhHiIqQfdnNZcCe",
+            &[
+                "b", "B", "h", "H", "i", "I", "q", "Q", "f", "d", "n", "N", "Z", "c", "C", "e"
+            ]
+        ));
         assert!(w.define("TS2", "ELM", &["E", "L", "M"]));
         assert!(!w.define("LONG", "BBBBBBBBBBBBBBBBB", &["a"; 17]));
         assert!(!w.define("TOOLONG", "B", &["a"]));
@@ -468,9 +636,17 @@ mod tests {
         let t = msgs.iter().find(|m| m.name == "TST").unwrap();
         assert_eq!(t.fields.len(), 16);
         let t2 = msgs.iter().find(|m| m.name == "TS2").unwrap();
-        for ((col, got), want) in t.fields.iter().zip(&vals).chain(t2.fields.iter().zip(&vals2)) {
+        for ((col, got), want) in t
+            .fields
+            .iter()
+            .zip(&vals)
+            .chain(t2.fields.iter().zip(&vals2))
+        {
             match (got, want) {
-                (Value::Float(a), w) => assert!((a - w.as_f64().unwrap()).abs() < 0.01, "{col}: {a} vs {w:?}"),
+                (Value::Float(a), w) => assert!(
+                    (a - w.as_f64().unwrap()).abs() < 0.01,
+                    "{col}: {a} vs {w:?}"
+                ),
                 (a, b) => assert_eq!(a, b, "{col}"),
             }
         }
@@ -490,7 +666,15 @@ mod tests {
         r.start(1.0, &[("SYSID_THISMAV".into(), 1.0)], "Copter");
         assert!(r.recording() && r.current_bytes().is_some());
         for i in 0..50 {
-            let s = Sample { t: 1.0 + f64::from(i) * 0.05, mode: if i < 25 { 4 } else { 9 }, mode_name: "GUIDED".into(), vio: Some(([1.0, 2.0, 3.0], 90)), lat: -35.0, lon: 149.0, ..Default::default() };
+            let s = Sample {
+                t: 1.0 + f64::from(i) * 0.05,
+                mode: if i < 25 { 4 } else { 9 },
+                mode_name: "GUIDED".into(),
+                vio: Some(([1.0, 2.0, 3.0], 90)),
+                lat: -35.0,
+                lon: 149.0,
+                ..Default::default()
+            };
             r.sample(&s);
         }
         r.message(3.0, "hello");
@@ -502,8 +686,15 @@ mod tests {
         let att = msgs.iter().filter(|m| m.name == "ATT").count();
         assert!((24..=26).contains(&att), "{att}");
         assert_eq!(msgs.iter().filter(|m| m.name == "MODE").count(), 2);
-        assert!(msgs.iter().any(|m| m.name == "PARM" && m.get("Name").and_then(Value::as_str) == Some("SYSID_THISMAV")));
-        assert!(msgs.iter().any(|m| m.name == "MSG" && m.get("Message").and_then(Value::as_str) == Some("hello")));
+        assert!(
+            msgs.iter().any(|m| m.name == "PARM"
+                && m.get("Name").and_then(Value::as_str) == Some("SYSID_THISMAV"))
+        );
+        assert!(
+            msgs.iter()
+                .any(|m| m.name == "MSG"
+                    && m.get("Message").and_then(Value::as_str) == Some("hello"))
+        );
         let pos = msgs.iter().find(|m| m.name == "POS").unwrap();
         assert_eq!(pos.get("Lat").unwrap().as_f64(), Some(-350000000.0));
         assert!(msgs.iter().any(|m| m.name == "VISO"));

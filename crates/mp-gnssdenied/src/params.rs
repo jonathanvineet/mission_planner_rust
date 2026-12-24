@@ -17,7 +17,11 @@ pub struct ParamFix {
 
 impl ParamFix {
     pub fn new(name: impl Into<String>, value: f32, reason: impl Into<String>) -> Self {
-        Self { name: name.into(), value, reason: reason.into() }
+        Self {
+            name: name.into(),
+            value,
+            reason: reason.into(),
+        }
     }
 }
 

@@ -7,8 +7,15 @@ use crate::frames::Ned;
 /// Horizontal fence. Inclusion fences must contain the vehicle; exclusion fences must not.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Geofence {
-    Polygon { vertices: Vec<Ned>, inclusion: bool },
-    Cylinder { center: Ned, radius: f64, inclusion: bool },
+    Polygon {
+        vertices: Vec<Ned>,
+        inclusion: bool,
+    },
+    Cylinder {
+        center: Ned,
+        radius: f64,
+        inclusion: bool,
+    },
 }
 
 /// Ray-casting point-in-polygon on (n, e). Degenerate polygons (< 3 vertices) contain nothing.
@@ -34,7 +41,9 @@ pub fn point_in_polygon(p: Ned, poly: &[Ned]) -> bool {
 impl Geofence {
     pub fn is_inclusion(&self) -> bool {
         match self {
-            Geofence::Polygon { inclusion, .. } | Geofence::Cylinder { inclusion, .. } => *inclusion,
+            Geofence::Polygon { inclusion, .. } | Geofence::Cylinder { inclusion, .. } => {
+                *inclusion
+            }
         }
     }
     /// True if the horizontal point lies inside the fence shape.
@@ -77,7 +86,12 @@ pub enum NoGoVolume {
     /// Axis-aligned box between two corners.
     Box { min: Ned, max: Ned },
     /// Vertical cylinder from `d_top` (smaller d, higher) to `d_bottom`.
-    Cylinder { center: Ned, radius: f64, d_top: f64, d_bottom: f64 },
+    Cylinder {
+        center: Ned,
+        radius: f64,
+        d_top: f64,
+        d_bottom: f64,
+    },
 }
 
 impl NoGoVolume {
@@ -87,9 +101,16 @@ impl NoGoVolume {
                 let (lo_n, hi_n) = (min.n.min(max.n), min.n.max(max.n));
                 let (lo_e, hi_e) = (min.e.min(max.e), min.e.max(max.e));
                 let (lo_d, hi_d) = (min.d.min(max.d), min.d.max(max.d));
-                (lo_n..=hi_n).contains(&p.n) && (lo_e..=hi_e).contains(&p.e) && (lo_d..=hi_d).contains(&p.d)
+                (lo_n..=hi_n).contains(&p.n)
+                    && (lo_e..=hi_e).contains(&p.e)
+                    && (lo_d..=hi_d).contains(&p.d)
             }
-            NoGoVolume::Cylinder { center, radius, d_top, d_bottom } => {
+            NoGoVolume::Cylinder {
+                center,
+                radius,
+                d_top,
+                d_bottom,
+            } => {
                 let (lo, hi) = (d_top.min(*d_bottom), d_top.max(*d_bottom));
                 p.distance_xy(center) <= *radius && (lo..=hi).contains(&p.d)
             }
@@ -100,11 +121,19 @@ impl NoGoVolume {
         let (lo, hi) = (d_a.min(d_b), d_a.max(d_b));
         match self {
             NoGoVolume::Box { min, max } => {
-                let foot = (min.n.min(max.n)..=min.n.max(max.n)).contains(&p.n) && (min.e.min(max.e)..=min.e.max(max.e)).contains(&p.e);
+                let foot = (min.n.min(max.n)..=min.n.max(max.n)).contains(&p.n)
+                    && (min.e.min(max.e)..=min.e.max(max.e)).contains(&p.e);
                 foot && min.d.min(max.d) <= hi && min.d.max(max.d) >= lo
             }
-            NoGoVolume::Cylinder { center, radius, d_top, d_bottom } => {
-                p.distance_xy(center) <= *radius && d_top.min(*d_bottom) <= hi && d_top.max(*d_bottom) >= lo
+            NoGoVolume::Cylinder {
+                center,
+                radius,
+                d_top,
+                d_bottom,
+            } => {
+                p.distance_xy(center) <= *radius
+                    && d_top.min(*d_bottom) <= hi
+                    && d_top.max(*d_bottom) >= lo
             }
         }
     }
@@ -115,7 +144,12 @@ mod tests {
     use super::*;
 
     fn square() -> Vec<Ned> {
-        vec![Ned::new(0.0, 0.0, 0.0), Ned::new(10.0, 0.0, 0.0), Ned::new(10.0, 10.0, 0.0), Ned::new(0.0, 10.0, 0.0)]
+        vec![
+            Ned::new(0.0, 0.0, 0.0),
+            Ned::new(10.0, 0.0, 0.0),
+            Ned::new(10.0, 10.0, 0.0),
+            Ned::new(0.0, 10.0, 0.0),
+        ]
     }
 
     #[test]
@@ -123,17 +157,34 @@ mod tests {
         assert!(point_in_polygon(Ned::new(5.0, 5.0, 0.0), &square()));
         assert!(!point_in_polygon(Ned::new(15.0, 5.0, 0.0), &square()));
         assert!(!point_in_polygon(Ned::new(5.0, 5.0, 0.0), &square()[..2]));
-        let inc = Geofence::Polygon { vertices: square(), inclusion: true };
+        let inc = Geofence::Polygon {
+            vertices: square(),
+            inclusion: true,
+        };
         assert!(inc.is_inclusion());
         assert!(!inc.violated_by(Ned::new(5.0, 5.0, 0.0)));
         assert!(inc.violated_by(Ned::new(-5.0, 5.0, 0.0)));
-        assert_eq!(inc.bounds(), Some((Ned::new(0.0, 0.0, 0.0), Ned::new(10.0, 10.0, 0.0))));
-        assert_eq!(Geofence::Polygon { vertices: vec![], inclusion: true }.bounds(), None);
+        assert_eq!(
+            inc.bounds(),
+            Some((Ned::new(0.0, 0.0, 0.0), Ned::new(10.0, 10.0, 0.0)))
+        );
+        assert_eq!(
+            Geofence::Polygon {
+                vertices: vec![],
+                inclusion: true
+            }
+            .bounds(),
+            None
+        );
     }
 
     #[test]
     fn cylinder_fence() {
-        let exc = Geofence::Cylinder { center: Ned::new(0.0, 0.0, 0.0), radius: 2.0, inclusion: false };
+        let exc = Geofence::Cylinder {
+            center: Ned::new(0.0, 0.0, 0.0),
+            radius: 2.0,
+            inclusion: false,
+        };
         assert!(exc.violated_by(Ned::new(1.0, 1.0, 0.0)));
         assert!(!exc.violated_by(Ned::new(3.0, 0.0, 0.0)));
         assert!(exc.contains(Ned::new(0.0, 2.0, -50.0)));
@@ -142,13 +193,21 @@ mod tests {
 
     #[test]
     fn volumes() {
-        let b = NoGoVolume::Box { min: Ned::new(0.0, 0.0, -5.0), max: Ned::new(2.0, 2.0, 0.0) };
+        let b = NoGoVolume::Box {
+            min: Ned::new(0.0, 0.0, -5.0),
+            max: Ned::new(2.0, 2.0, 0.0),
+        };
         assert!(b.contains(Ned::new(1.0, 1.0, -1.0)));
         assert!(!b.contains(Ned::new(1.0, 1.0, -6.0)));
         assert!(b.blocks_column(Ned::new(1.0, 1.0, 0.0), -10.0, -3.0));
         assert!(!b.blocks_column(Ned::new(1.0, 1.0, 0.0), -10.0, -6.0));
         assert!(!b.blocks_column(Ned::new(3.0, 1.0, 0.0), -10.0, 0.0));
-        let c = NoGoVolume::Cylinder { center: Ned::ZERO, radius: 1.0, d_top: -10.0, d_bottom: -2.0 };
+        let c = NoGoVolume::Cylinder {
+            center: Ned::ZERO,
+            radius: 1.0,
+            d_top: -10.0,
+            d_bottom: -2.0,
+        };
         assert!(c.contains(Ned::new(0.5, 0.0, -5.0)));
         assert!(!c.contains(Ned::new(0.5, 0.0, -1.0)));
         assert!(c.blocks_column(Ned::new(0.5, 0.0, 0.0), -3.0, -1.0));

@@ -30,22 +30,43 @@ pub const MAX_CELLS: usize = 16_000_000;
 
 impl OccupancyGrid {
     /// New grid filled with `fill`.
-    pub fn new(rows: usize, cols: usize, resolution: f64, origin: Ned, fill: Cell) -> Result<Self, PlanError> {
+    pub fn new(
+        rows: usize,
+        cols: usize,
+        resolution: f64,
+        origin: Ned,
+        fill: Cell,
+    ) -> Result<Self, PlanError> {
         if rows == 0 || cols == 0 {
             return Err(PlanError::InvalidGrid("grid has zero size".into()));
         }
         if !(resolution.is_finite() && resolution > 0.0) {
-            return Err(PlanError::InvalidGrid(format!("resolution {resolution} must be > 0")));
+            return Err(PlanError::InvalidGrid(format!(
+                "resolution {resolution} must be > 0"
+            )));
         }
         if !origin.is_finite() {
             return Err(PlanError::InvalidGrid("origin is not finite".into()));
         }
-        let n = rows.checked_mul(cols).filter(|n| *n <= MAX_CELLS).ok_or_else(|| PlanError::InvalidGrid("grid too large".into()))?;
-        Ok(Self { rows, cols, resolution, origin, cells: vec![fill; n] })
+        let n = rows
+            .checked_mul(cols)
+            .filter(|n| *n <= MAX_CELLS)
+            .ok_or_else(|| PlanError::InvalidGrid("grid too large".into()))?;
+        Ok(Self {
+            rows,
+            cols,
+            resolution,
+            origin,
+            cells: vec![fill; n],
+        })
     }
 
     pub fn get(&self, i: usize, j: usize) -> Option<Cell> {
-        if i < self.rows && j < self.cols { self.cells.get(i * self.cols + j).copied() } else { None }
+        if i < self.rows && j < self.cols {
+            self.cells.get(i * self.cols + j).copied()
+        } else {
+            None
+        }
     }
 
     /// Set a cell; out-of-range is ignored and returns false.
@@ -103,7 +124,11 @@ impl OccupancyGrid {
     /// occupied when `unknown_is_obstacle`.
     pub fn inflate(&self, radius_m: f64, unknown_is_obstacle: bool) -> OccupancyGrid {
         let mut out = self.clone();
-        let r = if radius_m.is_finite() && radius_m > 0.0 { (radius_m / self.resolution).ceil() as i64 } else { 0 };
+        let r = if radius_m.is_finite() && radius_m > 0.0 {
+            (radius_m / self.resolution).ceil() as i64
+        } else {
+            0
+        };
         let blocked = |c: Cell| c == Cell::Occupied || (unknown_is_obstacle && c == Cell::Unknown);
         for i in 0..self.rows {
             for j in 0..self.cols {

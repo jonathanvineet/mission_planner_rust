@@ -29,8 +29,18 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 10] =
-        [Mode::Stabilize, Mode::AltHold, Mode::Auto, Mode::Guided, Mode::Loiter, Mode::Rtl, Mode::Land, Mode::PosHold, Mode::Brake, Mode::SmartRtl];
+    pub const ALL: [Mode; 10] = [
+        Mode::Stabilize,
+        Mode::AltHold,
+        Mode::Auto,
+        Mode::Guided,
+        Mode::Loiter,
+        Mode::Rtl,
+        Mode::Land,
+        Mode::PosHold,
+        Mode::Brake,
+        Mode::SmartRtl,
+    ];
 
     /// HEARTBEAT custom_mode for this vehicle kind.
     pub fn custom_mode(self, kind: VehicleKind) -> Option<u32> {
@@ -79,7 +89,10 @@ impl Mode {
     }
 
     pub fn from_custom(kind: VehicleKind, m: u32) -> Option<Mode> {
-        Mode::ALL.iter().copied().find(|x| x.custom_mode(kind) == Some(m))
+        Mode::ALL
+            .iter()
+            .copied()
+            .find(|x| x.custom_mode(kind) == Some(m))
     }
 
     pub fn name(self) -> &'static str {
@@ -112,17 +125,33 @@ impl Mode {
     /// Parse a mode name for a vehicle kind (case-insensitive, either firmware or ArduCopter names).
     pub fn from_name(kind: VehicleKind, name: &str) -> Option<Mode> {
         let n = name.trim().to_ascii_uppercase().replace([' ', '-'], "_");
-        Mode::ALL.iter().copied().filter(|m| m.custom_mode(kind).is_some()).find(|m| m.name_for(kind) == n || m.name() == n)
+        Mode::ALL
+            .iter()
+            .copied()
+            .filter(|m| m.custom_mode(kind).is_some())
+            .find(|m| m.name_for(kind) == n || m.name() == n)
     }
 
     /// Every (mode, custom_mode number, name) available on a vehicle kind.
     pub fn table(kind: VehicleKind) -> Vec<(Mode, u32, &'static str)> {
-        Mode::ALL.iter().filter_map(|m| m.custom_mode(kind).map(|c| (*m, c, m.name_for(kind)))).collect()
+        Mode::ALL
+            .iter()
+            .filter_map(|m| m.custom_mode(kind).map(|c| (*m, c, m.name_for(kind))))
+            .collect()
     }
 
     /// Modes that need a horizontal position estimate.
     pub fn requires_position(self) -> bool {
-        matches!(self, Mode::Auto | Mode::Guided | Mode::Loiter | Mode::Rtl | Mode::PosHold | Mode::Brake | Mode::SmartRtl)
+        matches!(
+            self,
+            Mode::Auto
+                | Mode::Guided
+                | Mode::Loiter
+                | Mode::Rtl
+                | Mode::PosHold
+                | Mode::Brake
+                | Mode::SmartRtl
+        )
     }
 }
 
@@ -173,7 +202,11 @@ pub mod severity {
 
 /// Mission item altitude is relative to terrain.
 pub fn is_terrain_frame(it: &MissionItem) -> bool {
-    matches!(it.frame, mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT | mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT)
+    matches!(
+        it.frame,
+        mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT
+            | mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT
+    )
 }
 
 /// Read-only view of the simulation passed to the autopilot each step.
@@ -194,9 +227,18 @@ pub struct ApContext<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GuidedTarget {
     Hold,
-    Position { pos: V3, yaw: Option<f64> },
-    Velocity { vel: V3, yaw: Option<f64>, until: f64 },
-    Takeoff { alt_d: f64 },
+    Position {
+        pos: V3,
+        yaw: Option<f64>,
+    },
+    Velocity {
+        vel: V3,
+        yaw: Option<f64>,
+        until: f64,
+    },
+    Takeoff {
+        alt_d: f64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -258,7 +300,11 @@ fn norm(pwm: u16) -> f64 {
 }
 
 fn deadzone(x: f64, dz: f64) -> f64 {
-    if x.abs() < dz { 0.0 } else { (x - dz * x.signum()) / (1.0 - dz) }
+    if x.abs() < dz {
+        0.0
+    } else {
+        (x - dz * x.signum()) / (1.0 - dz)
+    }
 }
 
 impl Autopilot {
@@ -268,7 +314,10 @@ impl Autopilot {
         Self {
             kind,
             mode: match kind {
-                VehicleKind::Copter | VehicleKind::Plane | VehicleKind::Rover | VehicleKind::Sub => Mode::Stabilize,
+                VehicleKind::Copter
+                | VehicleKind::Plane
+                | VehicleKind::Rover
+                | VehicleKind::Sub => Mode::Stabilize,
             },
             armed: false,
             home: None,
@@ -338,10 +387,16 @@ impl Autopilot {
     /// Mode change with ArduPilot-like checks.
     pub fn set_mode(&mut self, mode: Mode, ctx: &ApContext) -> Result<(), String> {
         if mode.custom_mode(self.kind).is_none() {
-            return Err(format!("Mode {} not available on this vehicle", mode.name()));
+            return Err(format!(
+                "Mode {} not available on this vehicle",
+                mode.name()
+            ));
         }
         if mode.requires_position() && !ctx.est.position_ok() {
-            return Err(format!("Mode change to {} failed: requires position", mode.name()));
+            return Err(format!(
+                "Mode change to {} failed: requires position",
+                mode.name()
+            ));
         }
         // AP_Mission::present(): more than just home. Per ArduPilot: Plane enters AUTO anyway (the empty
         // mission completes at once → RTL), Rover refuses with "No Mission. Can't set AUTO.", Copter and
@@ -353,9 +408,16 @@ impl Autopilot {
                 _ => return Err("Mode change to AUTO failed: no mission".into()),
             }
         }
-        if mode == Mode::Auto && self.kind == VehicleKind::Copter && self.armed && ctx.truth.on_ground {
+        if mode == Mode::Auto
+            && self.kind == VehicleKind::Copter
+            && self.armed
+            && ctx.truth.on_ground
+        {
             let first = ctx.missions.mission.get(1).map(|it| it.command);
-            if !matches!(first, Some(MavCmd::MAV_CMD_NAV_TAKEOFF) | Some(MavCmd::MAV_CMD_NAV_VTOL_TAKEOFF)) {
+            if !matches!(
+                first,
+                Some(MavCmd::MAV_CMD_NAV_TAKEOFF) | Some(MavCmd::MAV_CMD_NAV_VTOL_TAKEOFF)
+            ) {
                 return Err("Auto: Missing Takeoff Cmd".into());
             }
         }
@@ -386,7 +448,8 @@ impl Autopilot {
                     self.mission_index = 1;
                 }
                 self.item = None;
-                self.events.push(ApEvent::MissionCurrent(self.mission_index));
+                self.events
+                    .push(ApEvent::MissionCurrent(self.mission_index));
             }
             Mode::Land => self.land_xy = Some(pos),
             Mode::SmartRtl => self.smart_idx = Some(self.smart_rtl.len()),
@@ -412,7 +475,11 @@ impl Autopilot {
             }
         }
         let rtl_alt = ctx.params.f("RTL_ALT", 1500.0) / 100.0;
-        let alt_d = if rtl_alt <= 0.0 { ctx.est.pos.z } else { ctx.est.pos.z.min(dest.z - rtl_alt) };
+        let alt_d = if rtl_alt <= 0.0 {
+            ctx.est.pos.z
+        } else {
+            ctx.est.pos.z.min(dest.z - rtl_alt)
+        };
         self.rtl = Some((RtlStage::Climb, dest, alt_d));
     }
 
@@ -440,7 +507,9 @@ impl Autopilot {
         }
         let arm_v = ctx.params.f("BATT_ARM_VOLT", 0.0);
         if arm_v > 0.0 && ctx.battery_v < arm_v {
-            return Err(format!("PreArm: Battery below minimum arming voltage {arm_v:.1}"));
+            return Err(format!(
+                "PreArm: Battery below minimum arming voltage {arm_v:.1}"
+            ));
         }
         if self.fence_enabled(ctx.params) && self.fence_breach(ctx).is_some() {
             return Err("PreArm: vehicle outside fence".into());
@@ -467,7 +536,11 @@ impl Autopilot {
         self.smart_rtl.clear();
         if let Some(g) = ctx.est.global() {
             if self.home.is_none() || ctx.truth.on_ground {
-                self.set_home(Lla::new(g.lat, g.lon, ctx.sim_origin.alt + ctx.truth.height().min(0.0)));
+                self.set_home(Lla::new(
+                    g.lat,
+                    g.lon,
+                    ctx.sim_origin.alt + ctx.truth.height().min(0.0),
+                ));
             }
         }
         self.hold_pos = Some(ctx.est.pos);
@@ -480,7 +553,10 @@ impl Autopilot {
         if !self.armed {
             return Ok(());
         }
-        if !force && !ctx.truth.on_ground && !matches!(self.kind, VehicleKind::Rover | VehicleKind::Sub) {
+        if !force
+            && !ctx.truth.on_ground
+            && !matches!(self.kind, VehicleKind::Rover | VehicleKind::Sub)
+        {
             return Err("Disarm: vehicle is flying (use force)".into());
         }
         self.armed = false;
@@ -501,7 +577,9 @@ impl Autopilot {
             return Err("Takeoff: bad altitude".into());
         }
         let home = self.home_ned(&ctx.sim_origin);
-        self.guided = GuidedTarget::Takeoff { alt_d: home.z - alt_m };
+        self.guided = GuidedTarget::Takeoff {
+            alt_d: home.z - alt_m,
+        };
         self.hold_pos = Some(ctx.est.pos);
         Ok(())
     }
@@ -524,7 +602,11 @@ impl Autopilot {
         if !vel.iter().all(|v| v.is_finite()) {
             return Err("bad velocity".into());
         }
-        self.guided = GuidedTarget::Velocity { vel, yaw, until: t + 3.0 };
+        self.guided = GuidedTarget::Velocity {
+            vel,
+            yaw,
+            until: t + 3.0,
+        };
         Ok(())
     }
 
@@ -535,7 +617,8 @@ impl Autopilot {
         self.mission_index = seq.max(1);
         self.item = None;
         self.mission_done = false;
-        self.events.push(ApEvent::MissionCurrent(self.mission_index));
+        self.events
+            .push(ApEvent::MissionCurrent(self.mission_index));
         Ok(())
     }
 
@@ -546,7 +629,8 @@ impl Autopilot {
     }
 
     fn fence_enabled(&self, p: &ParamStore) -> bool {
-        self.fence_enabled_cmd.unwrap_or(p.i("FENCE_ENABLE", 0) != 0)
+        self.fence_enabled_cmd
+            .unwrap_or(p.i("FENCE_ENABLE", 0) != 0)
     }
 
     /// Fence breach description, if any.
@@ -567,24 +651,30 @@ impl Autopilot {
         }
         if ft & 4 != 0 && !ctx.missions.fence.is_empty() {
             let hl = self.home.unwrap_or(ctx.sim_origin);
-            let to_ned = |it: &MissionItem| ctx.sim_origin.ned_to(&Lla::new(e7_to_deg(it.x), e7_to_deg(it.y), hl.alt));
+            let to_ned = |it: &MissionItem| {
+                ctx.sim_origin
+                    .ned_to(&Lla::new(e7_to_deg(it.x), e7_to_deg(it.y), hl.alt))
+            };
             let items = &ctx.missions.fence;
             let mut i = 0;
             while i < items.len() {
                 let it = &items[i];
                 match it.command {
-                    MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION | MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION => {
+                    MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION
+                    | MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_EXCLUSION => {
                         let n = (it.param1.max(0.0) as usize).max(1);
                         let poly: Vec<V3> = items.iter().skip(i).take(n).map(to_ned).collect();
                         let inside = point_in_poly(pos, &poly);
-                        let inclusion = it.command == MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION;
+                        let inclusion =
+                            it.command == MavCmd::MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION;
                         if poly.len() >= 3 && inside != inclusion {
                             return Some("Fence Breach: polygon".into());
                         }
                         i += n;
                         continue;
                     }
-                    MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION | MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION => {
+                    MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION
+                    | MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION => {
                         let inside = (pos - to_ned(it)).xy().norm() <= f64::from(it.param1);
                         let inclusion = it.command == MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION;
                         if inside != inclusion {
@@ -617,7 +707,11 @@ impl Autopilot {
                 return;
             }
         };
-        let mode = if mode.requires_position() && !ctx.est.position_ok() { Mode::Land } else { mode };
+        let mode = if mode.requires_position() && !ctx.est.position_ok() {
+            Mode::Land
+        } else {
+            mode
+        };
         self.text(severity::CRITICAL, format!("{why}: {}", mode.name()));
         if self.mode != mode {
             self.enter_mode(mode, ctx);
@@ -664,7 +758,15 @@ impl Autopilot {
         // EKF
         let r = ctx.est.report();
         let th = p.f("FS_EKF_THRESH", 0.8) as f32;
-        let bad = [r.velocity_variance, r.pos_horiz_variance, r.compass_variance].iter().filter(|v| **v > th).count() >= 2;
+        let bad = [
+            r.velocity_variance,
+            r.pos_horiz_variance,
+            r.compass_variance,
+        ]
+        .iter()
+        .filter(|v| **v > th)
+        .count()
+            >= 2;
         let pos_mode = self.mode.requires_position();
         if th > 0.0 && bad && pos_mode && !ctx.truth.on_ground {
             let since = *self.ekf_bad_since.get_or_insert(t);
@@ -707,8 +809,17 @@ impl Autopilot {
     }
 
     fn sticks(&self, kind_center_throttle: bool) -> (f64, f64, f64, f64) {
-        let thr = if !self.rc_seen && kind_center_throttle { 1500 } else { self.rc[2] };
-        (norm(self.rc[0]), norm(self.rc[1]), norm(thr), norm(self.rc[3]))
+        let thr = if !self.rc_seen && kind_center_throttle {
+            1500
+        } else {
+            self.rc[2]
+        };
+        (
+            norm(self.rc[0]),
+            norm(self.rc[1]),
+            norm(thr),
+            norm(self.rc[3]),
+        )
     }
 
     fn arrival_radius(&self, p: &ParamStore) -> f64 {
@@ -720,7 +831,13 @@ impl Autopilot {
     }
 
     fn pos_sp(&self, pos: V3, yaw: Option<f64>, speed: f64, p: &ParamStore) -> Setpoint {
-        Setpoint::Position { pos, yaw, speed_xy: speed, speed_up: p.f("WPNAV_SPEED_UP", 250.0) / 100.0, speed_down: p.f("WPNAV_SPEED_DN", 150.0) / 100.0 }
+        Setpoint::Position {
+            pos,
+            yaw,
+            speed_xy: speed,
+            speed_up: p.f("WPNAV_SPEED_UP", 250.0) / 100.0,
+            speed_down: p.f("WPNAV_SPEED_DN", 150.0) / 100.0,
+        }
     }
 
     fn land_rate(&self, ctx: &ApContext) -> f64 {
@@ -728,7 +845,11 @@ impl Autopilot {
         let low = ctx.params.f("LAND_ALT_LOW", 1000.0) / 100.0;
         if h > low {
             let high = ctx.params.f("LAND_SPEED_HIGH", 0.0);
-            if high > 0.0 { high / 100.0 } else { ctx.params.f("WPNAV_SPEED_DN", 150.0) / 100.0 }
+            if high > 0.0 {
+                high / 100.0
+            } else {
+                ctx.params.f("WPNAV_SPEED_DN", 150.0) / 100.0
+            }
         } else {
             ctx.params.f("LAND_SPEED", 50.0) / 100.0
         }
@@ -739,17 +860,27 @@ impl Autopilot {
         let p = ctx.params;
         let Some((stage, dest, alt_d)) = self.rtl else {
             self.start_rtl(ctx);
-            return Setpoint::Velocity { vel: V3::zeros(), yaw: None };
+            return Setpoint::Velocity {
+                vel: V3::zeros(),
+                yaw: None,
+            };
         };
         let speed = {
             let s = p.f("RTL_SPEED", 0.0);
-            if s > 0.0 { s / 100.0 } else { p.f("WPNAV_SPEED", 500.0) / 100.0 }
+            if s > 0.0 {
+                s / 100.0
+            } else {
+                p.f("WPNAV_SPEED", 500.0) / 100.0
+            }
         };
         let pos = ctx.est.pos;
         let (next, sp) = match stage {
             RtlStage::Climb => {
                 let tgt = V3::new(pos.x, pos.y, alt_d);
-                let tgt = self.hold_pos.map(|h| V3::new(h.x, h.y, alt_d)).unwrap_or(tgt);
+                let tgt = self
+                    .hold_pos
+                    .map(|h| V3::new(h.x, h.y, alt_d))
+                    .unwrap_or(tgt);
                 if (pos.z - alt_d).abs() < 1.0 || self.kind != VehicleKind::Copter {
                     (RtlStage::Return, self.pos_sp(tgt, None, speed, p))
                 } else {
@@ -760,7 +891,10 @@ impl Autopilot {
                 let tgt = V3::new(dest.x, dest.y, alt_d);
                 if (pos - tgt).xy().norm() < self.arrival_radius(p) {
                     let lt = p.f("RTL_LOIT_TIME", 2000.0) / 1000.0;
-                    (RtlStage::Loiter { until: ctx.t + lt }, self.pos_sp(tgt, None, speed, p))
+                    (
+                        RtlStage::Loiter { until: ctx.t + lt },
+                        self.pos_sp(tgt, None, speed, p),
+                    )
                 } else {
                     (RtlStage::Return, self.pos_sp(tgt, None, speed, p))
                 }
@@ -776,9 +910,19 @@ impl Autopilot {
             RtlStage::Descend => {
                 let final_alt = p.f("RTL_ALT_FINAL", 0.0) / 100.0;
                 if final_alt > 0.0 {
-                    (RtlStage::Descend, self.pos_sp(V3::new(dest.x, dest.y, dest.z - final_alt), None, speed, p))
+                    (
+                        RtlStage::Descend,
+                        self.pos_sp(V3::new(dest.x, dest.y, dest.z - final_alt), None, speed, p),
+                    )
                 } else {
-                    (RtlStage::Descend, Setpoint::Land { xy: dest, rate: self.land_rate(ctx), yaw: None })
+                    (
+                        RtlStage::Descend,
+                        Setpoint::Land {
+                            xy: dest,
+                            rate: self.land_rate(ctx),
+                            yaw: None,
+                        },
+                    )
                 }
             }
         };
@@ -806,7 +950,8 @@ impl Autopilot {
         self.mission_index = self.mission_index.saturating_add(1);
         self.item = None;
         if usize::from(self.mission_index) < ctx.missions.mission.len() {
-            self.events.push(ApEvent::MissionCurrent(self.mission_index));
+            self.events
+                .push(ApEvent::MissionCurrent(self.mission_index));
         }
     }
 
@@ -814,7 +959,12 @@ impl Autopilot {
         let p = ctx.params;
         // process DO commands and jumps without consuming time (bounded to avoid loops)
         for _ in 0..64 {
-            let Some(it) = ctx.missions.mission.get(usize::from(self.mission_index)).copied() else {
+            let Some(it) = ctx
+                .missions
+                .mission
+                .get(usize::from(self.mission_index))
+                .copied()
+            else {
                 if !self.mission_done {
                     self.mission_done = true;
                     if self.kind == VehicleKind::Plane {
@@ -826,7 +976,11 @@ impl Autopilot {
                     self.text(severity::INFO, "Mission complete");
                 }
                 let h = self.hold_pos.unwrap_or(ctx.est.pos);
-                return if ctx.truth.on_ground { Setpoint::SpinArm } else { self.pos_sp(h, None, self.wp_speed, p) };
+                return if ctx.truth.on_ground {
+                    Setpoint::SpinArm
+                } else {
+                    self.pos_sp(h, None, self.wp_speed, p)
+                };
             };
             match it.command {
                 MavCmd::MAV_CMD_DO_CHANGE_SPEED => {
@@ -834,7 +988,10 @@ impl Autopilot {
                     self.advance(ctx);
                 }
                 MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST => {
-                    self.events.push(ApEvent::Camera(CameraCommand::TriggerDistance(f64::from(it.param1))));
+                    self.events
+                        .push(ApEvent::Camera(CameraCommand::TriggerDistance(f64::from(
+                            it.param1,
+                        ))));
                     if it.param3 > 0.5 {
                         self.events.push(ApEvent::Camera(CameraCommand::TriggerNow));
                     }
@@ -869,8 +1026,16 @@ impl Autopilot {
                 _ => self.advance(ctx),
             }
         }
-        let Some(it) = ctx.missions.mission.get(usize::from(self.mission_index)).copied() else {
-            return Setpoint::Velocity { vel: V3::zeros(), yaw: None };
+        let Some(it) = ctx
+            .missions
+            .mission
+            .get(usize::from(self.mission_index))
+            .copied()
+        else {
+            return Setpoint::Velocity {
+                vel: V3::zeros(),
+                yaw: None,
+            };
         };
         let t = ctx.t;
         let pos = ctx.est.pos;
@@ -879,7 +1044,9 @@ impl Autopilot {
             Some(s) => s,
             None => {
                 let target = match it.command {
-                    MavCmd::MAV_CMD_NAV_TAKEOFF => V3::new(pos.x, pos.y, home.z - f64::from(it.z).max(1.0)),
+                    MavCmd::MAV_CMD_NAV_TAKEOFF => {
+                        V3::new(pos.x, pos.y, home.z - f64::from(it.z).max(1.0))
+                    }
                     MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH => home,
                     _ => self.item_target(&it, ctx),
                 };
@@ -888,7 +1055,12 @@ impl Autopilot {
                     self.start_rtl(ctx);
                 }
                 let terrain_alt = is_terrain_frame(&it).then_some(f64::from(it.z));
-                let s = ItemState { started: t, reached: None, target, terrain_alt };
+                let s = ItemState {
+                    started: t,
+                    reached: None,
+                    target,
+                    terrain_alt,
+                };
                 self.item = Some(s);
                 s
             }
@@ -898,18 +1070,33 @@ impl Autopilot {
             MavCmd::MAV_CMD_NAV_TAKEOFF => {
                 if matches!(self.kind, VehicleKind::Rover | VehicleKind::Sub) {
                     self.advance(ctx);
-                    return Setpoint::Velocity { vel: V3::zeros(), yaw: None };
+                    return Setpoint::Velocity {
+                        vel: V3::zeros(),
+                        yaw: None,
+                    };
                 }
-                if (pos.z - state.target.z).abs() < if self.kind == VehicleKind::Plane { 5.0 } else { 0.5 } {
+                if (pos.z - state.target.z).abs()
+                    < if self.kind == VehicleKind::Plane {
+                        5.0
+                    } else {
+                        0.5
+                    }
+                {
                     self.events.push(ApEvent::ItemReached(it.seq));
                     self.hold_pos = Some(state.target);
                     self.advance(ctx);
                 }
                 self.pos_sp(state.target, None, self.wp_speed, p)
             }
-            MavCmd::MAV_CMD_NAV_WAYPOINT | MavCmd::MAV_CMD_NAV_LOITER_TIME | MavCmd::MAV_CMD_NAV_LOITER_UNLIM | MavCmd::MAV_CMD_NAV_LOITER_TURNS => {
-                let dz_ok = self.kind != VehicleKind::Copter || (pos.z - state.target.z).abs() < 1.5;
-                let reached = state.reached.or_else(|| ((pos - state.target).xy().norm() < radius && dz_ok).then_some(t));
+            MavCmd::MAV_CMD_NAV_WAYPOINT
+            | MavCmd::MAV_CMD_NAV_LOITER_TIME
+            | MavCmd::MAV_CMD_NAV_LOITER_UNLIM
+            | MavCmd::MAV_CMD_NAV_LOITER_TURNS => {
+                let dz_ok =
+                    self.kind != VehicleKind::Copter || (pos.z - state.target.z).abs() < 1.5;
+                let reached = state
+                    .reached
+                    .or_else(|| ((pos - state.target).xy().norm() < radius && dz_ok).then_some(t));
                 if reached.is_some() && state.reached.is_none() {
                     self.events.push(ApEvent::ItemReached(it.seq));
                 }
@@ -918,8 +1105,16 @@ impl Autopilot {
                     MavCmd::MAV_CMD_NAV_WAYPOINT => f64::from(it.param1).max(0.0),
                     MavCmd::MAV_CMD_NAV_LOITER_TIME => f64::from(it.param1).max(0.0),
                     MavCmd::MAV_CMD_NAV_LOITER_TURNS => {
-                        let r = f64::from(it.param3).abs().max(if self.kind == VehicleKind::Plane { 60.0 } else { 5.0 });
-                        f64::from(it.param1).max(0.0) * std::f64::consts::TAU * r / self.wp_speed.max(1.0)
+                        let r =
+                            f64::from(it.param3)
+                                .abs()
+                                .max(if self.kind == VehicleKind::Plane {
+                                    60.0
+                                } else {
+                                    5.0
+                                });
+                        f64::from(it.param1).max(0.0) * std::f64::consts::TAU * r
+                            / self.wp_speed.max(1.0)
                     }
                     _ => f64::INFINITY,
                 };
@@ -927,39 +1122,69 @@ impl Autopilot {
                     if t - rt >= hold {
                         self.hold_pos = Some(state.target);
                         self.advance(ctx);
-                    } else if it.command == MavCmd::MAV_CMD_NAV_LOITER_TURNS && self.kind == VehicleKind::Copter {
+                    } else if it.command == MavCmd::MAV_CMD_NAV_LOITER_TURNS
+                        && self.kind == VehicleKind::Copter
+                    {
                         let r = f64::from(it.param3).abs().max(5.0);
                         let ang = (t - rt) * self.wp_speed.max(1.0) / r;
                         let c = state.target;
-                        return self.pos_sp(V3::new(c.x + r * ang.cos() - r, c.y + r * ang.sin(), c.z), None, self.wp_speed, p);
+                        return self.pos_sp(
+                            V3::new(c.x + r * ang.cos() - r, c.y + r * ang.sin(), c.z),
+                            None,
+                            self.wp_speed,
+                            p,
+                        );
                     }
                 }
                 match state.terrain_alt {
                     // terrain following: hold the altitude above the ground under the vehicle
                     Some(alt) => {
                         let here = -((ctx.terrain)(pos.x, pos.y) + alt);
-                        self.pos_sp(V3::new(state.target.x, state.target.y, here), None, self.wp_speed, p)
+                        self.pos_sp(
+                            V3::new(state.target.x, state.target.y, here),
+                            None,
+                            self.wp_speed,
+                            p,
+                        )
                     }
                     None => self.pos_sp(state.target, None, self.wp_speed, p),
                 }
             }
             MavCmd::MAV_CMD_NAV_LAND => {
                 let tgt = V3::new(state.target.x, state.target.y, pos.z);
-                if state.reached.is_none() && (pos - tgt).xy().norm() > radius.min(1.0) && !it.has_no_location() && self.kind == VehicleKind::Copter {
+                if state.reached.is_none()
+                    && (pos - tgt).xy().norm() > radius.min(1.0)
+                    && !it.has_no_location()
+                    && self.kind == VehicleKind::Copter
+                {
                     return self.pos_sp(tgt, None, self.wp_speed, p);
                 }
                 if state.reached.is_none() {
-                    self.item = Some(ItemState { reached: Some(t), ..state });
+                    self.item = Some(ItemState {
+                        reached: Some(t),
+                        ..state
+                    });
                 }
-                Setpoint::Land { xy: state.target, rate: self.land_rate(ctx), yaw: None }
+                Setpoint::Land {
+                    xy: state.target,
+                    rate: self.land_rate(ctx),
+                    yaw: None,
+                }
             }
             MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH => self.run_rtl(ctx),
-            _ => Setpoint::Velocity { vel: V3::zeros(), yaw: None },
+            _ => Setpoint::Velocity {
+                vel: V3::zeros(),
+                yaw: None,
+            },
         }
     }
 
     fn record_breadcrumb(&mut self, ctx: &ApContext) {
-        if !self.armed || ctx.truth.on_ground || !ctx.est.position_ok() || self.mode == Mode::SmartRtl {
+        if !self.armed
+            || ctx.truth.on_ground
+            || !ctx.est.position_ok()
+            || self.mode == Mode::SmartRtl
+        {
             return;
         }
         let p = ctx.est.pos;
@@ -990,29 +1215,51 @@ impl Autopilot {
             Mode::Stabilize => {
                 let (r, pi, _, y) = self.sticks(false);
                 let thr = ((f64::from(self.rc[2]) - 1000.0) / 1000.0).clamp(0.0, 1.0);
-                Setpoint::Manual { roll: r * angle_max, pitch: pi * angle_max, yaw_rate: y * 3.5, throttle: thr }
+                Setpoint::Manual {
+                    roll: r * angle_max,
+                    pitch: pi * angle_max,
+                    yaw_rate: y * 3.5,
+                    throttle: thr,
+                }
             }
             Mode::AltHold => {
                 let (r, pi, thr, y) = self.sticks(true);
                 let climb = deadzone(thr, 0.1) * p.f("PILOT_SPEED_UP", 250.0) / 100.0;
-                Setpoint::AltHold { roll: r * angle_max, pitch: pi * angle_max, yaw_rate: y * 3.5, climb }
+                Setpoint::AltHold {
+                    roll: r * angle_max,
+                    pitch: pi * angle_max,
+                    yaw_rate: y * 3.5,
+                    climb,
+                }
             }
             Mode::Loiter | Mode::PosHold => {
                 let (r, pi, thr, y) = self.sticks(true);
-                let (r, pi, thr, y) = (deadzone(r, 0.05), deadzone(pi, 0.05), deadzone(thr, 0.1), deadzone(y, 0.05));
+                let (r, pi, thr, y) = (
+                    deadzone(r, 0.05),
+                    deadzone(pi, 0.05),
+                    deadzone(thr, 0.1),
+                    deadzone(y, 0.05),
+                );
                 let mut hold = self.hold_pos.unwrap_or(pos);
                 if r != 0.0 || pi != 0.0 || thr != 0.0 || y != 0.0 {
                     let (_, _, yaw) = ctx.truth.euler();
                     let sp = p.f("LOIT_SPEED", 1250.0) / 100.0;
                     let fwd = -pi * sp;
                     let right = r * sp;
-                    let v = V3::new(fwd * yaw.cos() - right * yaw.sin(), fwd * yaw.sin() + right * yaw.cos(), -thr * p.f("PILOT_SPEED_UP", 250.0) / 100.0);
+                    let v = V3::new(
+                        fwd * yaw.cos() - right * yaw.sin(),
+                        fwd * yaw.sin() + right * yaw.cos(),
+                        -thr * p.f("PILOT_SPEED_UP", 250.0) / 100.0,
+                    );
                     hold = V3::new(pos.x, pos.y, if thr != 0.0 { pos.z } else { hold.z });
                     self.hold_pos = Some(hold);
                     if ctx.truth.on_ground && thr <= 0.0 {
                         Setpoint::SpinArm
                     } else {
-                        Setpoint::Velocity { vel: v, yaw: Some(wrap_pi(yaw + y * 0.05)) }
+                        Setpoint::Velocity {
+                            vel: v,
+                            yaw: Some(wrap_pi(yaw + y * 0.05)),
+                        }
                     }
                 } else if ctx.truth.on_ground {
                     Setpoint::SpinArm
@@ -1032,7 +1279,10 @@ impl Autopilot {
                     let h = self.hold_pos.unwrap_or(pos);
                     let tgt = V3::new(h.x, h.y, alt_d);
                     if (pos.z - alt_d).abs() < 0.5 {
-                        self.guided = GuidedTarget::Position { pos: tgt, yaw: None };
+                        self.guided = GuidedTarget::Position {
+                            pos: tgt,
+                            yaw: None,
+                        };
                         self.text(severity::INFO, "Takeoff complete");
                     }
                     self.pos_sp(tgt, None, self.wp_speed, p)
@@ -1049,11 +1299,19 @@ impl Autopilot {
             },
             Mode::Auto => self.run_auto(ctx),
             Mode::Rtl => self.run_rtl(ctx),
-            Mode::Land => Setpoint::Land { xy: self.land_xy.unwrap_or(pos), rate: self.land_rate(ctx), yaw: None },
+            Mode::Land => Setpoint::Land {
+                xy: self.land_xy.unwrap_or(pos),
+                rate: self.land_rate(ctx),
+                yaw: None,
+            },
             Mode::Brake => {
-                if ctx.est.vel.norm() > 0.3 && self.hold_pos.is_some_and(|h| (h - pos).norm() > 0.1) {
+                if ctx.est.vel.norm() > 0.3 && self.hold_pos.is_some_and(|h| (h - pos).norm() > 0.1)
+                {
                     self.hold_pos = Some(pos);
-                    Setpoint::Velocity { vel: V3::zeros(), yaw: None }
+                    Setpoint::Velocity {
+                        vel: V3::zeros(),
+                        yaw: None,
+                    }
                 } else if ctx.truth.on_ground {
                     Setpoint::SpinArm
                 } else {
@@ -1062,14 +1320,21 @@ impl Autopilot {
             }
             Mode::SmartRtl => {
                 let idx = self.smart_idx.unwrap_or(0);
-                match idx.checked_sub(1).and_then(|i| self.smart_rtl.get(i).copied().map(|pt| (i, pt))) {
+                match idx
+                    .checked_sub(1)
+                    .and_then(|i| self.smart_rtl.get(i).copied().map(|pt| (i, pt)))
+                {
                     Some((i, pt)) => {
                         if (pt - pos).norm() < 1.5 {
                             self.smart_idx = Some(i);
                         }
                         self.pos_sp(pt, None, self.wp_speed, p)
                     }
-                    None => Setpoint::Land { xy: self.smart_rtl.first().copied().unwrap_or(pos), rate: self.land_rate(ctx), yaw: None },
+                    None => Setpoint::Land {
+                        xy: self.smart_rtl.first().copied().unwrap_or(pos),
+                        rate: self.land_rate(ctx),
+                        yaw: None,
+                    },
                 }
             }
         };
@@ -1077,14 +1342,24 @@ impl Autopilot {
         let is_land = matches!(sp, Setpoint::Land { .. });
         let idle = matches!(sp, Setpoint::SpinArm);
         let disarm_delay = p.f("DISARM_DELAY", 10.0);
-        if ctx.truth.on_ground && (is_land || (idle && disarm_delay > 0.0)) && ctx.t - self.armed_at > 2.0 {
+        if ctx.truth.on_ground
+            && (is_land || (idle && disarm_delay > 0.0))
+            && ctx.t - self.armed_at > 2.0
+        {
             let since = *self.landed_since.get_or_insert(ctx.t);
             let delay = if is_land { 1.0 } else { disarm_delay };
             if ctx.t - since > delay {
                 self.armed = false;
                 self.landed_since = None;
                 self.events.push(ApEvent::Armed(false));
-                self.text(severity::INFO, if is_land { "Land complete, disarming" } else { "Disarming: landed" });
+                self.text(
+                    severity::INFO,
+                    if is_land {
+                        "Land complete, disarming"
+                    } else {
+                        "Disarming: landed"
+                    },
+                );
                 return Setpoint::Idle;
             }
         } else {
@@ -1100,7 +1375,11 @@ impl Autopilot {
 
     /// Mission type helper for completeness of the MAVLink server.
     pub fn mission_types() -> [MavMissionType; 3] {
-        [MavMissionType::MAV_MISSION_TYPE_MISSION, MavMissionType::MAV_MISSION_TYPE_FENCE, MavMissionType::MAV_MISSION_TYPE_RALLY]
+        [
+            MavMissionType::MAV_MISSION_TYPE_MISSION,
+            MavMissionType::MAV_MISSION_TYPE_FENCE,
+            MavMissionType::MAV_MISSION_TYPE_RALLY,
+        ]
     }
 }
 
@@ -1154,16 +1433,25 @@ mod tests {
         // Rover
         assert_eq!(Mode::Stabilize.name_for(VehicleKind::Rover), "MANUAL");
         assert_eq!(Mode::Brake.name_for(VehicleKind::Rover), "HOLD");
-        assert_eq!(Mode::from_name(VehicleKind::Rover, "hold"), Some(Mode::Brake));
+        assert_eq!(
+            Mode::from_name(VehicleKind::Rover, "hold"),
+            Some(Mode::Brake)
+        );
         assert_eq!(Mode::SmartRtl.custom_mode(VehicleKind::Rover), Some(12));
         // ArduSub
         assert_eq!(Mode::Land.custom_mode(VehicleKind::Sub), Some(9));
         assert_eq!(Mode::Land.name_for(VehicleKind::Sub), "SURFACE");
         assert_eq!(Mode::PosHold.custom_mode(VehicleKind::Sub), Some(16));
         assert_eq!(Mode::Rtl.custom_mode(VehicleKind::Sub), None);
-        assert_eq!(Mode::from_name(VehicleKind::Sub, "Surface"), Some(Mode::Land));
+        assert_eq!(
+            Mode::from_name(VehicleKind::Sub, "Surface"),
+            Some(Mode::Land)
+        );
         // Copter
-        assert_eq!(Mode::from_name(VehicleKind::Copter, "smart rtl"), Some(Mode::SmartRtl));
+        assert_eq!(
+            Mode::from_name(VehicleKind::Copter, "smart rtl"),
+            Some(Mode::SmartRtl)
+        );
         assert_eq!(Mode::from_name(VehicleKind::Copter, "bogus"), None);
         for k in VehicleKind::ALL {
             let t = Mode::table(k);
@@ -1189,7 +1477,12 @@ mod tests {
         assert_eq!(norm(1000), -1.0);
         assert_eq!(deadzone(0.05, 0.1), 0.0);
         assert!((deadzone(1.0, 0.1) - 1.0).abs() < 1e-9);
-        let sq = [V3::new(0.0, 0.0, 0.0), V3::new(10.0, 0.0, 0.0), V3::new(10.0, 10.0, 0.0), V3::new(0.0, 10.0, 0.0)];
+        let sq = [
+            V3::new(0.0, 0.0, 0.0),
+            V3::new(10.0, 0.0, 0.0),
+            V3::new(10.0, 10.0, 0.0),
+            V3::new(0.0, 10.0, 0.0),
+        ];
         assert!(point_in_poly(V3::new(5.0, 5.0, 0.0), &sq));
         assert!(!point_in_poly(V3::new(15.0, 5.0, 0.0), &sq));
         assert!(!point_in_poly(V3::zeros(), &sq[..2]));

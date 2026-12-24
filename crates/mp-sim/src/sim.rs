@@ -6,17 +6,22 @@ use rand::rngs::StdRng;
 use serde::{Deserialize, Serialize};
 
 use crate::autopilot::{ApContext, ApEvent, Autopilot, CameraCommand, CameraShot, Mode, severity};
-use crate::controller::{CopterController, NavState, Setpoint, plane_guidance, plane_loiter, rover_guidance};
+use crate::calibration::{AccelCal, MagCal};
+use crate::controller::{
+    CopterController, NavState, Setpoint, plane_guidance, plane_loiter, rover_guidance,
+};
+use crate::dataflash::{FlightRecorder, Sample};
 use crate::estimator::Estimator;
 use crate::geo::{GRAVITY, Lla};
 use crate::mission::MissionStore;
 use crate::params::ParamStore;
-use crate::physics::{Battery, CopterModel, MotorFrame, PlaneCmd, PlaneModel, RigidState, RoverCmd, RoverModel, SubCmd, SubModel, Turbulence, V3, VehicleKind};
-use crate::terrain::{self, TerrainFn};
-use crate::calibration::{AccelCal, MagCal};
-use crate::dataflash::{FlightRecorder, Sample};
+use crate::physics::{
+    Battery, CopterModel, MotorFrame, PlaneCmd, PlaneModel, RigidState, RoverCmd, RoverModel,
+    SubCmd, SubModel, Turbulence, V3, VehicleKind,
+};
 use crate::scenario::{Environment, Scenario, ScenarioRunner};
 use crate::sensors::{FrameError, Sensors};
+use crate::terrain::{self, TerrainFn};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SimConfig {
@@ -128,11 +133,22 @@ impl Sim {
         }
         if config.kind == VehicleKind::Sub {
             // underwater there is no GPS: the "VIO" sensor stands in for a DVL / USBL position source
-            for (n, v) in [("EK3_SRC1_POSXY", 6.0), ("EK3_SRC1_VELXY", 6.0), ("EK3_SRC1_POSZ", 1.0), ("EK3_SRC1_VELZ", 0.0), ("EK3_SRC1_YAW", 1.0), ("WPNAV_SPEED", 100.0)] {
+            for (n, v) in [
+                ("EK3_SRC1_POSXY", 6.0),
+                ("EK3_SRC1_VELXY", 6.0),
+                ("EK3_SRC1_POSZ", 1.0),
+                ("EK3_SRC1_VELZ", 0.0),
+                ("EK3_SRC1_YAW", 1.0),
+                ("WPNAV_SPEED", 100.0),
+            ] {
                 let _ = params.set(n, v);
             }
         }
-        let terrain = if config.kind == VehicleKind::Sub { terrain::flat(-30.0) } else { terrain::flat(0.0) };
+        let terrain = if config.kind == VehicleKind::Sub {
+            terrain::flat(-30.0)
+        } else {
+            terrain::flat(0.0)
+        };
         let mut ap = Autopilot::new(config.kind);
         ap.wp_speed = params.f("WPNAV_SPEED", 500.0) / 100.0;
         Self {
@@ -149,7 +165,14 @@ impl Sim {
             env: Environment::default(),
             battery: Battery::default(),
             last_setpoint: Setpoint::Idle,
-            motor_out: vec![0.0; if config.kind == VehicleKind::Copter { config.frame.motor_count() } else { 4 }],
+            motor_out: vec![
+                0.0;
+                if config.kind == VehicleKind::Copter {
+                    config.frame.motor_count()
+                } else {
+                    4
+                }
+            ],
             tri_servo: 0.0,
             motor_test: None,
             cam_trigger_dist: 0.0,
@@ -160,7 +183,12 @@ impl Sim {
             mag_cal: MagCal::new([18.0, -42.0, 11.0]),
             events_logged: 0,
             was_armed: false,
-            truth: RigidState { ground_d: -terrain(0.0, 0.0), pos: V3::new(0.0, 0.0, -terrain(0.0, 0.0)), on_ground: config.kind != VehicleKind::Sub, ..Default::default() },
+            truth: RigidState {
+                ground_d: -terrain(0.0, 0.0),
+                pos: V3::new(0.0, 0.0, -terrain(0.0, 0.0)),
+                on_ground: config.kind != VehicleKind::Sub,
+                ..Default::default()
+            },
             terrain,
             scenario: None,
             scenario_t0: 0.0,
@@ -180,7 +208,10 @@ impl Sim {
                 self.params.insert(n, *v, crate::params::ParamType::Real32);
             }
         }
-        self.events.push(ApEvent::StatusText(severity::INFO, format!("Scenario: {}", sc.name)));
+        self.events.push(ApEvent::StatusText(
+            severity::INFO,
+            format!("Scenario: {}", sc.name),
+        ));
         self.scenario = Some(ScenarioRunner::new(sc));
         self.scenario_t0 = self.t;
     }
@@ -213,8 +244,18 @@ impl Sim {
         self.truth.ground_d = -(self.terrain)(self.truth.pos.x, self.truth.pos.y);
         self.sensors.underwater = self.config.kind == VehicleKind::Sub && self.truth.pos.z > 0.3;
         // sensors & estimator
-        self.sensors.update(t, dt, &self.truth, &self.env, &self.params, &self.config.home, self.ctrl.throttle, &mut self.rng);
-        self.est.update(t, dt, &self.truth, &self.sensors, &self.params);
+        self.sensors.update(
+            t,
+            dt,
+            &self.truth,
+            &self.env,
+            &self.params,
+            &self.config.home,
+            self.ctrl.throttle,
+            &mut self.rng,
+        );
+        self.est
+            .update(t, dt, &self.truth, &self.sensors, &self.params);
         if self.ap.home.is_none() && !self.ap.armed && self.est.position_ok() {
             if let Some(g) = self.est.global() {
                 self.ap.set_home(g);
@@ -246,8 +287,13 @@ impl Sim {
         };
         let turb_sigma = self.env.turbulence.max(self.params.f("SIM_WIND_TURB", 0.0));
         let wind = base + self.turbulence.step(turb_sigma, dt, &mut self.rng);
-        let nav = NavState { pos: self.est.pos, vel: self.est.vel };
-        let motor_test = self.motor_test.filter(|(_, _, until)| t < *until && !self.ap.armed);
+        let nav = NavState {
+            pos: self.est.pos,
+            vel: self.est.vel,
+        };
+        let motor_test = self
+            .motor_test
+            .filter(|(_, _, until)| t < *until && !self.ap.armed);
         if self.motor_test.is_some() && motor_test.is_none() {
             self.motor_test = None;
         }
@@ -261,9 +307,14 @@ impl Sim {
                     }
                 }
                 self.tri_servo = self.ctrl.tri_servo;
-                self.copter.step(&mut self.truth, &cmd, self.tri_servo, wind, dt);
+                self.copter
+                    .step(&mut self.truth, &cmd, self.tri_servo, wind, dt);
                 self.motor_out = cmd;
-                if self.ap.armed || motor_test.is_some() { self.copter.current() } else { 0.3 }
+                if self.ap.armed || motor_test.is_some() {
+                    self.copter.current()
+                } else {
+                    0.3
+                }
             }
             VehicleKind::Plane => {
                 let cmd = self.plane_cmd(sp, &nav);
@@ -280,9 +331,14 @@ impl Sim {
                 0.3 + cmd.throttle.abs() * 10.0
             }
             VehicleKind::Sub => {
-                let cmd = if self.ap.armed { self.sub_cmd(sp, &nav) } else { SubCmd::default() };
+                let cmd = if self.ap.armed {
+                    self.sub_cmd(sp, &nav)
+                } else {
+                    SubCmd::default()
+                };
                 self.motor_out = vec![cmd.forward, cmd.lateral, cmd.vertical, cmd.yaw_rate];
-                self.ctrl.throttle = (cmd.forward.abs() + cmd.lateral.abs() + cmd.vertical.abs()) / 3.0;
+                self.ctrl.throttle =
+                    (cmd.forward.abs() + cmd.lateral.abs() + cmd.vertical.abs()) / 3.0;
                 self.sub.step(&mut self.truth, cmd, wind * 0.05, dt);
                 self.sub.current()
             }
@@ -294,8 +350,13 @@ impl Sim {
     fn record(&mut self) {
         let armed = self.ap.armed;
         if armed && !self.was_armed {
-            let params: Vec<(String, f32)> = self.params.iter().map(|p| (p.name.clone(), p.value)).collect();
-            self.recorder.start(self.t, &params, &format!("{:?}", self.config.kind));
+            let params: Vec<(String, f32)> = self
+                .params
+                .iter()
+                .map(|p| (p.name.clone(), p.value))
+                .collect();
+            self.recorder
+                .start(self.t, &params, &format!("{:?}", self.config.kind));
         }
         for e in self.events.get(self.events_logged..).unwrap_or_default() {
             if let ApEvent::StatusText(_, txt) = e {
@@ -308,7 +369,11 @@ impl Sim {
             let g = self.sensors.gps.as_ref();
             let est = self.est.global().unwrap_or(self.config.home);
             let rep = self.est.report();
-            let vio = self.sensors.vio.latest().map(|r| ([r.pos.x, r.pos.y, r.pos.z], r.quality));
+            let vio = self
+                .sensors
+                .vio
+                .latest()
+                .map(|r| ([r.pos.x, r.pos.y, r.pos.z], r.quality));
             let sample = Sample {
                 t: self.t,
                 roll: roll.to_degrees(),
@@ -371,12 +436,20 @@ impl Sim {
             VehicleKind::Plane => {
                 out[0] = 1500;
                 out[1] = 1500;
-                out[2] = if live { unipolar(self.motor_out.first().copied().unwrap_or(0.0)) } else { 1000 };
+                out[2] = if live {
+                    unipolar(self.motor_out.first().copied().unwrap_or(0.0))
+                } else {
+                    1000
+                };
                 out[3] = 1500;
             }
             VehicleKind::Rover => {
                 out[0] = bipolar(self.motor_out.get(1).copied().unwrap_or(0.0));
-                out[2] = if live { bipolar(self.motor_out.first().copied().unwrap_or(0.0)) } else { 1500 };
+                out[2] = if live {
+                    bipolar(self.motor_out.first().copied().unwrap_or(0.0))
+                } else {
+                    1500
+                };
             }
             VehicleKind::Sub => {
                 for (i, m) in self.motor_out.iter().take(6).enumerate() {
@@ -392,8 +465,21 @@ impl Sim {
         let s = &self.truth;
         match sp {
             Setpoint::Idle | Setpoint::SpinArm => PlaneCmd::default(),
-            Setpoint::Manual { roll, pitch, throttle, .. } => PlaneCmd { bank: roll, gamma: pitch * 0.5, throttle },
-            Setpoint::AltHold { roll, climb, .. } => PlaneCmd { bank: roll, gamma: (climb / v.max(5.0)).atan(), throttle: 0.6 },
+            Setpoint::Manual {
+                roll,
+                pitch,
+                throttle,
+                ..
+            } => PlaneCmd {
+                bank: roll,
+                gamma: pitch * 0.5,
+                throttle,
+            },
+            Setpoint::AltHold { roll, climb, .. } => PlaneCmd {
+                bank: roll,
+                gamma: (climb / v.max(5.0)).atan(),
+                throttle: 0.6,
+            },
             Setpoint::Velocity { vel, .. } => {
                 if vel.norm() < 0.5 {
                     let c = *self.plane_loiter_center.get_or_insert(nav.pos);
@@ -404,17 +490,27 @@ impl Sim {
                 }
             }
             Setpoint::Position { pos, speed_xy, .. } => {
-                let holding = self.plane_loiter_center.is_some_and(|c| (c - pos).norm() < 1.0);
+                let holding = self
+                    .plane_loiter_center
+                    .is_some_and(|c| (c - pos).norm() < 1.0);
                 if !holding {
                     self.plane_loiter_center = None;
                 }
                 let speed = speed_xy.max(14.0);
                 if s.on_ground {
                     let rotate = v > self.plane.stall_speed * 1.3;
-                    PlaneCmd { bank: 0.0, gamma: if rotate { 0.15 } else { 0.0 }, throttle: 1.0 }
+                    PlaneCmd {
+                        bank: 0.0,
+                        gamma: if rotate { 0.15 } else { 0.0 },
+                        throttle: 1.0,
+                    }
                 } else if s.height_agl() < 15.0 && (pos.z - nav.pos.z) < -5.0 {
                     // initial climb-out: wings level
-                    PlaneCmd { bank: 0.0, gamma: 0.15, throttle: 1.0 }
+                    PlaneCmd {
+                        bank: 0.0,
+                        gamma: 0.15,
+                        throttle: 1.0,
+                    }
                 } else if holding || (pos - nav.pos).xy().norm() < 30.0 {
                     // arrived: circle the point (hysteresis until the target changes)
                     self.plane_loiter_center = Some(pos);
@@ -428,7 +524,11 @@ impl Sim {
                 if s.on_ground {
                     PlaneCmd::default()
                 } else if h < 3.0 {
-                    PlaneCmd { bank: 0.0, gamma: -0.03, throttle: 0.0 }
+                    PlaneCmd {
+                        bank: 0.0,
+                        gamma: -0.03,
+                        throttle: 0.0,
+                    }
                 } else {
                     let mut c = plane_guidance(s, nav, v, V3::new(xy.x, xy.y, 0.0), 14.0);
                     c.gamma = c.gamma.clamp(-0.1, 0.0);
@@ -442,11 +542,27 @@ impl Sim {
     fn rover_cmd(&mut self, sp: Setpoint, nav: &NavState) -> RoverCmd {
         let maxs = self.rover.max_speed;
         match sp {
-            Setpoint::Position { pos, speed_xy, .. } => rover_guidance(&self.truth, nav, pos, speed_xy.min(maxs), maxs),
-            Setpoint::Velocity { vel, .. } if vel.xy().norm() > 0.1 => rover_guidance(&self.truth, nav, nav.pos + vel * 5.0, vel.xy().norm(), maxs),
-            Setpoint::Manual { yaw_rate, throttle, pitch, .. } => {
-                let thr = if throttle > 0.02 { (throttle - 0.5) * 2.0 } else { -pitch };
-                RoverCmd { throttle: thr, steering: (yaw_rate / 3.5).clamp(-1.0, 1.0) }
+            Setpoint::Position { pos, speed_xy, .. } => {
+                rover_guidance(&self.truth, nav, pos, speed_xy.min(maxs), maxs)
+            }
+            Setpoint::Velocity { vel, .. } if vel.xy().norm() > 0.1 => {
+                rover_guidance(&self.truth, nav, nav.pos + vel * 5.0, vel.xy().norm(), maxs)
+            }
+            Setpoint::Manual {
+                yaw_rate,
+                throttle,
+                pitch,
+                ..
+            } => {
+                let thr = if throttle > 0.02 {
+                    (throttle - 0.5) * 2.0
+                } else {
+                    -pitch
+                };
+                RoverCmd {
+                    throttle: thr,
+                    steering: (yaw_rate / 3.5).clamp(-1.0, 1.0),
+                }
             }
             _ => RoverCmd::default(),
         }
@@ -457,19 +573,47 @@ impl Sim {
         let (sh, ch) = heading.sin_cos();
         let to_body = |v: V3| V3::new(v.x * ch + v.y * sh, -v.x * sh + v.y * ch, v.z);
         let max = V3::new(self.sub.max_speed, self.sub.max_speed, self.sub.max_vz);
-        let yaw_to = |y: Option<f64>| y.map(|y| (crate::geo::wrap_pi(y - heading) * 1.5).clamp(-1.0, 1.0)).unwrap_or(0.0);
+        let yaw_to = |y: Option<f64>| {
+            y.map(|y| (crate::geo::wrap_pi(y - heading) * 1.5).clamp(-1.0, 1.0))
+                .unwrap_or(0.0)
+        };
         let from_vel = |v: V3, yaw: Option<f64>| {
             let b = to_body(v);
-            SubCmd { forward: b.x / max.x, lateral: b.y / max.y, vertical: b.z / max.z, yaw_rate: yaw_to(yaw) }
+            SubCmd {
+                forward: b.x / max.x,
+                lateral: b.y / max.y,
+                vertical: b.z / max.z,
+                yaw_rate: yaw_to(yaw),
+            }
         };
         match sp {
             Setpoint::Idle | Setpoint::SpinArm => SubCmd::default(),
-            Setpoint::Manual { roll, pitch, yaw_rate, throttle } => SubCmd { forward: -pitch / 0.5, lateral: roll / 0.5, vertical: (0.5 - throttle) * 2.0, yaw_rate },
-            Setpoint::AltHold { roll, pitch, yaw_rate, climb } => {
-                SubCmd { forward: -pitch / 0.5, lateral: roll / 0.5, vertical: (-climb / max.z).clamp(-1.0, 1.0), yaw_rate }
-            }
+            Setpoint::Manual {
+                roll,
+                pitch,
+                yaw_rate,
+                throttle,
+            } => SubCmd {
+                forward: -pitch / 0.5,
+                lateral: roll / 0.5,
+                vertical: (0.5 - throttle) * 2.0,
+                yaw_rate,
+            },
+            Setpoint::AltHold {
+                roll,
+                pitch,
+                yaw_rate,
+                climb,
+            } => SubCmd {
+                forward: -pitch / 0.5,
+                lateral: roll / 0.5,
+                vertical: (-climb / max.z).clamp(-1.0, 1.0),
+                yaw_rate,
+            },
             Setpoint::Velocity { vel, yaw } => from_vel(vel, yaw),
-            Setpoint::Position { pos, yaw, speed_xy, .. } => {
+            Setpoint::Position {
+                pos, yaw, speed_xy, ..
+            } => {
                 let e = pos - nav.pos;
                 let mut v = e * 0.6;
                 let lim = speed_xy.min(max.x).max(0.1);
@@ -521,8 +665,19 @@ impl Sim {
     pub fn take_photo(&mut self) {
         let (roll, pitch, yaw) = self.truth.euler();
         self.cam_last_pos = Some(self.est.pos);
-        let lla = self.est.global().unwrap_or_else(|| self.config.home.offset(&self.truth.pos));
-        let shot = CameraShot { seq: self.cam_count, t: self.t, lla, alt_rel: self.relative_alt(), roll, pitch, yaw };
+        let lla = self
+            .est
+            .global()
+            .unwrap_or_else(|| self.config.home.offset(&self.truth.pos));
+        let shot = CameraShot {
+            seq: self.cam_count,
+            t: self.t,
+            lla,
+            alt_rel: self.relative_alt(),
+            roll,
+            pitch,
+            yaw,
+        };
         self.cam_count = self.cam_count.wrapping_add(1);
         self.events.push(ApEvent::CameraShot(shot));
     }
@@ -536,8 +691,15 @@ impl Sim {
         if motor == 0 || motor > n {
             return Err(format!("Motor test: motor {motor} out of range 1..{n}"));
         }
-        self.motor_test = Some((motor - 1, throttle.clamp(0.0, 1.0), self.t + secs.clamp(0.0, 30.0)));
-        self.events.push(ApEvent::StatusText(severity::INFO, format!("starting motor test {motor}")));
+        self.motor_test = Some((
+            motor - 1,
+            throttle.clamp(0.0, 1.0),
+            self.t + secs.clamp(0.0, 30.0),
+        ));
+        self.events.push(ApEvent::StatusText(
+            severity::INFO,
+            format!("starting motor test {motor}"),
+        ));
         Ok(())
     }
 
@@ -606,7 +768,8 @@ impl Sim {
         let ctx = ctx!(self);
         let r = self.ap.set_mode(mode, &ctx);
         if let Err(e) = &r {
-            self.events.push(ApEvent::StatusText(severity::WARNING, e.clone()));
+            self.events
+                .push(ApEvent::StatusText(severity::WARNING, e.clone()));
         }
         self.events.extend(self.ap.take_events());
         r
@@ -628,7 +791,11 @@ impl Sim {
 
     /// Guided position target in the EKF-origin local NED frame (SET_POSITION_TARGET_LOCAL_NED).
     pub fn guided_local(&mut self, local: V3, yaw: Option<f64>) -> Result<(), String> {
-        let off = self.est.origin.map(|o| self.config.home.ned_to(&o)).unwrap_or_default();
+        let off = self
+            .est
+            .origin
+            .map(|o| self.config.home.ned_to(&o))
+            .unwrap_or_default();
         self.ap.guided_position(local + off, yaw)
     }
 
@@ -731,25 +898,43 @@ mod tests {
         s.arm(false).unwrap();
         assert!(s.takeoff(-1.0).is_err());
         s.takeoff(10.0).unwrap();
-        assert!(s.run_until(20.0, |s| s.relative_alt() > 9.5), "alt {}", s.relative_alt());
+        assert!(
+            s.run_until(20.0, |s| s.relative_alt() > 9.5),
+            "alt {}",
+            s.relative_alt()
+        );
         // hover stable
         let p0 = s.truth.pos;
         s.run_for(10.0);
-        assert!((s.truth.pos - p0).norm() < 1.5, "drift {:?}", s.truth.pos - p0);
+        assert!(
+            (s.truth.pos - p0).norm() < 1.5,
+            "drift {:?}",
+            s.truth.pos - p0
+        );
         assert!((s.relative_alt() - 10.0).abs() < 0.6);
         assert!((s.thrust_to_weight() - 1.0).abs() < 0.2);
         // guided local move
         s.guided_local(V3::new(15.0, 5.0, -10.0), None).unwrap();
         s.run_for(15.0);
         let local = s.est.local_ned();
-        assert!((local - V3::new(15.0, 5.0, -10.0)).norm() < 1.5, "{local:?}");
+        assert!(
+            (local - V3::new(15.0, 5.0, -10.0)).norm() < 1.5,
+            "{local:?}"
+        );
         assert!(s.nav_target().is_some());
         // land
         s.set_mode(Mode::Land).unwrap();
-        assert!(s.run_until(40.0, |s| !s.ap.armed), "landed? alt {}", s.relative_alt());
+        assert!(
+            s.run_until(40.0, |s| !s.ap.armed),
+            "landed? alt {}",
+            s.relative_alt()
+        );
         assert!(s.truth.on_ground);
         let ev = s.take_events();
-        assert!(ev.iter().any(|e| matches!(e, ApEvent::StatusText(_, t) if t.contains("Land complete"))));
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, ApEvent::StatusText(_, t) if t.contains("Land complete")))
+        );
     }
 
     #[test]
@@ -763,12 +948,28 @@ mod tests {
             MavMissionType::MAV_MISSION_TYPE_MISSION,
             vec![
                 MissionItem::nav(0, MavCmd::MAV_CMD_NAV_WAYPOINT, h.lat, h.lon, 0.0),
-                MissionItem { z: 10.0, command: MavCmd::MAV_CMD_NAV_TAKEOFF, ..Default::default() },
-                MissionItem { command: MavCmd::MAV_CMD_DO_CHANGE_SPEED, param2: 6.0, ..Default::default() },
+                MissionItem {
+                    z: 10.0,
+                    command: MavCmd::MAV_CMD_NAV_TAKEOFF,
+                    ..Default::default()
+                },
+                MissionItem {
+                    command: MavCmd::MAV_CMD_DO_CHANGE_SPEED,
+                    param2: 6.0,
+                    ..Default::default()
+                },
                 MissionItem::nav(3, MavCmd::MAV_CMD_NAV_WAYPOINT, a.lat, a.lon, 15.0),
                 MissionItem::nav(4, MavCmd::MAV_CMD_NAV_WAYPOINT, b.lat, b.lon, 15.0),
-                MissionItem { command: MavCmd::MAV_CMD_DO_JUMP, param1: 3.0, param2: 1.0, ..Default::default() },
-                MissionItem { command: MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH, ..Default::default() },
+                MissionItem {
+                    command: MavCmd::MAV_CMD_DO_JUMP,
+                    param1: 3.0,
+                    param2: 1.0,
+                    ..Default::default()
+                },
+                MissionItem {
+                    command: MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH,
+                    ..Default::default()
+                },
             ],
         );
         s.set_mode(Mode::Auto).unwrap();
@@ -780,8 +981,18 @@ mod tests {
                 reached.push(n);
             }
         }
-        assert!(done, "mission did not finish; mode {:?} idx {} alt {}", s.ap.mode, s.ap.mission_index, s.relative_alt());
-        assert_eq!(reached.iter().filter(|n| **n == 3).count(), 2, "{reached:?}");
+        assert!(
+            done,
+            "mission did not finish; mode {:?} idx {} alt {}",
+            s.ap.mode,
+            s.ap.mission_index,
+            s.relative_alt()
+        );
+        assert_eq!(
+            reached.iter().filter(|n| **n == 3).count(),
+            2,
+            "{reached:?}"
+        );
         assert!(reached.contains(&1) && reached.contains(&4));
         assert!(s.truth.pos.xy().norm() < 3.0, "landed at {:?}", s.truth.pos);
         assert_eq!(s.ap.wp_speed, 6.0);
@@ -790,7 +1001,10 @@ mod tests {
     #[test]
     fn deterministic_for_seed() {
         let fly = |seed| {
-            let mut s = Sim::new(SimConfig { seed, ..Default::default() });
+            let mut s = Sim::new(SimConfig {
+                seed,
+                ..Default::default()
+            });
             s.run_for(3.0);
             s.set_mode(Mode::Guided).unwrap();
             s.arm(false).unwrap();
@@ -828,15 +1042,30 @@ mod tests {
         s.run_for(12.0);
         s.guided_local(V3::new(10.0, 0.0, -10.0), None).unwrap();
         s.run_for(8.0);
-        s.load_scenario(Scenario { name: "jam".into(), events: vec![crate::scenario::TimedEvent { at_s: 0.0, event: crate::scenario::ScenarioEvent::GpsJamStart { strength: 1.0 } }], ..Default::default() });
+        s.load_scenario(Scenario {
+            name: "jam".into(),
+            events: vec![crate::scenario::TimedEvent {
+                at_s: 0.0,
+                event: crate::scenario::ScenarioEvent::GpsJamStart { strength: 1.0 },
+            }],
+            ..Default::default()
+        });
         s.run_for(2.0);
         assert!(s.sensors.gps.is_some_and(|g| !g.has_3d_fix()));
         assert!(s.set_source_set(2));
         s.run_for(40.0);
         assert!(s.ap.armed);
-        assert_eq!(s.ap.mode, Mode::Guided, "EKF failsafe should not trigger on VIO");
+        assert_eq!(
+            s.ap.mode,
+            Mode::Guided,
+            "EKF failsafe should not trigger on VIO"
+        );
         let target_truth = s.config.home.ned_to(&s.est.origin.unwrap()) + V3::new(10.0, 0.0, -10.0);
-        assert!((s.truth.pos - target_truth).xy().norm() < 3.0, "pos err {}", (s.truth.pos - target_truth).xy().norm());
+        assert!(
+            (s.truth.pos - target_truth).xy().norm() < 3.0,
+            "pos err {}",
+            (s.truth.pos - target_truth).xy().norm()
+        );
         assert!(s.est.report().pos_horiz_variance < 0.5);
     }
 
@@ -848,7 +1077,16 @@ mod tests {
         s.takeoff(10.0).unwrap();
         s.run_for(12.0);
         s.env.gps_jam = 1.0;
-        assert!(s.run_until(30.0, |s| s.ap.mode == Mode::Land), "mode {:?} var {:?}", s.ap.mode, s.est.report());
-        assert!(s.take_events().iter().any(|e| matches!(e, ApEvent::StatusText(_, t) if t.contains("EKF Failsafe"))));
+        assert!(
+            s.run_until(30.0, |s| s.ap.mode == Mode::Land),
+            "mode {:?} var {:?}",
+            s.ap.mode,
+            s.est.report()
+        );
+        assert!(
+            s.take_events()
+                .iter()
+                .any(|e| matches!(e, ApEvent::StatusText(_, t) if t.contains("EKF Failsafe")))
+        );
     }
 }

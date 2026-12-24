@@ -1,6 +1,8 @@
 //! Mission / fence / rally item storage (plain structs mirroring MISSION_ITEM_INT).
 
-use mavlink::dialects::ardupilotmega::{MISSION_ITEM_DATA, MISSION_ITEM_INT_DATA, MavCmd, MavFrame, MavMissionType};
+use mavlink::dialects::ardupilotmega::{
+    MISSION_ITEM_DATA, MISSION_ITEM_INT_DATA, MavCmd, MavFrame, MavMissionType,
+};
 
 use crate::geo::{Lla, deg_to_e7, e7_to_deg};
 
@@ -46,7 +48,14 @@ impl Default for MissionItem {
 impl MissionItem {
     /// Convenience constructor for a global relative-altitude item.
     pub fn nav(seq: u16, command: MavCmd, lat: f64, lon: f64, alt: f32) -> Self {
-        Self { seq, command, x: deg_to_e7(lat), y: deg_to_e7(lon), z: alt, ..Default::default() }
+        Self {
+            seq,
+            command,
+            x: deg_to_e7(lat),
+            y: deg_to_e7(lon),
+            z: alt,
+            ..Default::default()
+        }
     }
 
     pub fn from_int(d: &MISSION_ITEM_INT_DATA) -> Self {
@@ -69,8 +78,19 @@ impl MissionItem {
 
     /// From the deprecated float MISSION_ITEM (lat/lon in degrees for global frames).
     pub fn from_float(d: &MISSION_ITEM_DATA) -> Self {
-        let local = matches!(d.frame, MavFrame::MAV_FRAME_LOCAL_NED | MavFrame::MAV_FRAME_LOCAL_ENU | MavFrame::MAV_FRAME_MISSION);
-        let conv = |v: f32| if local { v.round() as i32 } else { deg_to_e7(f64::from(v)) };
+        let local = matches!(
+            d.frame,
+            MavFrame::MAV_FRAME_LOCAL_NED
+                | MavFrame::MAV_FRAME_LOCAL_ENU
+                | MavFrame::MAV_FRAME_MISSION
+        );
+        let conv = |v: f32| {
+            if local {
+                v.round() as i32
+            } else {
+                deg_to_e7(f64::from(v))
+            }
+        };
         Self {
             seq: d.seq,
             frame: d.frame,
@@ -138,11 +158,15 @@ impl MissionItem {
         let alt = f64::from(self.z);
         let (lat, lon) = (e7_to_deg(self.x), e7_to_deg(self.y));
         match self.frame {
-            MavFrame::MAV_FRAME_GLOBAL | MavFrame::MAV_FRAME_GLOBAL_INT => Some(Lla::new(lat, lon, alt)),
+            MavFrame::MAV_FRAME_GLOBAL | MavFrame::MAV_FRAME_GLOBAL_INT => {
+                Some(Lla::new(lat, lon, alt))
+            }
             MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT
             | MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
             | MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT
-            | MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT => Some(Lla::new(lat, lon, home.alt + alt)),
+            | MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT => {
+                Some(Lla::new(lat, lon, home.alt + alt))
+            }
             _ => None,
         }
     }
@@ -220,11 +244,23 @@ mod tests {
     #[test]
     fn store() {
         let mut s = MissionStore::default();
-        s.set(MavMissionType::MAV_MISSION_TYPE_FENCE, vec![MissionItem::default(), MissionItem::default()]);
+        s.set(
+            MavMissionType::MAV_MISSION_TYPE_FENCE,
+            vec![MissionItem::default(), MissionItem::default()],
+        );
         assert_eq!(s.get(MavMissionType::MAV_MISSION_TYPE_FENCE)[1].seq, 1);
-        assert_eq!(s.get(MavMissionType::MAV_MISSION_TYPE_FENCE)[1].mission_type, MavMissionType::MAV_MISSION_TYPE_FENCE);
-        s.set(MavMissionType::MAV_MISSION_TYPE_RALLY, vec![MissionItem::default()]);
-        s.set(MavMissionType::MAV_MISSION_TYPE_MISSION, vec![MissionItem::default()]);
+        assert_eq!(
+            s.get(MavMissionType::MAV_MISSION_TYPE_FENCE)[1].mission_type,
+            MavMissionType::MAV_MISSION_TYPE_FENCE
+        );
+        s.set(
+            MavMissionType::MAV_MISSION_TYPE_RALLY,
+            vec![MissionItem::default()],
+        );
+        s.set(
+            MavMissionType::MAV_MISSION_TYPE_MISSION,
+            vec![MissionItem::default()],
+        );
         assert_eq!(s.get(MavMissionType::MAV_MISSION_TYPE_RALLY).len(), 1);
         s.clear(MavMissionType::MAV_MISSION_TYPE_FENCE);
         assert!(s.fence.is_empty());

@@ -16,7 +16,10 @@
 //! - [`planning`]: occupancy grids (ROS map PGM+YAML, PNG), geofences, no-go volumes, A*, local NED targets.
 //! - [`gps_degradation`]: GPS degradation / jamming / spoofing detector with hysteresis.
 //! - [`fallback`]: fallback state machine (Hold / Land / Retrace / Switch source) and breadcrumbs.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod fallback;
 pub mod frame_check;

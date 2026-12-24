@@ -13,13 +13,29 @@ pub enum Setpoint {
     /// Armed but idling on the ground (spin at MOT_SPIN_ARM).
     SpinArm,
     /// Stabilize: lean angles (rad), yaw rate (rad/s), throttle 0..1 (0.5 ≈ hover).
-    Manual { roll: f64, pitch: f64, yaw_rate: f64, throttle: f64 },
+    Manual {
+        roll: f64,
+        pitch: f64,
+        yaw_rate: f64,
+        throttle: f64,
+    },
     /// AltHold: lean angles, yaw rate, climb rate (m/s, up positive).
-    AltHold { roll: f64, pitch: f64, yaw_rate: f64, climb: f64 },
+    AltHold {
+        roll: f64,
+        pitch: f64,
+        yaw_rate: f64,
+        climb: f64,
+    },
     /// Velocity in NED with optional yaw.
     Velocity { vel: V3, yaw: Option<f64> },
     /// Position target with speed limits (m/s) and optional yaw (rad).
-    Position { pos: V3, yaw: Option<f64>, speed_xy: f64, speed_up: f64, speed_down: f64 },
+    Position {
+        pos: V3,
+        yaw: Option<f64>,
+        speed_xy: f64,
+        speed_up: f64,
+        speed_down: f64,
+    },
     /// Hold horizontal position, descend at `rate` (m/s).
     Land { xy: V3, rate: f64, yaw: Option<f64> },
 }
@@ -46,7 +62,10 @@ pub struct CopterController {
 
 impl CopterController {
     pub fn new() -> Self {
-        Self { angle_max: 30f64.to_radians(), ..Default::default() }
+        Self {
+            angle_max: 30f64.to_radians(),
+            ..Default::default()
+        }
     }
 
     fn vel_to_accel(&mut self, nav: &NavState, vel_des: V3, dt: f64) -> V3 {
@@ -84,7 +103,14 @@ impl CopterController {
         (q, f.norm())
     }
 
-    fn att_rate_to_motors(&mut self, model: &CopterModel, s: &RigidState, q_des: Quat, yaw_rate_ff: f64, thrust: f64) -> Vec<f64> {
+    fn att_rate_to_motors(
+        &mut self,
+        model: &CopterModel,
+        s: &RigidState,
+        q_des: Quat,
+        yaw_rate_ff: f64,
+        thrust: f64,
+    ) -> Vec<f64> {
         let q_err = s.att.inverse() * q_des;
         let (w, v) = (q_err.w, q_err.imag());
         let sign = if w < 0.0 { -1.0 } else { 1.0 };
@@ -98,14 +124,24 @@ impl CopterController {
         let t = (thrust / tilt).clamp(0.0, model.motor_count() as f64 * model.tmax * 0.95);
         let out = model.mix(t, torque);
         if model.frame == crate::physics::MotorFrame::Tri {
-            let rear = out.get(2).map(|c| crate::physics::thrust_curve(*c, model.expo) * model.tmax).unwrap_or(0.0);
+            let rear = out
+                .get(2)
+                .map(|c| crate::physics::thrust_curve(*c, model.expo) * model.tmax)
+                .unwrap_or(0.0);
             self.tri_servo = model.tri_servo_for(torque.z, rear);
         }
         out
     }
 
     /// Compute motor commands for `sp`.
-    pub fn update(&mut self, model: &CopterModel, s: &RigidState, nav: &NavState, sp: Setpoint, dt: f64) -> Vec<f64> {
+    pub fn update(
+        &mut self,
+        model: &CopterModel,
+        s: &RigidState,
+        nav: &NavState,
+        sp: Setpoint,
+        dt: f64,
+    ) -> Vec<f64> {
         let n = model.motor_count();
         self.tri_servo = 0.0;
         let (_, _, yaw_now) = s.euler();
@@ -127,9 +163,18 @@ impl CopterController {
                 self.yaw_target = Some(yaw_now);
                 vec![0.1; n]
             }
-            Setpoint::Manual { roll, pitch, yaw_rate, throttle } => {
+            Setpoint::Manual {
+                roll,
+                pitch,
+                yaw_rate,
+                throttle,
+            } => {
                 self.yaw_target = None;
-                let q = Quat::from_euler_angles(roll.clamp(-self.angle_max, self.angle_max), pitch.clamp(-self.angle_max, self.angle_max), yaw_now);
+                let q = Quat::from_euler_angles(
+                    roll.clamp(-self.angle_max, self.angle_max),
+                    pitch.clamp(-self.angle_max, self.angle_max),
+                    yaw_now,
+                );
                 let thrust = weight * (throttle.clamp(0.0, 1.0) / 0.5);
                 if throttle <= 0.02 && s.on_ground {
                     vec![0.1; n]
@@ -137,15 +182,28 @@ impl CopterController {
                     self.att_rate_to_motors(model, s, q, yaw_rate, thrust)
                 }
             }
-            Setpoint::AltHold { roll, pitch, yaw_rate, climb } => {
+            Setpoint::AltHold {
+                roll,
+                pitch,
+                yaw_rate,
+                climb,
+            } => {
                 self.yaw_target = None;
                 let vz_des = -climb;
                 let err = vz_des - nav.vel.z;
                 self.vel_int.z = (self.vel_int.z + err * dt).clamp(-3.0, 3.0);
                 let az = (err * 4.0 + self.vel_int.z).clamp(-8.0, 8.0);
                 let thrust = model.mass * (GRAVITY - az);
-                let q = Quat::from_euler_angles(roll.clamp(-self.angle_max, self.angle_max), pitch.clamp(-self.angle_max, self.angle_max), yaw_now);
-                if s.on_ground && climb <= 0.0 { vec![0.1; n] } else { self.att_rate_to_motors(model, s, q, yaw_rate, thrust) }
+                let q = Quat::from_euler_angles(
+                    roll.clamp(-self.angle_max, self.angle_max),
+                    pitch.clamp(-self.angle_max, self.angle_max),
+                    yaw_now,
+                );
+                if s.on_ground && climb <= 0.0 {
+                    vec![0.1; n]
+                } else {
+                    self.att_rate_to_motors(model, s, q, yaw_rate, thrust)
+                }
             }
             Setpoint::Velocity { vel, yaw } => {
                 let y = yaw_hold(self, yaw);
@@ -153,14 +211,22 @@ impl CopterController {
                 let (q, t) = self.accel_to_att(a, y, model.mass);
                 self.att_rate_to_motors(model, s, q, 0.0, t)
             }
-            Setpoint::Position { pos, yaw, speed_xy, speed_up, speed_down } => {
+            Setpoint::Position {
+                pos,
+                yaw,
+                speed_xy,
+                speed_up,
+                speed_down,
+            } => {
                 self.last_target = Some(pos);
                 let y = yaw_hold(self, yaw);
                 let e = pos - nav.pos;
                 // sqrt controller horizontally for smooth arrival
                 let dist = e.xy().norm();
                 let v_xy = if dist > 1e-6 {
-                    let sp = (dist * 1.0).min((2.0 * 2.5 * dist).sqrt()).min(speed_xy.max(0.1));
+                    let sp = (dist * 1.0)
+                        .min((2.0 * 2.5 * dist).sqrt())
+                        .min(speed_xy.max(0.1));
                     e.xy() / dist * sp
                 } else {
                     nalgebra::Vector2::zeros()
@@ -175,9 +241,17 @@ impl CopterController {
                 let y = yaw_hold(self, yaw);
                 let e = xy - nav.pos;
                 let vxy = V3::new(e.x, e.y, 0.0) * 0.8;
-                let a = self.vel_to_accel(nav, V3::new(vxy.x.clamp(-2.0, 2.0), vxy.y.clamp(-2.0, 2.0), rate.abs()), dt);
+                let a = self.vel_to_accel(
+                    nav,
+                    V3::new(vxy.x.clamp(-2.0, 2.0), vxy.y.clamp(-2.0, 2.0), rate.abs()),
+                    dt,
+                );
                 let (q, t) = self.accel_to_att(a, y, model.mass);
-                if s.on_ground { vec![0.1; n] } else { self.att_rate_to_motors(model, s, q, 0.0, t) }
+                if s.on_ground {
+                    vec![0.1; n]
+                } else {
+                    self.att_rate_to_motors(model, s, q, 0.0, t)
+                }
             }
         };
         self.throttle = out.iter().sum::<f64>() / n.max(1) as f64;
@@ -186,7 +260,13 @@ impl CopterController {
 }
 
 /// Fixed-wing guidance: fly toward `target` at `alt_d` (NED down) and `speed` (m/s airspeed).
-pub fn plane_guidance(s: &RigidState, nav: &NavState, airspeed: f64, target: V3, speed: f64) -> PlaneCmd {
+pub fn plane_guidance(
+    s: &RigidState,
+    nav: &NavState,
+    airspeed: f64,
+    target: V3,
+    speed: f64,
+) -> PlaneCmd {
     let d = target - nav.pos;
     let bearing = d.y.atan2(d.x);
     let (_, _, yaw) = s.euler();
@@ -195,11 +275,22 @@ pub fn plane_guidance(s: &RigidState, nav: &NavState, airspeed: f64, target: V3,
     let alt_err = -(target.z - nav.pos.z); // positive = need to climb
     let gamma = (alt_err * 0.03).clamp(-0.2, 0.25);
     let throttle = (0.55 + 0.12 * (speed - airspeed) + gamma * 1.5).clamp(0.0, 1.0);
-    PlaneCmd { bank, gamma, throttle }
+    PlaneCmd {
+        bank,
+        gamma,
+        throttle,
+    }
 }
 
 /// Fixed-wing loiter around `center` with `radius` (positive = clockwise).
-pub fn plane_loiter(s: &RigidState, nav: &NavState, airspeed: f64, center: V3, radius: f64, speed: f64) -> PlaneCmd {
+pub fn plane_loiter(
+    s: &RigidState,
+    nav: &NavState,
+    airspeed: f64,
+    center: V3,
+    radius: f64,
+    speed: f64,
+) -> PlaneCmd {
     let r = nav.pos - center;
     let ang = r.y.atan2(r.x);
     let dir = if radius >= 0.0 { 1.0 } else { -1.0 };
@@ -210,16 +301,28 @@ pub fn plane_loiter(s: &RigidState, nav: &NavState, airspeed: f64, center: V3, r
 }
 
 /// Rover guidance to `target` at `speed` (m/s) with maximum speed `max_speed`.
-pub fn rover_guidance(s: &RigidState, nav: &NavState, target: V3, speed: f64, max_speed: f64) -> RoverCmd {
+pub fn rover_guidance(
+    s: &RigidState,
+    nav: &NavState,
+    target: V3,
+    speed: f64,
+    max_speed: f64,
+) -> RoverCmd {
     let d = target - nav.pos;
     let dist = d.xy().norm();
     if dist < 0.5 {
-        return RoverCmd { throttle: 0.0, steering: 0.0 };
+        return RoverCmd {
+            throttle: 0.0,
+            steering: 0.0,
+        };
     }
     let (_, _, yaw) = s.euler();
     let err = wrap_pi(d.y.atan2(d.x) - yaw);
     let sp = speed.min(dist * 0.8).min(max_speed);
-    RoverCmd { throttle: (sp / max_speed.max(0.1)) * err.cos().max(0.2), steering: (err * 1.5).clamp(-1.0, 1.0) }
+    RoverCmd {
+        throttle: (sp / max_speed.max(0.1)) * err.cos().max(0.2),
+        steering: (err * 1.5).clamp(-1.0, 1.0),
+    }
 }
 
 #[cfg(test)]
@@ -234,7 +337,10 @@ mod tests {
         m.motors = vec![m.hover_throttle(); 4];
         let dt = 0.0025;
         for _ in 0..(secs / dt) as usize {
-            let nav = NavState { pos: s.pos, vel: s.vel };
+            let nav = NavState {
+                pos: s.pos,
+                vel: s.vel,
+            };
             let cmd = c.update(&m, &s, &nav, sp, dt);
             m.step(&mut s, &cmd, c.tri_servo, V3::zeros(), dt);
         }
@@ -249,16 +355,29 @@ mod tests {
             let mut s = airborne(-10.0);
             m.motors = vec![m.hover_throttle(); m.motor_count()];
             let dt = 0.0025;
-            let sp = Setpoint::Position { pos: V3::new(8.0, -4.0, -12.0), yaw: Some(1.0), speed_xy: 5.0, speed_up: 2.5, speed_down: 1.5 };
+            let sp = Setpoint::Position {
+                pos: V3::new(8.0, -4.0, -12.0),
+                yaw: Some(1.0),
+                speed_xy: 5.0,
+                speed_up: 2.5,
+                speed_down: 1.5,
+            };
             let mut servo_seen = 0.0f64;
             for _ in 0..(15.0 / dt) as usize {
-                let nav = NavState { pos: s.pos, vel: s.vel };
+                let nav = NavState {
+                    pos: s.pos,
+                    vel: s.vel,
+                };
                 let cmd = c.update(&m, &s, &nav, sp, dt);
                 assert_eq!(cmd.len(), m.motor_count());
                 servo_seen = servo_seen.max(c.tri_servo.abs());
                 m.step(&mut s, &cmd, c.tri_servo, V3::zeros(), dt);
             }
-            assert!((s.pos - V3::new(8.0, -4.0, -12.0)).norm() < 0.5, "{f:?} at {:?}", s.pos);
+            assert!(
+                (s.pos - V3::new(8.0, -4.0, -12.0)).norm() < 0.5,
+                "{f:?} at {:?}",
+                s.pos
+            );
             assert!((s.euler().2 - 1.0).abs() < 0.1, "{f:?} yaw {}", s.euler().2);
             if f == crate::physics::MotorFrame::Tri {
                 assert!(servo_seen > 0.0);
@@ -267,35 +386,119 @@ mod tests {
     }
 
     fn airborne(z: f64) -> RigidState {
-        RigidState { pos: V3::new(0.0, 0.0, z), on_ground: false, ..Default::default() }
+        RigidState {
+            pos: V3::new(0.0, 0.0, z),
+            on_ground: false,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn position_hold_and_move() {
-        let s = sim_copter(Setpoint::Position { pos: V3::new(0.0, 0.0, -10.0), yaw: None, speed_xy: 5.0, speed_up: 2.5, speed_down: 1.5 }, 10.0, airborne(-10.0));
-        assert!((s.pos - V3::new(0.0, 0.0, -10.0)).norm() < 0.2, "{:?}", s.pos);
-        let s = sim_copter(Setpoint::Position { pos: V3::new(20.0, -10.0, -15.0), yaw: Some(1.0), speed_xy: 5.0, speed_up: 2.5, speed_down: 1.5 }, 20.0, airborne(-10.0));
-        assert!((s.pos - V3::new(20.0, -10.0, -15.0)).norm() < 0.5, "{:?}", s.pos);
+        let s = sim_copter(
+            Setpoint::Position {
+                pos: V3::new(0.0, 0.0, -10.0),
+                yaw: None,
+                speed_xy: 5.0,
+                speed_up: 2.5,
+                speed_down: 1.5,
+            },
+            10.0,
+            airborne(-10.0),
+        );
+        assert!(
+            (s.pos - V3::new(0.0, 0.0, -10.0)).norm() < 0.2,
+            "{:?}",
+            s.pos
+        );
+        let s = sim_copter(
+            Setpoint::Position {
+                pos: V3::new(20.0, -10.0, -15.0),
+                yaw: Some(1.0),
+                speed_xy: 5.0,
+                speed_up: 2.5,
+                speed_down: 1.5,
+            },
+            20.0,
+            airborne(-10.0),
+        );
+        assert!(
+            (s.pos - V3::new(20.0, -10.0, -15.0)).norm() < 0.5,
+            "{:?}",
+            s.pos
+        );
         assert!((s.euler().2 - 1.0).abs() < 0.1);
     }
 
     #[test]
     fn takeoff_from_ground_and_land() {
-        let s = sim_copter(Setpoint::Position { pos: V3::new(0.0, 0.0, -5.0), yaw: None, speed_xy: 5.0, speed_up: 2.5, speed_down: 1.5 }, 8.0, RigidState::default());
+        let s = sim_copter(
+            Setpoint::Position {
+                pos: V3::new(0.0, 0.0, -5.0),
+                yaw: None,
+                speed_xy: 5.0,
+                speed_up: 2.5,
+                speed_down: 1.5,
+            },
+            8.0,
+            RigidState::default(),
+        );
         assert!((s.pos.z + 5.0).abs() < 0.3, "{:?}", s.pos);
-        let s = sim_copter(Setpoint::Land { xy: V3::zeros(), rate: 1.0, yaw: None }, 10.0, s);
+        let s = sim_copter(
+            Setpoint::Land {
+                xy: V3::zeros(),
+                rate: 1.0,
+                yaw: None,
+            },
+            10.0,
+            s,
+        );
         assert!(s.on_ground);
     }
 
     #[test]
     fn velocity_althold_manual() {
-        let s = sim_copter(Setpoint::Velocity { vel: V3::new(3.0, 0.0, 0.0), yaw: None }, 5.0, airborne(-10.0));
+        let s = sim_copter(
+            Setpoint::Velocity {
+                vel: V3::new(3.0, 0.0, 0.0),
+                yaw: None,
+            },
+            5.0,
+            airborne(-10.0),
+        );
         assert!((s.vel.x - 3.0).abs() < 0.3, "{:?}", s.vel);
-        let s = sim_copter(Setpoint::AltHold { roll: 0.0, pitch: 0.0, yaw_rate: 0.0, climb: 1.0 }, 3.0, airborne(-10.0));
+        let s = sim_copter(
+            Setpoint::AltHold {
+                roll: 0.0,
+                pitch: 0.0,
+                yaw_rate: 0.0,
+                climb: 1.0,
+            },
+            3.0,
+            airborne(-10.0),
+        );
         assert!((s.vel.z + 1.0).abs() < 0.3, "{:?}", s.vel);
-        let s = sim_copter(Setpoint::Manual { roll: 0.0, pitch: 0.0, yaw_rate: 0.5, throttle: 0.5 }, 2.0, airborne(-10.0));
+        let s = sim_copter(
+            Setpoint::Manual {
+                roll: 0.0,
+                pitch: 0.0,
+                yaw_rate: 0.5,
+                throttle: 0.5,
+            },
+            2.0,
+            airborne(-10.0),
+        );
         assert!(s.rates.z > 0.3, "{:?}", s.rates);
-        let s = sim_copter(Setpoint::Manual { roll: 0.0, pitch: 0.0, yaw_rate: 0.0, throttle: 0.0 }, 1.0, RigidState::default());
+        let s = sim_copter(
+            Setpoint::Manual {
+                roll: 0.0,
+                pitch: 0.0,
+                yaw_rate: 0.0,
+                throttle: 0.0,
+            },
+            1.0,
+            RigidState::default(),
+        );
         assert!(s.on_ground);
         let s = sim_copter(Setpoint::Idle, 0.5, RigidState::default());
         assert!(s.on_ground);
@@ -305,17 +508,30 @@ mod tests {
 
     #[test]
     fn plane_and_rover_guidance() {
-        let mut p = PlaneModel { airspeed: 18.0, ..Default::default() };
-        let mut s = RigidState { pos: V3::new(0.0, 0.0, -50.0), on_ground: false, ..Default::default() };
+        let mut p = PlaneModel {
+            airspeed: 18.0,
+            ..Default::default()
+        };
+        let mut s = RigidState {
+            pos: V3::new(0.0, 0.0, -50.0),
+            on_ground: false,
+            ..Default::default()
+        };
         let target = V3::new(0.0, 500.0, -60.0);
         for _ in 0..3000 {
-            let nav = NavState { pos: s.pos, vel: s.vel };
+            let nav = NavState {
+                pos: s.pos,
+                vel: s.vel,
+            };
             let cmd = plane_guidance(&s, &nav, p.airspeed, target, 18.0);
             p.step(&mut s, cmd, V3::zeros(), 0.01);
         }
         assert!((s.pos - target).xy().norm() < 200.0, "{:?}", s.pos);
         for _ in 0..3000 {
-            let nav = NavState { pos: s.pos, vel: s.vel };
+            let nav = NavState {
+                pos: s.pos,
+                vel: s.vel,
+            };
             let cmd = plane_loiter(&s, &nav, p.airspeed, target, 60.0, 18.0);
             p.step(&mut s, cmd, V3::zeros(), 0.01);
         }
@@ -323,10 +539,17 @@ mod tests {
         let mut r = RoverModel::default();
         let mut s = RigidState::default();
         for _ in 0..3000 {
-            let nav = NavState { pos: s.pos, vel: s.vel };
+            let nav = NavState {
+                pos: s.pos,
+                vel: s.vel,
+            };
             let cmd = rover_guidance(&s, &nav, V3::new(10.0, 10.0, 0.0), 3.0, r.max_speed);
             r.step(&mut s, cmd, 0.01);
         }
-        assert!((s.pos - V3::new(10.0, 10.0, 0.0)).norm() < 1.0, "{:?}", s.pos);
+        assert!(
+            (s.pos - V3::new(10.0, 10.0, 0.0)).norm() < 1.0,
+            "{:?}",
+            s.pos
+        );
     }
 }

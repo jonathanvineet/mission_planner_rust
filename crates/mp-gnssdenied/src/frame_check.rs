@@ -127,21 +127,31 @@ pub fn diagnose(pairs: &[MotionPair], params: &ParamMap) -> FrameDiagnosis {
         companion_fixes: Vec::new(),
         explanation: String::new(),
     };
-    let valid: Vec<&MotionPair> = pairs.iter().filter(|p| p.actual.is_finite() && p.reported.is_finite()).collect();
+    let valid: Vec<&MotionPair> = pairs
+        .iter()
+        .filter(|p| p.actual.is_finite() && p.reported.is_finite())
+        .collect();
     let total_h: f64 = valid.iter().map(|p| p.actual.norm_xy()).sum();
     let total_v: f64 = valid.iter().map(|p| p.actual.d.abs()).sum();
     if total_h < MIN_MOTION_M && total_v < MIN_MOTION_M {
-        d.issues.push(FrameIssue::Inconclusive { reason: format!("only {total_h:.2} m of motion; move at least {MIN_MOTION_M} m") });
-        d.explanation = "Not enough motion to judge the frame. Move the vehicle further and repeat.".into();
+        d.issues.push(FrameIssue::Inconclusive {
+            reason: format!("only {total_h:.2} m of motion; move at least {MIN_MOTION_M} m"),
+        });
+        d.explanation =
+            "Not enough motion to judge the frame. Move the vehicle further and repeat.".into();
         return d;
     }
 
     if total_h >= MIN_MOTION_M {
-        let normal: Vec<(f64, f64, f64, f64)> =
-            valid.iter().map(|p| (p.actual.n, p.actual.e, p.reported.n, p.reported.e)).collect();
+        let normal: Vec<(f64, f64, f64, f64)> = valid
+            .iter()
+            .map(|p| (p.actual.n, p.actual.e, p.reported.n, p.reported.e))
+            .collect();
         // Mirrored hypothesis: ENU (x=east, y=north) read as NED (x=north, y=east).
-        let mirrored: Vec<(f64, f64, f64, f64)> =
-            valid.iter().map(|p| (p.actual.e, p.actual.n, p.reported.n, p.reported.e)).collect();
+        let mirrored: Vec<(f64, f64, f64, f64)> = valid
+            .iter()
+            .map(|p| (p.actual.e, p.actual.n, p.reported.n, p.reported.e))
+            .collect();
         let (th_n, res_n) = fit_rotation(&normal);
         let (th_m, res_m) = fit_rotation(&mirrored);
         // A mirror is only distinguishable with motion along two non-parallel axes.
@@ -152,7 +162,11 @@ pub fn diagnose(pairs: &[MotionPair], params: &ParamMap) -> FrameDiagnosis {
             }
         }
         let use_mirror = cross > 0.05 && res_m + 0.05 < res_n;
-        let (theta, res) = if use_mirror { (th_m, res_m) } else { (th_n, res_n) };
+        let (theta, res) = if use_mirror {
+            (th_m, res_m)
+        } else {
+            (th_n, res_n)
+        };
         d.mirrored = use_mirror;
         d.yaw_offset_deg = wrap_pi(theta).to_degrees();
         d.residual_m = res;
@@ -167,9 +181,12 @@ pub fn diagnose(pairs: &[MotionPair], params: &ParamMap) -> FrameDiagnosis {
             );
         }
         if d.yaw_offset_deg.abs() > YAW_TOLERANCE_DEG {
-            d.issues.push(FrameIssue::YawOffset { degrees: d.yaw_offset_deg });
+            d.issues.push(FrameIssue::YawOffset {
+                degrees: d.yaw_offset_deg,
+            });
             let current = params::get_int(params, "VISO_ORIENT").unwrap_or(0);
-            let suggestion = viso_orient_yaw_deg(current).and_then(|cur| yaw_deg_to_viso_orient(cur - d.yaw_offset_deg));
+            let suggestion = viso_orient_yaw_deg(current)
+                .and_then(|cur| yaw_deg_to_viso_orient(cur - d.yaw_offset_deg));
             match suggestion {
                 Some(new) if new != current && !use_mirror => d.fixes.push(ParamFix::new(
                     "VISO_ORIENT",
@@ -191,11 +208,20 @@ pub fn diagnose(pairs: &[MotionPair], params: &ParamMap) -> FrameDiagnosis {
         }
         let mean_len = total_h / valid.len().max(1) as f64;
         if d.residual_m > 0.3 * mean_len.max(0.1) {
-            d.issues.push(FrameIssue::Inconclusive { reason: format!("fit residual {:.2} m is large; motions disagree", d.residual_m) });
+            d.issues.push(FrameIssue::Inconclusive {
+                reason: format!(
+                    "fit residual {:.2} m is large; motions disagree",
+                    d.residual_m
+                ),
+            });
         }
     }
 
-    let s: f64 = valid.iter().filter(|p| p.actual.d.abs() > 0.1).map(|p| p.actual.d * p.reported.d).sum();
+    let s: f64 = valid
+        .iter()
+        .filter(|p| p.actual.d.abs() > 0.1)
+        .map(|p| p.actual.d * p.reported.d)
+        .sum();
     if s < 0.0 {
         d.z_flipped = true;
         d.issues.push(FrameIssue::ZFlipped);
@@ -210,9 +236,15 @@ pub fn diagnose(pairs: &[MotionPair], params: &ParamMap) -> FrameDiagnosis {
             .issues
             .iter()
             .map(|i| match i {
-                FrameIssue::EnuSentAsNed => "moving north shows up as east (ENU sent as NED)".to_string(),
-                FrameIssue::YawOffset { degrees } if degrees.abs() > 150.0 => "moving north gives -x (180° yaw offset)".to_string(),
-                FrameIssue::YawOffset { degrees } => format!("reported motion is rotated {degrees:.0}°"),
+                FrameIssue::EnuSentAsNed => {
+                    "moving north shows up as east (ENU sent as NED)".to_string()
+                }
+                FrameIssue::YawOffset { degrees } if degrees.abs() > 150.0 => {
+                    "moving north gives -x (180° yaw offset)".to_string()
+                }
+                FrameIssue::YawOffset { degrees } => {
+                    format!("reported motion is rotated {degrees:.0}°")
+                }
                 FrameIssue::ZFlipped => "the z sign is flipped".to_string(),
                 FrameIssue::ScaleError { ratio } => format!("distances are scaled by {ratio:.2}"),
                 FrameIssue::Inconclusive { reason } => format!("inconclusive: {reason}"),
@@ -234,7 +266,11 @@ mod tests {
     }
 
     fn moves() -> Vec<Ned> {
-        vec![Ned::new(1.0, 0.0, 0.0), Ned::new(0.0, 1.0, 0.0), Ned::new(0.0, 0.0, -0.5)]
+        vec![
+            Ned::new(1.0, 0.0, 0.0),
+            Ned::new(0.0, 1.0, 0.0),
+            Ned::new(0.0, 0.0, -0.5),
+        ]
     }
 
     #[test]
@@ -250,7 +286,13 @@ mod tests {
 
     #[test]
     fn correct_frame_passes() {
-        let pairs: Vec<MotionPair> = moves().into_iter().map(|a| MotionPair { actual: a, reported: a.scale(1.05) }).collect();
+        let pairs: Vec<MotionPair> = moves()
+            .into_iter()
+            .map(|a| MotionPair {
+                actual: a,
+                reported: a.scale(1.05),
+            })
+            .collect();
         let d = diagnose(&pairs, &ParamMap::new());
         assert!(d.ok, "{d:?}");
         assert!(d.explanation.contains("matches"));
@@ -258,8 +300,13 @@ mod tests {
 
     #[test]
     fn enu_as_ned_detected() {
-        let pairs: Vec<MotionPair> =
-            moves().into_iter().map(|a| MotionPair { actual: a, reported: Ned::new(a.e, a.n, -a.d) }).collect();
+        let pairs: Vec<MotionPair> = moves()
+            .into_iter()
+            .map(|a| MotionPair {
+                actual: a,
+                reported: Ned::new(a.e, a.n, -a.d),
+            })
+            .collect();
         let d = diagnose(&pairs, &ParamMap::new());
         assert!(d.mirrored, "{d:?}");
         assert!(d.z_flipped);
@@ -271,19 +318,46 @@ mod tests {
 
     #[test]
     fn north_gives_minus_x() {
-        let pairs: Vec<MotionPair> = moves().into_iter().map(|a| MotionPair { actual: a, reported: rot(a, 180.0) }).collect();
+        let pairs: Vec<MotionPair> = moves()
+            .into_iter()
+            .map(|a| MotionPair {
+                actual: a,
+                reported: rot(a, 180.0),
+            })
+            .collect();
         let d = diagnose(&pairs, &ParamMap::new());
-        assert!(d.issues.iter().any(|i| matches!(i, FrameIssue::YawOffset { degrees } if degrees.abs() > 170.0)), "{d:?}");
-        assert!(d.fixes.iter().any(|f| f.name == "VISO_ORIENT" && f.value == 4.0));
+        assert!(
+            d.issues
+                .iter()
+                .any(|i| matches!(i, FrameIssue::YawOffset { degrees } if degrees.abs() > 170.0)),
+            "{d:?}"
+        );
+        assert!(
+            d.fixes
+                .iter()
+                .any(|f| f.name == "VISO_ORIENT" && f.value == 4.0)
+        );
         assert!(d.explanation.contains("-x"));
     }
 
     #[test]
     fn ninety_degree_offset_suggests_orient() {
-        let pairs: Vec<MotionPair> = moves().into_iter().map(|a| MotionPair { actual: a, reported: rot(a, -90.0) }).collect();
+        let pairs: Vec<MotionPair> = moves()
+            .into_iter()
+            .map(|a| MotionPair {
+                actual: a,
+                reported: rot(a, -90.0),
+            })
+            .collect();
         let d = diagnose(&pairs, &from_pairs(&[("VISO_ORIENT", 0.0)]));
         assert!((d.yaw_offset_deg + 90.0).abs() < 1.0, "{d:?}");
-        assert!(d.fixes.iter().any(|f| f.name == "VISO_ORIENT" && f.value == 2.0), "{:?}", d.fixes);
+        assert!(
+            d.fixes
+                .iter()
+                .any(|f| f.name == "VISO_ORIENT" && f.value == 2.0),
+            "{:?}",
+            d.fixes
+        );
         let d2 = diagnose(&pairs, &from_pairs(&[("VISO_ORIENT", 25.0)]));
         assert!(d2.fixes.is_empty());
         assert!(!d2.companion_fixes.is_empty());
@@ -291,23 +365,44 @@ mod tests {
 
     #[test]
     fn z_flip_and_scale() {
-        let pairs: Vec<MotionPair> =
-            moves().into_iter().map(|a| MotionPair { actual: a, reported: Ned::new(a.n * 2.0, a.e * 2.0, -a.d) }).collect();
+        let pairs: Vec<MotionPair> = moves()
+            .into_iter()
+            .map(|a| MotionPair {
+                actual: a,
+                reported: Ned::new(a.n * 2.0, a.e * 2.0, -a.d),
+            })
+            .collect();
         let d = diagnose(&pairs, &ParamMap::new());
         assert!(d.z_flipped);
-        assert!(d.issues.iter().any(|i| matches!(i, FrameIssue::ScaleError { ratio } if (*ratio - 2.0).abs() < 0.1)));
+        assert!(
+            d.issues.iter().any(
+                |i| matches!(i, FrameIssue::ScaleError { ratio } if (*ratio - 2.0).abs() < 0.1)
+            )
+        );
         assert!(d.explanation.contains("scaled"));
     }
 
     #[test]
     fn inconclusive_when_no_motion_or_inconsistent() {
-        let d = diagnose(&[MotionPair { actual: Ned::new(0.1, 0.0, 0.0), reported: Ned::ZERO }], &ParamMap::new());
+        let d = diagnose(
+            &[MotionPair {
+                actual: Ned::new(0.1, 0.0, 0.0),
+                reported: Ned::ZERO,
+            }],
+            &ParamMap::new(),
+        );
         assert!(matches!(d.issues[0], FrameIssue::Inconclusive { .. }));
         assert!(!d.ok);
         assert!(!diagnose(&[], &ParamMap::new()).ok);
         let pairs = vec![
-            MotionPair { actual: Ned::new(1.0, 0.0, 0.0), reported: Ned::new(1.0, 0.0, 0.0) },
-            MotionPair { actual: Ned::new(1.0, 0.0, 0.0), reported: Ned::new(-1.0, 0.1, 0.0) },
+            MotionPair {
+                actual: Ned::new(1.0, 0.0, 0.0),
+                reported: Ned::new(1.0, 0.0, 0.0),
+            },
+            MotionPair {
+                actual: Ned::new(1.0, 0.0, 0.0),
+                reported: Ned::new(-1.0, 0.1, 0.0),
+            },
         ];
         assert!(!diagnose(&pairs, &ParamMap::new()).ok);
     }

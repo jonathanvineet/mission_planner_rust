@@ -104,7 +104,11 @@ impl FtpPayload {
 
     /// Path carried in the data field (NUL-terminated or not).
     pub fn path(&self) -> String {
-        let end = self.data.iter().position(|b| *b == 0).unwrap_or(self.data.len());
+        let end = self
+            .data
+            .iter()
+            .position(|b| *b == 0)
+            .unwrap_or(self.data.len());
         String::from_utf8_lossy(self.data.get(..end).unwrap_or_default()).into_owned()
     }
 }
@@ -124,7 +128,10 @@ pub fn crc32_ap(mut crc: u32, data: &[u8]) -> u32 {
 /// Normalise a path: strip leading/trailing '/', collapse "//", drop "?query".
 pub fn normalize(path: &str) -> String {
     let p = path.split('?').next().unwrap_or("");
-    p.split('/').filter(|s| !s.is_empty() && *s != ".").collect::<Vec<_>>().join("/")
+    p.split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn parent(path: &str) -> &str {
@@ -146,11 +153,26 @@ impl VirtualFs {
     /// ArduPilot-like layout: `@PARAM`, `@SYS`, `@ROMFS`, `APM`, `APM/LOGS`, `APM/scripts`.
     pub fn ardupilot() -> Self {
         let mut fs = VirtualFs::default();
-        for d in ["@PARAM", "@SYS", "@ROMFS", "@ROMFS/scripts", "APM", "APM/LOGS", "APM/scripts", "APM/TERRAIN"] {
+        for d in [
+            "@PARAM",
+            "@SYS",
+            "@ROMFS",
+            "@ROMFS/scripts",
+            "APM",
+            "APM/LOGS",
+            "APM/scripts",
+            "APM/TERRAIN",
+        ] {
             fs.dirs.insert(d.to_string());
         }
-        fs.put("@SYS/uarts.txt", b"SERIAL0 OTG1  TX*  RX*  57600\nSERIAL1 UART2 TX   RX   57600\n".to_vec());
-        fs.put("@SYS/threads.txt", b"ThreadsV2\nmain   PRI=180 sp=0x0 STACK=4096/8192\n".to_vec());
+        fs.put(
+            "@SYS/uarts.txt",
+            b"SERIAL0 OTG1  TX*  RX*  57600\nSERIAL1 UART2 TX   RX   57600\n".to_vec(),
+        );
+        fs.put(
+            "@SYS/threads.txt",
+            b"ThreadsV2\nmain   PRI=180 sp=0x0 STACK=4096/8192\n".to_vec(),
+        );
         fs.put("@ROMFS/scripts/hello.lua", b"function update() gcs:send_text(6, 'hello from mp-sim') return update, 10000 end\nreturn update()\n".to_vec());
         fs
     }
@@ -212,8 +234,18 @@ impl VirtualFs {
         if !self.is_dir(&d) {
             return None;
         }
-        let mut out: Vec<(String, Option<usize>)> = self.dirs.iter().filter(|x| parent(x) == d && !x.is_empty()).map(|x| (file_name(x).to_string(), None)).collect();
-        out.extend(self.files.iter().filter(|(k, _)| parent(k) == d).map(|(k, v)| (file_name(k).to_string(), Some(v.len()))));
+        let mut out: Vec<(String, Option<usize>)> = self
+            .dirs
+            .iter()
+            .filter(|x| parent(x) == d && !x.is_empty())
+            .map(|x| (file_name(x).to_string(), None))
+            .collect();
+        out.extend(
+            self.files
+                .iter()
+                .filter(|(k, _)| parent(k) == d)
+                .map(|(k, v)| (file_name(k).to_string(), Some(v.len()))),
+        );
         Some(out)
     }
 }
@@ -235,7 +267,11 @@ pub struct FtpServer {
 
 impl FtpServer {
     pub fn new(fs: VirtualFs) -> Self {
-        Self { fs, sessions: HashMap::new(), last: None }
+        Self {
+            fs,
+            sessions: HashMap::new(),
+            last: None,
+        }
     }
 
     /// Open sessions.
@@ -244,20 +280,51 @@ impl FtpServer {
     }
 
     fn reply(req: &FtpPayload, data: Vec<u8>) -> FtpPayload {
-        FtpPayload { seq: req.seq.wrapping_add(1), session: req.session, opcode: op::ACK, req_opcode: req.opcode, burst_complete: false, offset: req.offset, data }
+        FtpPayload {
+            seq: req.seq.wrapping_add(1),
+            session: req.session,
+            opcode: op::ACK,
+            req_opcode: req.opcode,
+            burst_complete: false,
+            offset: req.offset,
+            data,
+        }
     }
 
     fn nak(req: &FtpPayload, code: u8) -> FtpPayload {
-        FtpPayload { seq: req.seq.wrapping_add(1), session: req.session, opcode: op::NAK, req_opcode: req.opcode, burst_complete: false, offset: req.offset, data: vec![code] }
+        FtpPayload {
+            seq: req.seq.wrapping_add(1),
+            session: req.session,
+            opcode: op::NAK,
+            req_opcode: req.opcode,
+            burst_complete: false,
+            offset: req.offset,
+            data: vec![code],
+        }
     }
 
-    fn open(&mut self, req: &FtpPayload, data: Arc<Vec<u8>>, path: String, writable: bool) -> FtpPayload {
+    fn open(
+        &mut self,
+        req: &FtpPayload,
+        data: Arc<Vec<u8>>,
+        path: String,
+        writable: bool,
+    ) -> FtpPayload {
         if self.sessions.len() >= MAX_SESSIONS {
             return Self::nak(req, err::NO_SESSIONS_AVAILABLE);
         }
-        let id = (0..=u8::MAX).find(|i| !self.sessions.contains_key(i)).unwrap_or(0);
+        let id = (0..=u8::MAX)
+            .find(|i| !self.sessions.contains_key(i))
+            .unwrap_or(0);
         let size = u32::try_from(data.len()).unwrap_or(u32::MAX);
-        self.sessions.insert(id, Session { path, data, writable });
+        self.sessions.insert(
+            id,
+            Session {
+                path,
+                data,
+                writable,
+            },
+        );
         let mut r = Self::reply(req, size.to_le_bytes().to_vec());
         r.session = id;
         r
@@ -280,7 +347,11 @@ impl FtpServer {
 
     /// Handle one request; returns the responses (several for a burst read). `param_pck(with_defaults)`
     /// builds `@PARAM/param.pck`.
-    pub fn handle(&mut self, req: &FtpPayload, param_pck: &dyn Fn(bool) -> Vec<u8>) -> Vec<FtpPayload> {
+    pub fn handle(
+        &mut self,
+        req: &FtpPayload,
+        param_pck: &dyn Fn(bool) -> Vec<u8>,
+    ) -> Vec<FtpPayload> {
         // retransmitted request: resend the previous reply
         if let Some((seq, resp)) = &self.last {
             if *seq == req.seq && req.opcode != op::BURST_READ_FILE && req.opcode != op::READ_FILE {
@@ -292,13 +363,21 @@ impl FtpServer {
         out
     }
 
-    fn process(&mut self, req: &FtpPayload, param_pck: &dyn Fn(bool) -> Vec<u8>) -> Vec<FtpPayload> {
+    fn process(
+        &mut self,
+        req: &FtpPayload,
+        param_pck: &dyn Fn(bool) -> Vec<u8>,
+    ) -> Vec<FtpPayload> {
         let raw_path = req.path();
         let path = normalize(&raw_path);
         match req.opcode {
             op::NONE => vec![Self::reply(req, vec![])],
             op::TERMINATE_SESSION => {
-                if self.sessions.remove(&req.session).is_some() { vec![Self::reply(req, vec![])] } else { vec![Self::nak(req, err::INVALID_SESSION)] }
+                if self.sessions.remove(&req.session).is_some() {
+                    vec![Self::reply(req, vec![])]
+                } else {
+                    vec![Self::nak(req, err::INVALID_SESSION)]
+                }
             }
             op::RESET_SESSIONS => {
                 self.sessions.clear();
@@ -320,7 +399,11 @@ impl FtpServer {
                         data.extend_from_slice(e.as_bytes());
                         count += 1;
                     }
-                    if count == 0 { vec![Self::nak(req, err::EOF)] } else { vec![Self::reply(req, data)] }
+                    if count == 0 {
+                        vec![Self::nak(req, err::EOF)]
+                    } else {
+                        vec![Self::reply(req, data)]
+                    }
                 }
             },
             op::OPEN_FILE_RO => {
@@ -363,12 +446,18 @@ impl FtpServer {
                 if !self.fs.is_dir(parent(&path)) {
                     return vec![Self::nak(req, err::FILE_NOT_FOUND)];
                 }
-                let data = if req.opcode == op::OPEN_FILE_WO { self.fs.get(&path).unwrap_or_default() } else { Arc::new(Vec::new()) };
+                let data = if req.opcode == op::OPEN_FILE_WO {
+                    self.fs.get(&path).unwrap_or_default()
+                } else {
+                    Arc::new(Vec::new())
+                };
                 self.fs.put(&path, (*data).clone());
                 vec![self.open(req, data, path, true)]
             }
             op::WRITE_FILE => {
-                let Some(s) = self.sessions.get_mut(&req.session) else { return vec![Self::nak(req, err::INVALID_SESSION)] };
+                let Some(s) = self.sessions.get_mut(&req.session) else {
+                    return vec![Self::nak(req, err::INVALID_SESSION)];
+                };
                 if !s.writable {
                     return vec![Self::nak(req, err::FILE_PROTECTED)];
                 }
@@ -431,8 +520,15 @@ impl FtpServer {
                 }
             }
             op::RENAME => {
-                let parts: Vec<String> = req.data.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| normalize(&String::from_utf8_lossy(s))).collect();
-                let (Some(from), Some(to)) = (parts.first(), parts.get(1)) else { return vec![Self::nak(req, err::INVALID_DATA_SIZE)] };
+                let parts: Vec<String> = req
+                    .data
+                    .split(|b| *b == 0)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| normalize(&String::from_utf8_lossy(s)))
+                    .collect();
+                let (Some(from), Some(to)) = (parts.first(), parts.get(1)) else {
+                    return vec![Self::nak(req, err::INVALID_DATA_SIZE)];
+                };
                 if VirtualFs::is_protected(from) || VirtualFs::is_protected(to) {
                     return vec![Self::nak(req, err::FILE_PROTECTED)];
                 }
@@ -446,7 +542,11 @@ impl FtpServer {
                 }
             }
             op::CALC_FILE_CRC32 => {
-                let data = if path == "@PARAM/param.pck" { Some(Arc::new(param_pck(raw_path.contains("withdefaults=1")))) } else { self.fs.get(&path) };
+                let data = if path == "@PARAM/param.pck" {
+                    Some(Arc::new(param_pck(raw_path.contains("withdefaults=1"))))
+                } else {
+                    self.fs.get(&path)
+                };
                 match data {
                     Some(d) => {
                         let mut r = Self::reply(req, crc32_ap(0, &d).to_le_bytes().to_vec());
@@ -482,10 +582,18 @@ pub fn build_param_pck(params: &[(String, f32, u8, Option<f32>)], with_defaults:
     for (name, v, t, def) in params {
         let nb = name.as_bytes();
         let nb = nb.get(..nb.len().min(16)).unwrap_or_default();
-        let common = nb.iter().zip(last.iter()).take(15).take_while(|(a, b)| a == b).count().min(nb.len().saturating_sub(1));
+        let common = nb
+            .iter()
+            .zip(last.iter())
+            .take(15)
+            .take_while(|(a, b)| a == b)
+            .count()
+            .min(nb.len().saturating_sub(1));
         let rest = nb.get(common..).unwrap_or_default();
         let t = if (1..=4).contains(t) { *t } else { 4 };
-        let def_bytes = def.filter(|d| with_defaults && (d - v).abs() > f32::EPSILON * v.abs().max(1.0)).map(|d| enc(t, d));
+        let def_bytes = def
+            .filter(|d| with_defaults && (d - v).abs() > f32::EPSILON * v.abs().max(1.0))
+            .map(|d| enc(t, d));
         out.push(t | if def_bytes.is_some() { 1 << 4 } else { 0 });
         out.push((((rest.len().max(1) - 1) as u8) << 4) | common as u8);
         out.extend_from_slice(rest);
@@ -557,23 +665,44 @@ mod tests {
     use super::*;
 
     fn req(seq: u16, opcode: u8, session: u8, offset: u32, data: &[u8]) -> FtpPayload {
-        FtpPayload { seq, session, opcode, offset, data: data.to_vec(), ..Default::default() }
+        FtpPayload {
+            seq,
+            session,
+            opcode,
+            offset,
+            data: data.to_vec(),
+            ..Default::default()
+        }
     }
 
     fn pck(_d: bool) -> Vec<u8> {
-        build_param_pck(&[("A".into(), 1.0, 4, None), ("AB".into(), 2.0, 2, Some(3.0))], true)
+        build_param_pck(
+            &[("A".into(), 1.0, 4, None), ("AB".into(), 2.0, 2, Some(3.0))],
+            true,
+        )
     }
 
     #[test]
     fn payload_codec_and_helpers() {
-        let p = FtpPayload { seq: 7, session: 2, opcode: op::ACK, req_opcode: op::READ_FILE, burst_complete: true, offset: 1234, data: vec![1, 2, 3] };
+        let p = FtpPayload {
+            seq: 7,
+            session: 2,
+            opcode: op::ACK,
+            req_opcode: op::READ_FILE,
+            burst_complete: true,
+            offset: 1234,
+            data: vec![1, 2, 3],
+        };
         assert_eq!(FtpPayload::decode(&p.encode()), Some(p));
         assert!(FtpPayload::decode(&[0u8; 5]).is_none());
         let mut bad = [0u8; 251];
         bad[4] = 250;
         assert!(FtpPayload::decode(&bad).is_none());
         assert_eq!(normalize("/APM//LOGS/?x=1"), "APM/LOGS");
-        assert_eq!(normalize("@PARAM/param.pck?withdefaults=1"), "@PARAM/param.pck");
+        assert_eq!(
+            normalize("@PARAM/param.pck?withdefaults=1"),
+            "@PARAM/param.pck"
+        );
         assert_eq!(crc32_ap(0, b""), 0);
         assert_ne!(crc32_ap(0, b"123456789"), crc32_ap(0, b"123456780"));
         assert_eq!(req(0, 0, 0, 0, b"abc\0zz").path(), "abc");
@@ -592,9 +721,15 @@ mod tests {
         assert!(String::from_utf8_lossy(&r[0].data).contains("F00000001.BIN\t1000"));
         let r = s.handle(&req(3, op::LIST_DIRECTORY, 0, 5, b"APM/LOGS"), &pck);
         assert_eq!(r[0].data, vec![err::EOF]);
-        assert_eq!(s.handle(&req(4, op::LIST_DIRECTORY, 0, 0, b"nope"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(4, op::LIST_DIRECTORY, 0, 0, b"nope"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         // open + read
-        let r = s.handle(&req(5, op::OPEN_FILE_RO, 0, 0, b"APM/LOGS/00000001.BIN"), &pck);
+        let r = s.handle(
+            &req(5, op::OPEN_FILE_RO, 0, 0, b"APM/LOGS/00000001.BIN"),
+            &pck,
+        );
         assert_eq!(r[0].opcode, op::ACK);
         assert_eq!(u32::from_le_bytes(r[0].data[..4].try_into().unwrap()), 1000);
         let sess = r[0].session;
@@ -605,38 +740,95 @@ mod tests {
         assert_eq!(r[0].data, vec![err::EOF]);
         // burst
         let r = s.handle(&req(8, op::BURST_READ_FILE, sess, 0, &[]), &pck);
-        let got: Vec<u8> = r.iter().filter(|p| p.opcode == op::ACK).flat_map(|p| p.data.clone()).collect();
+        let got: Vec<u8> = r
+            .iter()
+            .filter(|p| p.opcode == op::ACK)
+            .flat_map(|p| p.data.clone())
+            .collect();
         assert_eq!(got, big);
         assert!(r.last().unwrap().burst_complete);
-        assert_eq!(s.handle(&req(9, op::READ_FILE, 99, 0, &[]), &pck)[0].data, vec![err::INVALID_SESSION]);
+        assert_eq!(
+            s.handle(&req(9, op::READ_FILE, 99, 0, &[]), &pck)[0].data,
+            vec![err::INVALID_SESSION]
+        );
         // crc
-        let r = s.handle(&req(10, op::CALC_FILE_CRC32, 0, 0, b"APM/LOGS/00000001.BIN"), &pck);
-        assert_eq!(u32::from_le_bytes(r[0].data[..4].try_into().unwrap()), crc32_ap(0, &big));
+        let r = s.handle(
+            &req(10, op::CALC_FILE_CRC32, 0, 0, b"APM/LOGS/00000001.BIN"),
+            &pck,
+        );
+        assert_eq!(
+            u32::from_le_bytes(r[0].data[..4].try_into().unwrap()),
+            crc32_ap(0, &big)
+        );
         // terminate
-        assert_eq!(s.handle(&req(11, op::TERMINATE_SESSION, sess, 0, &[]), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.handle(&req(12, op::TERMINATE_SESSION, sess, 0, &[]), &pck)[0].opcode, op::NAK);
+        assert_eq!(
+            s.handle(&req(11, op::TERMINATE_SESSION, sess, 0, &[]), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.handle(&req(12, op::TERMINATE_SESSION, sess, 0, &[]), &pck)[0].opcode,
+            op::NAK
+        );
         assert_eq!(s.session_count(), 0);
         // retransmission gets identical reply
         let a = s.handle(&req(13, op::LIST_DIRECTORY, 0, 0, b"@SYS"), &pck);
         let b = s.handle(&req(13, op::LIST_DIRECTORY, 0, 0, b"@SYS"), &pck);
         assert_eq!(a, b);
-        assert_eq!(s.handle(&req(14, 77, 0, 0, &[]), &pck)[0].data, vec![err::UNKNOWN_COMMAND]);
-        assert_eq!(s.handle(&req(15, op::NONE, 0, 0, &[]), &pck)[0].opcode, op::ACK);
+        assert_eq!(
+            s.handle(&req(14, 77, 0, 0, &[]), &pck)[0].data,
+            vec![err::UNKNOWN_COMMAND]
+        );
+        assert_eq!(
+            s.handle(&req(15, op::NONE, 0, 0, &[]), &pck)[0].opcode,
+            op::ACK
+        );
     }
 
     #[test]
     fn param_pck_via_ftp_roundtrips() {
         let mut s = FtpServer::new(VirtualFs::ardupilot());
-        let r = s.handle(&req(1, op::OPEN_FILE_RO, 0, 0, b"@PARAM/param.pck?withdefaults=1"), &pck);
+        let r = s.handle(
+            &req(
+                1,
+                op::OPEN_FILE_RO,
+                0,
+                0,
+                b"@PARAM/param.pck?withdefaults=1",
+            ),
+            &pck,
+        );
         let sess = r[0].session;
         let r = s.handle(&req(2, op::BURST_READ_FILE, sess, 0, &[]), &pck);
-        let blob: Vec<u8> = r.iter().filter(|p| p.opcode == op::ACK).flat_map(|p| p.data.clone()).collect();
+        let blob: Vec<u8> = r
+            .iter()
+            .filter(|p| p.opcode == op::ACK)
+            .flat_map(|p| p.data.clone())
+            .collect();
         let parsed = parse_param_pck(&blob).unwrap();
-        assert_eq!(parsed, vec![("A".into(), 1.0, None), ("AB".into(), 2.0, Some(3.0))]);
-        let r = s.handle(&req(3, op::CALC_FILE_CRC32, 0, 0, b"@PARAM/param.pck?withdefaults=1"), &pck);
+        assert_eq!(
+            parsed,
+            vec![("A".into(), 1.0, None), ("AB".into(), 2.0, Some(3.0))]
+        );
+        let r = s.handle(
+            &req(
+                3,
+                op::CALC_FILE_CRC32,
+                0,
+                0,
+                b"@PARAM/param.pck?withdefaults=1",
+            ),
+            &pck,
+        );
         assert_eq!(r[0].opcode, op::ACK);
         assert!(parse_param_pck(&[1, 2, 3]).is_none());
-        let all = build_param_pck(&[("X".into(), -3.0, 1, None), ("XY".into(), 70000.0, 3, None), ("XYZ".into(), 1.5, 9, None)], false);
+        let all = build_param_pck(
+            &[
+                ("X".into(), -3.0, 1, None),
+                ("XY".into(), 70000.0, 3, None),
+                ("XYZ".into(), 1.5, 9, None),
+            ],
+            false,
+        );
         assert_eq!(parse_param_pck(&all).unwrap()[1].1, 70000.0);
         s.handle(&req(4, op::RESET_SESSIONS, 0, 0, &[]), &pck);
         assert_eq!(s.session_count(), 0);
@@ -645,50 +837,152 @@ mod tests {
     #[test]
     fn write_rename_remove_dirs_and_protection() {
         let mut s = FtpServer::new(VirtualFs::ardupilot());
-        let r = s.handle(&req(1, op::CREATE_FILE, 0, 0, b"APM/scripts/test.lua"), &pck);
+        let r = s.handle(
+            &req(1, op::CREATE_FILE, 0, 0, b"APM/scripts/test.lua"),
+            &pck,
+        );
         let sess = r[0].session;
-        assert_eq!(s.handle(&req(2, op::WRITE_FILE, sess, 0, b"print(1)"), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.handle(&req(3, op::WRITE_FILE, sess, 8, b"\nprint(2)"), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.fs.get("APM/scripts/test.lua").unwrap().as_slice(), b"print(1)\nprint(2)");
+        assert_eq!(
+            s.handle(&req(2, op::WRITE_FILE, sess, 0, b"print(1)"), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.handle(&req(3, op::WRITE_FILE, sess, 8, b"\nprint(2)"), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.fs.get("APM/scripts/test.lua").unwrap().as_slice(),
+            b"print(1)\nprint(2)"
+        );
         s.handle(&req(4, op::TERMINATE_SESSION, sess, 0, &[]), &pck);
         // open write-only keeps content; truncate
-        let r = s.handle(&req(5, op::OPEN_FILE_WO, 0, 0, b"APM/scripts/test.lua"), &pck);
+        let r = s.handle(
+            &req(5, op::OPEN_FILE_WO, 0, 0, b"APM/scripts/test.lua"),
+            &pck,
+        );
         assert_eq!(u32::from_le_bytes(r[0].data[..4].try_into().unwrap()), 17);
-        assert_eq!(s.handle(&req(6, op::TRUNCATE_FILE, 0, 5, b"APM/scripts/test.lua"), &pck)[0].opcode, op::ACK);
+        assert_eq!(
+            s.handle(
+                &req(6, op::TRUNCATE_FILE, 0, 5, b"APM/scripts/test.lua"),
+                &pck
+            )[0]
+            .opcode,
+            op::ACK
+        );
         assert_eq!(s.fs.get("APM/scripts/test.lua").unwrap().len(), 5);
-        assert_eq!(s.handle(&req(7, op::TRUNCATE_FILE, 0, 5, b"APM/none"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(7, op::TRUNCATE_FILE, 0, 5, b"APM/none"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         // rename
-        assert_eq!(s.handle(&req(8, op::RENAME, 0, 0, b"APM/scripts/test.lua\0APM/scripts/b.lua"), &pck)[0].opcode, op::ACK);
+        assert_eq!(
+            s.handle(
+                &req(
+                    8,
+                    op::RENAME,
+                    0,
+                    0,
+                    b"APM/scripts/test.lua\0APM/scripts/b.lua"
+                ),
+                &pck
+            )[0]
+            .opcode,
+            op::ACK
+        );
         assert!(s.fs.get("APM/scripts/b.lua").is_some());
-        assert_eq!(s.handle(&req(9, op::RENAME, 0, 0, b"APM/x\0APM/y"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
-        assert_eq!(s.handle(&req(10, op::RENAME, 0, 0, b"only"), &pck)[0].data, vec![err::INVALID_DATA_SIZE]);
+        assert_eq!(
+            s.handle(&req(9, op::RENAME, 0, 0, b"APM/x\0APM/y"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
+        assert_eq!(
+            s.handle(&req(10, op::RENAME, 0, 0, b"only"), &pck)[0].data,
+            vec![err::INVALID_DATA_SIZE]
+        );
         // dirs
-        assert_eq!(s.handle(&req(11, op::CREATE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.handle(&req(12, op::CREATE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].data, vec![err::FILE_EXISTS]);
-        assert_eq!(s.handle(&req(13, op::REMOVE_DIRECTORY, 0, 0, b"APM/scripts"), &pck)[0].data, vec![err::FAIL]);
-        assert_eq!(s.handle(&req(14, op::REMOVE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.handle(&req(15, op::REMOVE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(11, op::CREATE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.handle(&req(12, op::CREATE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].data,
+            vec![err::FILE_EXISTS]
+        );
+        assert_eq!(
+            s.handle(&req(13, op::REMOVE_DIRECTORY, 0, 0, b"APM/scripts"), &pck)[0].data,
+            vec![err::FAIL]
+        );
+        assert_eq!(
+            s.handle(&req(14, op::REMOVE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.handle(&req(15, op::REMOVE_DIRECTORY, 0, 0, b"APM/new"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         // remove
-        assert_eq!(s.handle(&req(16, op::REMOVE_FILE, 0, 0, b"APM/scripts/b.lua"), &pck)[0].opcode, op::ACK);
-        assert_eq!(s.handle(&req(17, op::REMOVE_FILE, 0, 0, b"APM/scripts/b.lua"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(16, op::REMOVE_FILE, 0, 0, b"APM/scripts/b.lua"), &pck)[0].opcode,
+            op::ACK
+        );
+        assert_eq!(
+            s.handle(&req(17, op::REMOVE_FILE, 0, 0, b"APM/scripts/b.lua"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         // protection
-        for (i, o) in [op::CREATE_FILE, op::REMOVE_FILE, op::CREATE_DIRECTORY, op::REMOVE_DIRECTORY, op::TRUNCATE_FILE].into_iter().enumerate() {
-            assert_eq!(s.handle(&req(20 + i as u16, o, 0, 0, b"@SYS/uarts.txt"), &pck)[0].data, vec![err::FILE_PROTECTED], "op {o}");
+        for (i, o) in [
+            op::CREATE_FILE,
+            op::REMOVE_FILE,
+            op::CREATE_DIRECTORY,
+            op::REMOVE_DIRECTORY,
+            op::TRUNCATE_FILE,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                s.handle(&req(20 + i as u16, o, 0, 0, b"@SYS/uarts.txt"), &pck)[0].data,
+                vec![err::FILE_PROTECTED],
+                "op {o}"
+            );
         }
-        assert_eq!(s.handle(&req(30, op::RENAME, 0, 0, b"@SYS/uarts.txt\0APM/u"), &pck)[0].data, vec![err::FILE_PROTECTED]);
-        assert_eq!(s.handle(&req(31, op::CREATE_FILE, 0, 0, b"NODIR/x"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(30, op::RENAME, 0, 0, b"@SYS/uarts.txt\0APM/u"), &pck)[0].data,
+            vec![err::FILE_PROTECTED]
+        );
+        assert_eq!(
+            s.handle(&req(31, op::CREATE_FILE, 0, 0, b"NODIR/x"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         let r = s.handle(&req(32, op::OPEN_FILE_RO, 0, 0, b"@SYS/uarts.txt"), &pck);
-        assert_eq!(s.handle(&req(33, op::WRITE_FILE, r[0].session, 0, b"x"), &pck)[0].data, vec![err::FILE_PROTECTED]);
-        assert_eq!(s.handle(&req(34, op::WRITE_FILE, 200, 0, b"x"), &pck)[0].data, vec![err::INVALID_SESSION]);
+        assert_eq!(
+            s.handle(&req(33, op::WRITE_FILE, r[0].session, 0, b"x"), &pck)[0].data,
+            vec![err::FILE_PROTECTED]
+        );
+        assert_eq!(
+            s.handle(&req(34, op::WRITE_FILE, 200, 0, b"x"), &pck)[0].data,
+            vec![err::INVALID_SESSION]
+        );
         // session exhaustion
         for i in 0..MAX_SESSIONS as u16 {
-            s.handle(&req(40 + i, op::OPEN_FILE_RO, 0, 0, b"@SYS/threads.txt"), &pck);
+            s.handle(
+                &req(40 + i, op::OPEN_FILE_RO, 0, 0, b"@SYS/threads.txt"),
+                &pck,
+            );
         }
-        assert_eq!(s.handle(&req(60, op::OPEN_FILE_RO, 0, 0, b"@SYS/threads.txt"), &pck)[0].data, vec![err::NO_SESSIONS_AVAILABLE]);
-        assert_eq!(s.handle(&req(61, op::OPEN_FILE_RO, 0, 0, b"missing"), &pck)[0].data, vec![err::FILE_NOT_FOUND]);
+        assert_eq!(
+            s.handle(&req(60, op::OPEN_FILE_RO, 0, 0, b"@SYS/threads.txt"), &pck)[0].data,
+            vec![err::NO_SESSIONS_AVAILABLE]
+        );
+        assert_eq!(
+            s.handle(&req(61, op::OPEN_FILE_RO, 0, 0, b"missing"), &pck)[0].data,
+            vec![err::FILE_NOT_FOUND]
+        );
         // sync_dir replaces the listing
         s.fs.sync_dir("APM/LOGS", vec![("1.BIN".into(), Arc::new(vec![1, 2]))]);
-        assert_eq!(s.fs.list("APM/LOGS").unwrap(), vec![("1.BIN".to_string(), Some(2))]);
+        assert_eq!(
+            s.fs.list("APM/LOGS").unwrap(),
+            vec![("1.BIN".to_string(), Some(2))]
+        );
         assert!(VirtualFs::is_protected("/@ROMFS/x"));
         assert!(s.fs.exists("APM") && !s.fs.exists("zzz"));
     }

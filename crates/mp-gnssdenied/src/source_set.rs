@@ -103,7 +103,9 @@ impl NavSource {
 
     /// Encode back to the parameter value for this axis, `None` if not valid on that axis.
     pub fn to_param(self, axis: Axis) -> Option<i64> {
-        (0..=8).find(|v| NavSource::from_param(axis, *v) == self && !matches!(self, NavSource::Invalid(_)))
+        (0..=8).find(|v| {
+            NavSource::from_param(axis, *v) == self && !matches!(self, NavSource::Invalid(_))
+        })
     }
 
     /// Plain-language name.
@@ -127,7 +129,10 @@ impl NavSource {
 
     /// True if this source depends on GNSS.
     pub fn uses_gps(self) -> bool {
-        matches!(self, NavSource::Gps | NavSource::GpsYaw | NavSource::GpsYawCompassFallback)
+        matches!(
+            self,
+            NavSource::Gps | NavSource::GpsYaw | NavSource::GpsYawCompassFallback
+        )
     }
 }
 
@@ -230,11 +235,21 @@ impl SourceSet {
     /// Plain-language description, e.g. "Set 1 (GPS): horizontal position from GPS, ...".
     pub fn describe(&self) -> String {
         if self.is_unused() {
-            return format!("Set {}: not configured (no horizontal position or velocity source).", self.index);
+            return format!(
+                "Set {}: not configured (no horizontal position or velocity source).",
+                self.index
+            );
         }
-        let parts: Vec<String> =
-            Axis::ALL.iter().map(|a| format!("{} from {}", a.words(), self.get(*a).words())).collect();
-        format!("Set {} ({:?}): {}.", self.index, self.kind(), parts.join(", "))
+        let parts: Vec<String> = Axis::ALL
+            .iter()
+            .map(|a| format!("{} from {}", a.words(), self.get(*a).words()))
+            .collect();
+        format!(
+            "Set {} ({:?}): {}.",
+            self.index,
+            self.kind(),
+            parts.join(", ")
+        )
     }
 
     /// Parameter writes that make this set's values (used for "apply preset").
@@ -242,7 +257,9 @@ impl SourceSet {
         Axis::ALL
             .iter()
             .filter_map(|a| {
-                self.get(*a).to_param(*a).map(|v| ParamFix::new(param_name(self.index, *a), v as f32, reason))
+                self.get(*a)
+                    .to_param(*a)
+                    .map(|v| ParamFix::new(param_name(self.index, *a), v as f32, reason))
             })
             .collect()
     }
@@ -259,14 +276,24 @@ pub struct SourceSets {
 impl SourceSets {
     pub fn from_params(params: &ParamMap) -> SourceSets {
         SourceSets {
-            sets: [SourceSet::from_params(params, 1), SourceSet::from_params(params, 2), SourceSet::from_params(params, 3)],
-            options: params::get_int(params, "EK3_SRC_OPTIONS").unwrap_or(1).clamp(0, u32::MAX as i64) as u32,
+            sets: [
+                SourceSet::from_params(params, 1),
+                SourceSet::from_params(params, 2),
+                SourceSet::from_params(params, 3),
+            ],
+            options: params::get_int(params, "EK3_SRC_OPTIONS")
+                .unwrap_or(1)
+                .clamp(0, u32::MAX as i64) as u32,
         }
     }
 
     /// Set by index 1..=3.
     pub fn get(&self, index: u8) -> Option<&SourceSet> {
-        if (1..=3).contains(&index) { self.sets.get(usize::from(index) - 1) } else { None }
+        if (1..=3).contains(&index) {
+            self.sets.get(usize::from(index) - 1)
+        } else {
+            None
+        }
     }
 
     /// First set index whose kind is External Nav, if any.
@@ -311,7 +338,12 @@ pub struct Issue {
 
 impl Issue {
     fn new(severity: Severity, set: u8, message: impl Into<String>) -> Self {
-        Self { severity, set, message: message.into(), fixes: Vec::new() }
+        Self {
+            severity,
+            set,
+            message: message.into(),
+            fixes: Vec::new(),
+        }
     }
     fn fix(mut self, f: ParamFix) -> Self {
         self.fixes.push(f);
@@ -322,7 +354,9 @@ impl Issue {
 /// Returns the RC channel numbers (1..=16) whose `RCx_OPTION` is 90.
 pub fn rc_source_channels(params: &ParamMap) -> Vec<u8> {
     (1u8..=16)
-        .filter(|ch| params::get_int(params, &format!("RC{ch}_OPTION")) == Some(RC_AUX_EKF_SOURCE_SET))
+        .filter(|ch| {
+            params::get_int(params, &format!("RC{ch}_OPTION")) == Some(RC_AUX_EKF_SOURCE_SET)
+        })
         .collect()
 }
 
@@ -335,8 +369,12 @@ pub fn validate(params: &ParamMap) -> Vec<Issue> {
     if let Some(t) = geti("AHRS_EKF_TYPE") {
         if t != 3 {
             out.push(
-                Issue::new(Severity::Error, 0, format!("AHRS_EKF_TYPE is {t}; source sets need EKF3 (3)."))
-                    .fix(ParamFix::new("AHRS_EKF_TYPE", 3.0, "use EKF3")),
+                Issue::new(
+                    Severity::Error,
+                    0,
+                    format!("AHRS_EKF_TYPE is {t}; source sets need EKF3 (3)."),
+                )
+                .fix(ParamFix::new("AHRS_EKF_TYPE", 3.0, "use EKF3")),
             );
         }
     }
@@ -351,7 +389,15 @@ pub fn validate(params: &ParamMap) -> Vec<Issue> {
         let i = s.index;
         for a in Axis::ALL {
             if let NavSource::Invalid(v) = s.get(a) {
-                out.push(Issue::new(Severity::Error, i, format!("{} = {v} is not a valid {} source.", param_name(i, a), a.words())));
+                out.push(Issue::new(
+                    Severity::Error,
+                    i,
+                    format!(
+                        "{} = {v} is not a valid {} source.",
+                        param_name(i, a),
+                        a.words()
+                    ),
+                ));
             }
         }
         if s.is_unused() {
@@ -359,29 +405,63 @@ pub fn validate(params: &ParamMap) -> Vec<Issue> {
         }
         if s.uses(NavSource::ExternalNav) && geti("VISO_TYPE").unwrap_or(0) == 0 {
             out.push(
-                Issue::new(Severity::Error, i, format!("Set {i} uses external navigation but VISO_TYPE is 0 (no visual odometry)."))
-                    .fix(ParamFix::new("VISO_TYPE", 1.0, "enable MAVLink visual odometry")),
+                Issue::new(
+                    Severity::Error,
+                    i,
+                    format!(
+                        "Set {i} uses external navigation but VISO_TYPE is 0 (no visual odometry)."
+                    ),
+                )
+                .fix(ParamFix::new(
+                    "VISO_TYPE",
+                    1.0,
+                    "enable MAVLink visual odometry",
+                )),
             );
         }
         if s.velxy == NavSource::OpticalFlow && geti("FLOW_TYPE").unwrap_or(0) == 0 {
-            out.push(Issue::new(Severity::Error, i, format!("Set {i} uses optical flow but FLOW_TYPE is 0.")));
+            out.push(Issue::new(
+                Severity::Error,
+                i,
+                format!("Set {i} uses optical flow but FLOW_TYPE is 0."),
+            ));
         }
         if s.posz == NavSource::RangeFinder && geti("RNGFND1_TYPE").unwrap_or(0) == 0 {
-            out.push(Issue::new(Severity::Error, i, format!("Set {i} uses the rangefinder for height but RNGFND1_TYPE is 0.")));
+            out.push(Issue::new(
+                Severity::Error,
+                i,
+                format!("Set {i} uses the rangefinder for height but RNGFND1_TYPE is 0."),
+            ));
         }
         if s.uses(NavSource::Beacon) && geti("BCN_TYPE").unwrap_or(0) == 0 {
-            out.push(Issue::new(Severity::Error, i, format!("Set {i} uses beacons but BCN_TYPE is 0.")));
+            out.push(Issue::new(
+                Severity::Error,
+                i,
+                format!("Set {i} uses beacons but BCN_TYPE is 0."),
+            ));
         }
         if s.uses_gps() {
             let gps_type = geti("GPS1_TYPE").or_else(|| geti("GPS_TYPE")).unwrap_or(1);
             if gps_type == 0 {
-                out.push(Issue::new(Severity::Error, i, format!("Set {i} uses GPS but GPS1_TYPE is 0.")));
+                out.push(Issue::new(
+                    Severity::Error,
+                    i,
+                    format!("Set {i} uses GPS but GPS1_TYPE is 0."),
+                ));
             }
         }
         if s.yaw == NavSource::Compass && geti("COMPASS_USE") == Some(0) {
             out.push(
-                Issue::new(Severity::Error, i, format!("Set {i} takes heading from the compass but COMPASS_USE is 0."))
-                    .fix(ParamFix::new(param_name(i, Axis::Yaw), 8.0, "use the GSF yaw estimator instead")),
+                Issue::new(
+                    Severity::Error,
+                    i,
+                    format!("Set {i} takes heading from the compass but COMPASS_USE is 0."),
+                )
+                .fix(ParamFix::new(
+                    param_name(i, Axis::Yaw),
+                    8.0,
+                    "use the GSF yaw estimator instead",
+                )),
             );
         }
         if s.posxy == NavSource::None && s.velxy != NavSource::None {
@@ -416,13 +496,20 @@ pub fn validate(params: &ParamMap) -> Vec<Issue> {
                 out.push(Issue::new(
                     Severity::Warning,
                     s.index,
-                    format!("RC switch (option 90) can select set {} but it is not configured.", s.index),
+                    format!(
+                        "RC switch (option 90) can select set {} but it is not configured.",
+                        s.index
+                    ),
                 ));
             }
         }
     }
     if sets.sets.iter().all(|s| s.uses_gps() || s.is_unused()) {
-        out.push(Issue::new(Severity::Warning, 0, "Every configured set depends on GPS: there is no GNSS-denied fallback."));
+        out.push(Issue::new(
+            Severity::Warning,
+            0,
+            "Every configured set depends on GPS: there is no GNSS-denied fallback.",
+        ));
     }
     out.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.set.cmp(&b.set)));
     out
@@ -437,13 +524,25 @@ pub fn ext_nav_preset(set: u8, use_baro_height: bool) -> Result<Vec<ParamFix>, S
         index: set,
         posxy: NavSource::ExternalNav,
         velxy: NavSource::ExternalNav,
-        posz: if use_baro_height { NavSource::Baro } else { NavSource::ExternalNav },
+        posz: if use_baro_height {
+            NavSource::Baro
+        } else {
+            NavSource::ExternalNav
+        },
         velz: NavSource::ExternalNav,
         yaw: NavSource::ExternalNav,
     };
     let mut v = s.to_param_fixes("external-nav (VIO) source set");
-    v.push(ParamFix::new("VISO_TYPE", 1.0, "accept VISION_POSITION_ESTIMATE / ODOMETRY over MAVLink"));
-    v.push(ParamFix::new("EK3_SRC_OPTIONS", 0.0, "do not fuse GPS velocity while on VIO"));
+    v.push(ParamFix::new(
+        "VISO_TYPE",
+        1.0,
+        "accept VISION_POSITION_ESTIMATE / ODOMETRY over MAVLink",
+    ));
+    v.push(ParamFix::new(
+        "EK3_SRC_OPTIONS",
+        0.0,
+        "do not fuse GPS velocity while on VIO",
+    ));
     Ok(v)
 }
 
@@ -465,7 +564,10 @@ pub fn switch_command(set: u8) -> Result<CommandSpec, SourceSetError> {
     if !(1..=3).contains(&set) {
         return Err(SourceSetError::InvalidSet(set));
     }
-    Ok(CommandSpec { command: MAV_CMD_SET_EKF_SOURCE_SET, params: [f32::from(set), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] })
+    Ok(CommandSpec {
+        command: MAV_CMD_SET_EKF_SOURCE_SET,
+        params: [f32::from(set), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    })
 }
 
 /// Map an aux-switch PWM to the selected set (low = 1, middle = 2, high = 3). 0 PWM = no signal.
@@ -489,7 +591,11 @@ pub fn parse_source_set_text(text: &str) -> Option<u8> {
     let rest = lower.get(idx + "source set".len()..)?;
     let digit = rest.trim_start().chars().next()?;
     let n = digit.to_digit(10)?;
-    if (1..=3).contains(&n) { u8::try_from(n).ok() } else { None }
+    if (1..=3).contains(&n) {
+        u8::try_from(n).ok()
+    } else {
+        None
+    }
 }
 
 /// Why the tracked active set changed.
@@ -503,9 +609,18 @@ pub enum ChangeOrigin {
 /// Events emitted by the tracker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum TrackerEvent {
-    Changed { from: Option<u8>, to: u8, origin: ChangeOrigin },
-    Rejected { requested: u8, result: u8 },
-    TimedOut { requested: u8 },
+    Changed {
+        from: Option<u8>,
+        to: u8,
+        origin: ChangeOrigin,
+    },
+    Rejected {
+        requested: u8,
+        result: u8,
+    },
+    TimedOut {
+        requested: u8,
+    },
 }
 
 /// Result of a COMMAND_ACK, decoupled from MAVLink: `0` = accepted (MAV_RESULT_ACCEPTED).
@@ -527,7 +642,11 @@ pub struct ActiveSourceTracker {
 impl ActiveSourceTracker {
     /// New tracker; ArduPilot boots on set 1 unless an RC switch says otherwise.
     pub fn new() -> Self {
-        Self { active: Some(1), pending: None, last_rc_set: None }
+        Self {
+            active: Some(1),
+            pending: None,
+            last_rc_set: None,
+        }
     }
     pub fn active(&self) -> Option<u8> {
         self.active
@@ -560,7 +679,14 @@ impl ActiveSourceTracker {
             return None;
         }
         let (req, _) = self.pending.take()?;
-        if ack.result == 0 { self.change(req, ChangeOrigin::CommandAck) } else { Some(TrackerEvent::Rejected { requested: req, result: ack.result }) }
+        if ack.result == 0 {
+            self.change(req, ChangeOrigin::CommandAck)
+        } else {
+            Some(TrackerEvent::Rejected {
+                requested: req,
+                result: ack.result,
+            })
+        }
     }
 
     /// Feed a STATUSTEXT.
@@ -634,7 +760,10 @@ mod tests {
         assert_eq!(NavSource::from_param(Axis::Yaw, 1), NavSource::Compass);
         assert_eq!(NavSource::from_param(Axis::Yaw, 2), NavSource::GpsYaw);
         assert_eq!(NavSource::from_param(Axis::PosZ, 2), NavSource::RangeFinder);
-        assert_eq!(NavSource::from_param(Axis::VelXy, 5), NavSource::OpticalFlow);
+        assert_eq!(
+            NavSource::from_param(Axis::VelXy, 5),
+            NavSource::OpticalFlow
+        );
         assert_eq!(NavSource::from_param(Axis::PosXy, 5), NavSource::Invalid(5));
         assert_eq!(NavSource::from_param(Axis::Yaw, 8), NavSource::Gsf);
         assert_eq!(NavSource::ExternalNav.to_param(Axis::Yaw), Some(6));
@@ -674,19 +803,42 @@ mod tests {
 
     #[test]
     fn kinds_mixed_beacon_wheel() {
-        let mk = |p, v| SourceSet { index: 1, posxy: p, velxy: v, posz: NavSource::Baro, velz: NavSource::None, yaw: NavSource::Compass };
-        assert_eq!(mk(NavSource::Beacon, NavSource::Beacon).kind(), SourceSetKind::Beacon);
-        assert_eq!(mk(NavSource::None, NavSource::WheelEncoder).kind(), SourceSetKind::WheelEncoder);
-        assert_eq!(mk(NavSource::Gps, NavSource::ExternalNav).kind(), SourceSetKind::Mixed);
+        let mk = |p, v| SourceSet {
+            index: 1,
+            posxy: p,
+            velxy: v,
+            posz: NavSource::Baro,
+            velz: NavSource::None,
+            yaw: NavSource::Compass,
+        };
+        assert_eq!(
+            mk(NavSource::Beacon, NavSource::Beacon).kind(),
+            SourceSetKind::Beacon
+        );
+        assert_eq!(
+            mk(NavSource::None, NavSource::WheelEncoder).kind(),
+            SourceSetKind::WheelEncoder
+        );
+        assert_eq!(
+            mk(NavSource::Gps, NavSource::ExternalNav).kind(),
+            SourceSetKind::Mixed
+        );
         let fixes = mk(NavSource::Gps, NavSource::Gps).to_param_fixes("x");
         assert_eq!(fixes.len(), 5); // VELZ None -> 0 is still a valid value
-        assert!(fixes.iter().any(|f| f.name == "EK3_SRC1_POSZ" && f.value == 1.0));
+        assert!(
+            fixes
+                .iter()
+                .any(|f| f.name == "EK3_SRC1_POSZ" && f.value == 1.0)
+        );
     }
 
     #[test]
     fn validation_good_config_has_no_errors() {
         let issues = validate(&vio_params());
-        assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
+        assert!(
+            issues.iter().all(|i| i.severity != Severity::Error),
+            "{issues:?}"
+        );
     }
 
     #[test]
@@ -703,7 +855,10 @@ mod tests {
         p.insert("BCN_TYPE".into(), 0.0);
         let issues = validate(&p);
         let msgs: Vec<&str> = issues.iter().map(|i| i.message.as_str()).collect();
-        assert!(msgs.iter().any(|m| m.contains("VISO_TYPE is 0")), "{msgs:?}");
+        assert!(
+            msgs.iter().any(|m| m.contains("VISO_TYPE is 0")),
+            "{msgs:?}"
+        );
         assert!(msgs.iter().any(|m| m.contains("FLOW_TYPE")));
         assert!(msgs.iter().any(|m| m.contains("RNGFND1_TYPE")));
         assert!(msgs.iter().any(|m| m.contains("AHRS_EKF_TYPE")));
@@ -712,7 +867,10 @@ mod tests {
         assert!(msgs.iter().any(|m| m.contains("GPS1_TYPE")));
         assert!(msgs.iter().any(|m| m.contains("not a valid")));
         assert_eq!(issues[0].severity, Severity::Error);
-        let viso = issues.iter().find(|i| i.message.contains("VISO_TYPE")).unwrap();
+        let viso = issues
+            .iter()
+            .find(|i| i.message.contains("VISO_TYPE"))
+            .unwrap();
         assert_eq!(viso.fixes[0].name, "VISO_TYPE");
     }
 
@@ -720,9 +878,17 @@ mod tests {
     fn validation_warnings() {
         let mut p = from_pairs(&[("RC6_OPTION", 90.0), ("RC8_OPTION", 90.0)]);
         let issues = validate(&p);
-        assert!(issues.iter().any(|i| i.message.contains("More than one RC")));
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("More than one RC"))
+        );
         assert!(issues.iter().any(|i| i.message.contains("not configured")));
-        assert!(issues.iter().any(|i| i.message.contains("no GNSS-denied fallback")));
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("no GNSS-denied fallback"))
+        );
         p.insert("EK3_SRC2_POSXY".into(), 6.0);
         p.insert("EK3_SRC2_YAW".into(), 1.0);
         p.insert("EK3_SRC2_POSZ".into(), 3.0);
@@ -733,16 +899,31 @@ mod tests {
         let issues = validate(&p);
         assert!(issues.iter().any(|i| i.message.contains("compass heading")));
         assert!(issues.iter().any(|i| i.message.contains("GPS height")));
-        assert!(issues.iter().any(|i| i.message.contains("velocity but no position")));
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("velocity but no position"))
+        );
     }
 
     #[test]
     fn preset_and_switch_command() {
         let f = ext_nav_preset(2, true).unwrap();
-        assert!(f.iter().any(|x| x.name == "EK3_SRC2_POSXY" && x.value == 6.0));
-        assert!(f.iter().any(|x| x.name == "EK3_SRC2_POSZ" && x.value == 1.0));
+        assert!(
+            f.iter()
+                .any(|x| x.name == "EK3_SRC2_POSXY" && x.value == 6.0)
+        );
+        assert!(
+            f.iter()
+                .any(|x| x.name == "EK3_SRC2_POSZ" && x.value == 1.0)
+        );
         assert!(f.iter().any(|x| x.name == "VISO_TYPE"));
-        assert!(ext_nav_preset(3, false).unwrap().iter().any(|x| x.name == "EK3_SRC3_POSZ" && x.value == 6.0));
+        assert!(
+            ext_nav_preset(3, false)
+                .unwrap()
+                .iter()
+                .any(|x| x.name == "EK3_SRC3_POSZ" && x.value == 6.0)
+        );
         assert_eq!(ext_nav_preset(0, true), Err(SourceSetError::InvalidSet(0)));
         let c = switch_command(2).unwrap();
         assert_eq!(c.command, 42007);
@@ -758,7 +939,10 @@ mod tests {
         assert_eq!(rc_pwm_to_set(1900), Some(3));
         assert_eq!(rc_pwm_to_set(0), None);
         assert_eq!(parse_source_set_text("EKF3 IMU0 source set 2"), Some(2));
-        assert_eq!(parse_source_set_text("EKF3 IMU1 using source set 3"), Some(3));
+        assert_eq!(
+            parse_source_set_text("EKF3 IMU1 using source set 3"),
+            Some(3)
+        );
         assert_eq!(parse_source_set_text("EKF3 IMU0 source set 7"), None);
         assert_eq!(parse_source_set_text("source set 2"), None);
         assert_eq!(parse_source_set_text("EKF3 source set"), None);
@@ -773,14 +957,36 @@ mod tests {
         assert!(t.on_command_sent(5, 0.0).is_err());
         t.on_command_sent(2, 0.0).unwrap();
         assert_eq!(t.pending(), Some(2));
-        assert_eq!(t.on_command_ack(AckInfo { command: 400, result: 0 }), None);
         assert_eq!(
-            t.on_command_ack(AckInfo { command: 42007, result: 0 }),
-            Some(TrackerEvent::Changed { from: Some(1), to: 2, origin: ChangeOrigin::CommandAck })
+            t.on_command_ack(AckInfo {
+                command: 400,
+                result: 0
+            }),
+            None
+        );
+        assert_eq!(
+            t.on_command_ack(AckInfo {
+                command: 42007,
+                result: 0
+            }),
+            Some(TrackerEvent::Changed {
+                from: Some(1),
+                to: 2,
+                origin: ChangeOrigin::CommandAck
+            })
         );
         // Rejected.
         t.on_command_sent(3, 1.0).unwrap();
-        assert_eq!(t.on_command_ack(AckInfo { command: 42007, result: 4 }), Some(TrackerEvent::Rejected { requested: 3, result: 4 }));
+        assert_eq!(
+            t.on_command_ack(AckInfo {
+                command: 42007,
+                result: 4
+            }),
+            Some(TrackerEvent::Rejected {
+                requested: 3,
+                result: 4
+            })
+        );
         assert_eq!(t.active(), Some(2));
         // Timeout.
         t.on_command_sent(3, 10.0).unwrap();
@@ -789,20 +995,40 @@ mod tests {
         assert_eq!(t.poll(15.0), None);
         // Status text.
         t.on_command_sent(3, 20.0).unwrap();
-        assert!(matches!(t.on_status_text("EKF3 IMU0 source set 3"), Some(TrackerEvent::Changed { to: 3, origin: ChangeOrigin::StatusText, .. })));
+        assert!(matches!(
+            t.on_status_text("EKF3 IMU0 source set 3"),
+            Some(TrackerEvent::Changed {
+                to: 3,
+                origin: ChangeOrigin::StatusText,
+                ..
+            })
+        ));
         assert_eq!(t.pending(), None);
         assert_eq!(t.on_status_text("EKF3 IMU1 source set 3"), None);
         assert_eq!(t.on_status_text("hello"), None);
         // RC switch: first observation sets, unchanged position does nothing.
         let mut ch = [1500u16; 16];
         ch[6] = 1000;
-        assert!(matches!(t.on_rc_channels(&ch, &p), Some(TrackerEvent::Changed { to: 1, origin: ChangeOrigin::RcSwitch, .. })));
+        assert!(matches!(
+            t.on_rc_channels(&ch, &p),
+            Some(TrackerEvent::Changed {
+                to: 1,
+                origin: ChangeOrigin::RcSwitch,
+                ..
+            })
+        ));
         t.on_command_sent(2, 30.0).unwrap();
-        t.on_command_ack(AckInfo { command: 42007, result: 0 });
+        t.on_command_ack(AckInfo {
+            command: 42007,
+            result: 0,
+        });
         assert_eq!(t.on_rc_channels(&ch, &p), None); // switch not moved: GCS command wins
         assert_eq!(t.active(), Some(2));
         ch[6] = 2000;
-        assert!(matches!(t.on_rc_channels(&ch, &p), Some(TrackerEvent::Changed { to: 3, .. })));
+        assert!(matches!(
+            t.on_rc_channels(&ch, &p),
+            Some(TrackerEvent::Changed { to: 3, .. })
+        ));
         assert_eq!(t.on_rc_channels(&ch, &ParamMap::new()), None);
         assert_eq!(t.on_rc_channels(&ch[..3], &p), None);
         assert_eq!(ActiveSourceTracker::default().active(), None);

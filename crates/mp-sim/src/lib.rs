@@ -5,7 +5,10 @@
 //! rangefinder, flow, VIO, LiDAR-SLAM) → [`estimator`] (EK3-style source sets) → [`autopilot`]
 //! (ArduCopter-like modes, arming, failsafes, fence) → [`sim::Sim`] (fixed-step aggregate) →
 //! [`server::SimServer`] (MAVLink over any `MavTransport`) → [`udp`] (UDP endpoint for external GCSs).
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 // ArduPilot still speaks the legacy MISSION_ITEM / REQUEST_DATA_STREAM / SET_MODE messages, so the sim must too.
 #![allow(deprecated)]
 

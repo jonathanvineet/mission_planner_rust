@@ -93,8 +93,20 @@ pub mod mag_status {
 /// Progress or result of the onboard compass calibration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MagCalOutput {
-    Progress { status: u8, pct: u8, mask: [u8; 10], direction: [f32; 3] },
-    Report { status: u8, fitness: f32, offsets: [f32; 3], diag: [f32; 3], offdiag: [f32; 3], autosaved: bool },
+    Progress {
+        status: u8,
+        pct: u8,
+        mask: [u8; 10],
+        direction: [f32; 3],
+    },
+    Report {
+        status: u8,
+        fitness: f32,
+        offsets: [f32; 3],
+        diag: [f32; 3],
+        offdiag: [f32; 3],
+        autosaved: bool,
+    },
 }
 
 /// Simulated onboard compass calibration: completion grows with time (the "user" is rotating the
@@ -114,7 +126,11 @@ pub struct MagCal {
 
 impl MagCal {
     pub fn new(true_offsets: [f32; 3]) -> Self {
-        Self { duration_s: 8.0, true_offsets, ..Default::default() }
+        Self {
+            duration_s: 8.0,
+            true_offsets,
+            ..Default::default()
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -155,7 +171,9 @@ impl MagCal {
 
     /// Advance; returns messages due (progress at 4 Hz, the report once).
     pub fn update(&mut self, t: f64) -> Vec<MagCalOutput> {
-        let Some(t0) = self.started else { return vec![] };
+        let Some(t0) = self.started else {
+            return vec![];
+        };
         let mut out = Vec::new();
         let frac = ((t - t0) / self.duration_s.max(0.1)).clamp(0.0, 1.0);
         if self.finished.is_none() && t - self.last_progress >= 0.25 {
@@ -168,7 +186,11 @@ impl MagCal {
             }
             let a = (t - t0) * 1.3;
             out.push(MagCalOutput::Progress {
-                status: if frac < 0.5 { mag_status::RUNNING_STEP_ONE } else { mag_status::RUNNING_STEP_TWO },
+                status: if frac < 0.5 {
+                    mag_status::RUNNING_STEP_ONE
+                } else {
+                    mag_status::RUNNING_STEP_TWO
+                },
                 pct,
                 mask,
                 direction: [a.cos() as f32, a.sin() as f32, (a * 0.5).sin() as f32],
@@ -237,7 +259,12 @@ mod tests {
         assert!(pcts.windows(2).all(|w| w[1] >= w[0]));
         assert!(pcts.len() > 20);
         match report {
-            Some(MagCalOutput::Report { status, offsets, autosaved, .. }) => {
+            Some(MagCalOutput::Report {
+                status,
+                offsets,
+                autosaved,
+                ..
+            }) => {
                 assert_eq!(status, mag_status::SUCCESS);
                 assert_eq!(offsets, [12.0, -30.0, 5.0]);
                 assert!(!autosaved);

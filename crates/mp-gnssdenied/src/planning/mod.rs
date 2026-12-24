@@ -13,7 +13,9 @@ use thiserror::Error;
 
 pub use fence::{Geofence, NoGoVolume, point_in_polygon};
 pub use grid::{Cell, OccupancyGrid};
-pub use map_io::{GrayImage, RosMapMeta, grid_from_ros, load_image_map, load_ros_map, parse_pgm, parse_ros_yaml};
+pub use map_io::{
+    GrayImage, RosMapMeta, grid_from_ros, load_image_map, load_ros_map, parse_pgm, parse_ros_yaml,
+};
 
 use crate::frames::Ned;
 
@@ -125,7 +127,9 @@ struct Node {
 impl Eq for Node {}
 impl Ord for Node {
     fn cmp(&self, o: &Self) -> Ordering {
-        o.f.partial_cmp(&self.f).unwrap_or(Ordering::Equal).then_with(|| o.idx.cmp(&self.idx))
+        o.f.partial_cmp(&self.f)
+            .unwrap_or(Ordering::Equal)
+            .then_with(|| o.idx.cmp(&self.idx))
     }
 }
 impl PartialOrd for Node {
@@ -136,25 +140,34 @@ impl PartialOrd for Node {
 
 impl LocalPlanner {
     pub fn new(config: PlannerConfig) -> Self {
-        Self { config, ..Default::default() }
+        Self {
+            config,
+            ..Default::default()
+        }
     }
 
     /// Save fences, no-go volumes and config (not the map) as JSON.
     pub fn constraints_to_json(&self) -> Result<String, PlanError> {
-        let c = PlannerConstraints { config: self.config.clone(), fences: self.fences.clone(), no_go: self.no_go.clone() };
+        let c = PlannerConstraints {
+            config: self.config.clone(),
+            fences: self.fences.clone(),
+            no_go: self.no_go.clone(),
+        };
         serde_json::to_string_pretty(&c).map_err(|e| PlanError::MapFormat(e.to_string()))
     }
 
     /// Load fences, no-go volumes and config from JSON (keeps the current map).
     pub fn load_constraints_json(&mut self, s: &str) -> Result<(), PlanError> {
-        let c: PlannerConstraints = serde_json::from_str(s).map_err(|e| PlanError::MapFormat(e.to_string()))?;
+        let c: PlannerConstraints =
+            serde_json::from_str(s).map_err(|e| PlanError::MapFormat(e.to_string()))?;
         self.apply_constraints(c);
         Ok(())
     }
 
     /// Load fences, no-go volumes and config from TOML (keeps the current map).
     pub fn load_constraints_toml(&mut self, s: &str) -> Result<(), PlanError> {
-        let c: PlannerConstraints = toml::from_str(s).map_err(|e| PlanError::MapFormat(e.to_string()))?;
+        let c: PlannerConstraints =
+            toml::from_str(s).map_err(|e| PlanError::MapFormat(e.to_string()))?;
         self.apply_constraints(c);
         Ok(())
     }
@@ -175,7 +188,9 @@ impl LocalPlanner {
             match m.cell_at(p) {
                 None => return Err(PlanError::OutsideMap { which: w() }),
                 Some(Cell::Occupied) => return Err(PlanError::InObstacle { which: w() }),
-                Some(Cell::Unknown) if self.config.unknown_is_obstacle => return Err(PlanError::InObstacle { which: w() }),
+                Some(Cell::Unknown) if self.config.unknown_is_obstacle => {
+                    return Err(PlanError::InObstacle { which: w() });
+                }
                 _ => {}
             }
         }
@@ -213,7 +228,10 @@ impl LocalPlanner {
     }
 
     fn resolution(&self) -> f64 {
-        self.map.as_ref().map(|m| m.resolution).unwrap_or(self.config.free_space_resolution)
+        self.map
+            .as_ref()
+            .map(|m| m.resolution)
+            .unwrap_or(self.config.free_space_resolution)
     }
 
     /// Build the planning grid for flight between heights `d_a` and `d_b`.
@@ -233,7 +251,13 @@ impl LocalPlanner {
                 let m = self.config.free_space_margin.max(res);
                 let rows = (((hi.n - lo.n) + 2.0 * m) / res).ceil() as usize + 1;
                 let cols = (((hi.e - lo.e) + 2.0 * m) / res).ceil() as usize + 1;
-                OccupancyGrid::new(rows, cols, res, Ned::new(lo.n - m, lo.e - m, 0.0), Cell::Free)?
+                OccupancyGrid::new(
+                    rows,
+                    cols,
+                    res,
+                    Ned::new(lo.n - m, lo.e - m, 0.0),
+                    Cell::Free,
+                )?
             }
         };
         let mut g = base.inflate(self.config.inflation_m, self.config.unknown_is_obstacle);
@@ -247,7 +271,9 @@ impl LocalPlanner {
                         // inflate horizontally by checking a small ring
                         [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)]
                             .iter()
-                            .any(|(dn, de)| v.blocks_column(Ned::new(c.n + dn, c.e + de, 0.0), start.d, goal.d))
+                            .any(|(dn, de)| {
+                                v.blocks_column(Ned::new(c.n + dn, c.e + de, 0.0), start.d, goal.d)
+                            })
                     });
                     if fence_bad || vol_bad {
                         g.set(i, j, Cell::Occupied);
@@ -267,11 +293,18 @@ impl LocalPlanner {
         })?;
         self.validate_goal(goal)?;
         let g = self.planning_grid(start, goal)?;
-        let s = g.world_to_cell(start).ok_or(PlanError::OutsideMap { which: "start".into() })?;
-        let t = g.world_to_cell(goal).ok_or(PlanError::OutsideMap { which: "goal".into() })?;
+        let s = g.world_to_cell(start).ok_or(PlanError::OutsideMap {
+            which: "start".into(),
+        })?;
+        let t = g.world_to_cell(goal).ok_or(PlanError::OutsideMap {
+            which: "goal".into(),
+        })?;
         let cells = astar(&g, s, t, self.config.max_expansions)?;
         let smoothed = smooth(&g, &cells);
-        let mut pts: Vec<Ned> = smoothed.iter().map(|(i, j)| g.cell_center(*i, *j)).collect();
+        let mut pts: Vec<Ned> = smoothed
+            .iter()
+            .map(|(i, j)| g.cell_center(*i, *j))
+            .collect();
         if let Some(first) = pts.first_mut() {
             *first = start;
         }
@@ -301,12 +334,19 @@ fn walkable(g: &OccupancyGrid, i: i64, j: i64) -> bool {
 }
 
 /// 8-connected A* (no corner cutting). The start cell is always considered walkable.
-pub fn astar(g: &OccupancyGrid, s: (usize, usize), t: (usize, usize), max_expansions: usize) -> Result<Vec<(usize, usize)>, PlanError> {
+pub fn astar(
+    g: &OccupancyGrid,
+    s: (usize, usize),
+    t: (usize, usize),
+    max_expansions: usize,
+) -> Result<Vec<(usize, usize)>, PlanError> {
     let cols = g.cols;
     let n = g.rows * g.cols;
     let idx = |i: usize, j: usize| i * cols + j;
     if g.get(t.0, t.1) != Some(Cell::Free) {
-        return Err(PlanError::InObstacle { which: "goal".into() });
+        return Err(PlanError::InObstacle {
+            which: "goal".into(),
+        });
     }
     let h = |i: usize, j: usize| {
         let di = (i as f64 - t.0 as f64).abs();
@@ -321,7 +361,10 @@ pub fn astar(g: &OccupancyGrid, s: (usize, usize), t: (usize, usize), max_expans
     if let Some(x) = gcost.get_mut(si) {
         *x = 0.0;
     }
-    open.push(Node { f: h(s.0, s.1), idx: si });
+    open.push(Node {
+        f: h(s.0, s.1),
+        idx: si,
+    });
     let mut expansions = 0;
     while let Some(Node { idx: cur, .. }) = open.pop() {
         if closed.get(cur).copied().unwrap_or(true) {
@@ -349,16 +392,33 @@ pub fn astar(g: &OccupancyGrid, s: (usize, usize), t: (usize, usize), max_expans
             break;
         }
         let gc = gcost.get(cur).copied().unwrap_or(f64::INFINITY);
-        for (di, dj) in [(-1i64, 0i64), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)] {
+        for (di, dj) in [
+            (-1i64, 0i64),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (-1, 1),
+            (1, -1),
+            (1, 1),
+        ] {
             let (ni, nj) = (ci as i64 + di, cj as i64 + dj);
             if !walkable(g, ni, nj) {
                 continue;
             }
-            if di != 0 && dj != 0 && (!walkable(g, ci as i64 + di, cj as i64) || !walkable(g, ci as i64, cj as i64 + dj)) {
+            if di != 0
+                && dj != 0
+                && (!walkable(g, ci as i64 + di, cj as i64)
+                    || !walkable(g, ci as i64, cj as i64 + dj))
+            {
                 continue;
             }
             let ni_ = idx(ni as usize, nj as usize);
-            let step = if di != 0 && dj != 0 { std::f64::consts::SQRT_2 } else { 1.0 };
+            let step = if di != 0 && dj != 0 {
+                std::f64::consts::SQRT_2
+            } else {
+                1.0
+            };
             let ng = gc + step;
             if ng < gcost.get(ni_).copied().unwrap_or(0.0) {
                 if let Some(x) = gcost.get_mut(ni_) {
@@ -367,7 +427,10 @@ pub fn astar(g: &OccupancyGrid, s: (usize, usize), t: (usize, usize), max_expans
                 if let Some(x) = parent.get_mut(ni_) {
                     *x = cur;
                 }
-                open.push(Node { f: ng + h(ni as usize, nj as usize), idx: ni_ });
+                open.push(Node {
+                    f: ng + h(ni as usize, nj as usize),
+                    idx: ni_,
+                });
             }
         }
     }
@@ -378,13 +441,24 @@ pub fn astar(g: &OccupancyGrid, s: (usize, usize), t: (usize, usize), max_expans
 pub fn line_of_sight(g: &OccupancyGrid, a: (usize, usize), b: (usize, usize)) -> bool {
     let (ai, aj) = (a.0 as f64, a.1 as f64);
     let (bi, bj) = (b.0 as f64, b.1 as f64);
-    let steps = (((bi - ai).abs().max((bj - aj).abs())) * 3.0).ceil().max(1.0) as usize;
+    let steps = (((bi - ai).abs().max((bj - aj).abs())) * 3.0)
+        .ceil()
+        .max(1.0) as usize;
     for s in 0..=steps {
         let f = s as f64 / steps as f64;
         let (pi, pj) = (ai + (bi - ai) * f, aj + (bj - aj) * f);
         // check the cells touched around the sample (catches diagonal corner cuts)
-        for (oi, oj) in [(0.0, 0.0), (0.3, 0.3), (-0.3, -0.3), (0.3, -0.3), (-0.3, 0.3)] {
-            let (ci, cj) = ((pi + oi + 0.5).floor() as i64, (pj + oj + 0.5).floor() as i64);
+        for (oi, oj) in [
+            (0.0, 0.0),
+            (0.3, 0.3),
+            (-0.3, -0.3),
+            (0.3, -0.3),
+            (-0.3, 0.3),
+        ] {
+            let (ci, cj) = (
+                (pi + oi + 0.5).floor() as i64,
+                (pj + oj + 0.5).floor() as i64,
+            );
             if (ci, cj) != (a.0 as i64, a.1 as i64) && !walkable(g, ci, cj) {
                 return false;
             }
@@ -395,13 +469,19 @@ pub fn line_of_sight(g: &OccupancyGrid, a: (usize, usize), b: (usize, usize)) ->
 
 /// Remove intermediate cells when a straight line is clear.
 pub fn smooth(g: &OccupancyGrid, cells: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let Some(&first) = cells.first() else { return Vec::new() };
+    let Some(&first) = cells.first() else {
+        return Vec::new();
+    };
     let mut out = vec![first];
     let mut anchor = 0;
     let mut k = 1;
     while k < cells.len() {
         let next = k + 1;
-        let can_skip = next < cells.len() && cells.get(anchor).zip(cells.get(next)).is_some_and(|(a, b)| line_of_sight(g, *a, *b));
+        let can_skip = next < cells.len()
+            && cells
+                .get(anchor)
+                .zip(cells.get(next))
+                .is_some_and(|(a, b)| line_of_sight(g, *a, *b));
         if !can_skip {
             if let Some(c) = cells.get(k) {
                 out.push(*c);
@@ -424,10 +504,24 @@ pub fn to_position_targets(path: &[Ned], yaw: YawMode) -> Vec<PositionTargetLoca
                 YawMode::Fixed(y) => (base, y),
                 YawMode::FaceTravel => {
                     let d = b.sub(&a);
-                    (base, if d.norm_xy() > 1e-6 { d.e.atan2(d.n) } else { 0.0 })
+                    (
+                        base,
+                        if d.norm_xy() > 1e-6 {
+                            d.e.atan2(d.n)
+                        } else {
+                            0.0
+                        },
+                    )
                 }
             };
-            PositionTargetLocalNed { coordinate_frame: MAV_FRAME_LOCAL_NED, type_mask: mask, x: b.n as f32, y: b.e as f32, z: b.d as f32, yaw: y as f32 }
+            PositionTargetLocalNed {
+                coordinate_frame: MAV_FRAME_LOCAL_NED,
+                type_mask: mask,
+                x: b.n as f32,
+                y: b.e as f32,
+                z: b.d as f32,
+                yaw: y as f32,
+            }
         })
         .collect()
 }
@@ -452,7 +546,10 @@ mod tests {
 
     #[test]
     fn plan_around_wall() {
-        let mut p = LocalPlanner::new(PlannerConfig { inflation_m: 0.4, ..Default::default() });
+        let mut p = LocalPlanner::new(PlannerConfig {
+            inflation_m: 0.4,
+            ..Default::default()
+        });
         p.map = Some(wall_grid());
         let start = Ned::new(1.0, 1.0, -1.0);
         let goal = Ned::new(9.0, 1.0, -2.0);
@@ -468,22 +565,53 @@ mod tests {
         assert_eq!(t[0].coordinate_frame, 1);
         assert_eq!(t[0].type_mask, 2552);
         assert!((t.last().unwrap().z + 2.0).abs() < 1e-6);
-        assert_eq!(to_position_targets(&path, YawMode::Ignore)[0].type_mask, 3576);
+        assert_eq!(
+            to_position_targets(&path, YawMode::Ignore)[0].type_mask,
+            3576
+        );
         assert_eq!(to_position_targets(&path, YawMode::Fixed(1.0))[0].yaw, 1.0);
     }
 
     #[test]
     fn goal_validation() {
-        let mut p = LocalPlanner::new(PlannerConfig { max_alt_m: Some(10.0), ..Default::default() });
+        let mut p = LocalPlanner::new(PlannerConfig {
+            max_alt_m: Some(10.0),
+            ..Default::default()
+        });
         p.map = Some(wall_grid());
-        assert!(matches!(p.validate_goal(Ned::new(5.0, 2.0, -1.0)), Err(PlanError::InObstacle { .. })));
-        assert!(matches!(p.validate_goal(Ned::new(50.0, 2.0, -1.0)), Err(PlanError::OutsideMap { .. })));
-        assert!(matches!(p.validate_goal(Ned::new(f64::NAN, 2.0, -1.0)), Err(PlanError::NotFinite { .. })));
-        assert!(matches!(p.validate_goal(Ned::new(2.0, 2.0, -20.0)), Err(PlanError::AboveAltitudeLimit { .. })));
-        p.fences.push(Geofence::Cylinder { center: Ned::new(2.0, 2.0, 0.0), radius: 1.0, inclusion: false });
-        assert!(matches!(p.validate_goal(Ned::new(2.0, 2.0, -1.0)), Err(PlanError::FenceViolation { .. })));
-        p.no_go.push(NoGoVolume::Box { min: Ned::new(6.0, 6.0, -5.0), max: Ned::new(7.0, 7.0, 0.0) });
-        assert!(matches!(p.validate_goal(Ned::new(6.5, 6.5, -1.0)), Err(PlanError::InNoGoVolume { .. })));
+        assert!(matches!(
+            p.validate_goal(Ned::new(5.0, 2.0, -1.0)),
+            Err(PlanError::InObstacle { .. })
+        ));
+        assert!(matches!(
+            p.validate_goal(Ned::new(50.0, 2.0, -1.0)),
+            Err(PlanError::OutsideMap { .. })
+        ));
+        assert!(matches!(
+            p.validate_goal(Ned::new(f64::NAN, 2.0, -1.0)),
+            Err(PlanError::NotFinite { .. })
+        ));
+        assert!(matches!(
+            p.validate_goal(Ned::new(2.0, 2.0, -20.0)),
+            Err(PlanError::AboveAltitudeLimit { .. })
+        ));
+        p.fences.push(Geofence::Cylinder {
+            center: Ned::new(2.0, 2.0, 0.0),
+            radius: 1.0,
+            inclusion: false,
+        });
+        assert!(matches!(
+            p.validate_goal(Ned::new(2.0, 2.0, -1.0)),
+            Err(PlanError::FenceViolation { .. })
+        ));
+        p.no_go.push(NoGoVolume::Box {
+            min: Ned::new(6.0, 6.0, -5.0),
+            max: Ned::new(7.0, 7.0, 0.0),
+        });
+        assert!(matches!(
+            p.validate_goal(Ned::new(6.5, 6.5, -1.0)),
+            Err(PlanError::InNoGoVolume { .. })
+        ));
         assert!(p.validate_goal(Ned::new(6.5, 6.5, -6.0)).is_ok());
         let e = PlanError::NoPath;
         assert_eq!(e.to_string(), "no path found");
@@ -493,10 +621,20 @@ mod tests {
     fn free_space_with_fences_and_volumes() {
         let mut p = LocalPlanner::new(PlannerConfig::default());
         p.fences.push(Geofence::Polygon {
-            vertices: vec![Ned::new(-2.0, -2.0, 0.0), Ned::new(22.0, -2.0, 0.0), Ned::new(22.0, 12.0, 0.0), Ned::new(-2.0, 12.0, 0.0)],
+            vertices: vec![
+                Ned::new(-2.0, -2.0, 0.0),
+                Ned::new(22.0, -2.0, 0.0),
+                Ned::new(22.0, 12.0, 0.0),
+                Ned::new(-2.0, 12.0, 0.0),
+            ],
             inclusion: true,
         });
-        p.no_go.push(NoGoVolume::Cylinder { center: Ned::new(10.0, 0.0, 0.0), radius: 3.0, d_top: -30.0, d_bottom: 0.0 });
+        p.no_go.push(NoGoVolume::Cylinder {
+            center: Ned::new(10.0, 0.0, 0.0),
+            radius: 3.0,
+            d_top: -30.0,
+            d_bottom: 0.0,
+        });
         let start = Ned::new(0.0, 0.0, -3.0);
         let goal = Ned::new(20.0, 0.0, -3.0);
         let path = p.plan(start, goal).unwrap();
@@ -505,16 +643,29 @@ mod tests {
         }
         p.validate_path(&path).unwrap();
         // goal outside the inclusion fence
-        assert!(matches!(p.plan(start, Ned::new(30.0, 0.0, -3.0)), Err(PlanError::FenceViolation { .. })));
+        assert!(matches!(
+            p.plan(start, Ned::new(30.0, 0.0, -3.0)),
+            Err(PlanError::FenceViolation { .. })
+        ));
         // straight line through the volume is invalid
         assert!(p.validate_path(&[start, goal]).is_err());
     }
 
     #[test]
     fn constraints_roundtrip() {
-        let mut p = LocalPlanner::new(PlannerConfig { inflation_m: 0.7, ..Default::default() });
-        p.fences.push(Geofence::Cylinder { center: Ned::ZERO, radius: 5.0, inclusion: true });
-        p.no_go.push(NoGoVolume::Box { min: Ned::ZERO, max: Ned::new(1.0, 1.0, -1.0) });
+        let mut p = LocalPlanner::new(PlannerConfig {
+            inflation_m: 0.7,
+            ..Default::default()
+        });
+        p.fences.push(Geofence::Cylinder {
+            center: Ned::ZERO,
+            radius: 5.0,
+            inclusion: true,
+        });
+        p.no_go.push(NoGoVolume::Box {
+            min: Ned::ZERO,
+            max: Ned::new(1.0, 1.0, -1.0),
+        });
         let j = p.constraints_to_json().unwrap();
         let mut q = LocalPlanner::default();
         q.load_constraints_json(&j).unwrap();
@@ -536,14 +687,28 @@ mod tests {
             g.set(5, j, Cell::Occupied);
         }
         assert_eq!(astar(&g, (1, 1), (8, 8), 10_000), Err(PlanError::NoPath));
-        assert!(matches!(astar(&g, (1, 1), (5, 5), 10_000), Err(PlanError::InObstacle { .. })));
+        assert!(matches!(
+            astar(&g, (1, 1), (5, 5), 10_000),
+            Err(PlanError::InObstacle { .. })
+        ));
         assert_eq!(astar(&g, (1, 1), (1, 1), 10).unwrap(), vec![(1, 1)]);
         assert_eq!(astar(&g, (1, 1), (4, 4), 1), Err(PlanError::NoPath));
-        let mut p = LocalPlanner::new(PlannerConfig { inflation_m: 0.0, ..Default::default() });
+        let mut p = LocalPlanner::new(PlannerConfig {
+            inflation_m: 0.0,
+            ..Default::default()
+        });
         p.map = Some(g.clone());
-        assert_eq!(p.plan(Ned::new(1.5, 1.5, 0.0), Ned::new(8.5, 8.5, 0.0)), Err(PlanError::NoPath));
-        assert!(matches!(p.plan(Ned::new(-1.0, 1.5, 0.0), Ned::new(3.5, 3.5, 0.0)), Err(PlanError::OutsideMap { .. })));
-        let same = p.plan(Ned::new(1.5, 1.5, 0.0), Ned::new(1.6, 1.6, -1.0)).unwrap();
+        assert_eq!(
+            p.plan(Ned::new(1.5, 1.5, 0.0), Ned::new(8.5, 8.5, 0.0)),
+            Err(PlanError::NoPath)
+        );
+        assert!(matches!(
+            p.plan(Ned::new(-1.0, 1.5, 0.0), Ned::new(3.5, 3.5, 0.0)),
+            Err(PlanError::OutsideMap { .. })
+        ));
+        let same = p
+            .plan(Ned::new(1.5, 1.5, 0.0), Ned::new(1.6, 1.6, -1.0))
+            .unwrap();
         assert_eq!(same.len(), 2);
         assert!(smooth(&g, &[]).is_empty());
         assert!(line_of_sight(&g, (1, 1), (4, 8)));

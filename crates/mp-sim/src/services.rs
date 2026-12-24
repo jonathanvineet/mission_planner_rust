@@ -51,7 +51,10 @@ impl TerrainGrid {
     pub fn point_offset(gridbit: u8, i: usize, spacing: u16) -> (f64, f64) {
         let bx = usize::from(gridbit / 8) * 4 + i / 4;
         let by = usize::from(gridbit % 8) * 4 + i % 4;
-        (bx as f64 * f64::from(spacing), by as f64 * f64::from(spacing))
+        (
+            bx as f64 * f64::from(spacing),
+            by as f64 * f64::from(spacing),
+        )
     }
     /// Height (m AMSL) from received data nearest to a NED offset from the corner, if loaded.
     pub fn height_at(&self, n: f64, e: f64) -> Option<f64> {
@@ -81,7 +84,12 @@ pub struct Services {
 
 /// FILE_TRANSFER_PROTOCOL message from an [`FtpPayload`].
 pub fn ftp_message(target_system: u8, target_component: u8, p: &FtpPayload) -> MavMessage {
-    MavMessage::FILE_TRANSFER_PROTOCOL(FILE_TRANSFER_PROTOCOL_DATA { target_network: 0, target_system, target_component, payload: p.encode() })
+    MavMessage::FILE_TRANSFER_PROTOCOL(FILE_TRANSFER_PROTOCOL_DATA {
+        target_network: 0,
+        target_system,
+        target_component,
+        payload: p.encode(),
+    })
 }
 
 /// Name of log `id` in `APM/LOGS`.
@@ -112,12 +120,17 @@ pub fn pck_entries(sim: &Sim) -> Vec<(String, f32, u8, Option<f32>)> {
 impl SimServer {
     /// Requests handled by the services; returns true when consumed.
     pub(crate) fn service_handle(&mut self, f: &Frame) -> bool {
-        let src = (u8::try_from(f.header.system_id).unwrap_or(u8::MAX), f.header.component_id);
+        let src = (
+            u8::try_from(f.header.system_id).unwrap_or(u8::MAX),
+            f.header.component_id,
+        );
         match &f.msg {
             MavMessage::FILE_TRANSFER_PROTOCOL(d) if self.for_us(d.target_system) => {
                 self.gcs = src;
                 self.ensure_ftp();
-                let Some(req) = FtpPayload::decode(&d.payload) else { return true };
+                let Some(req) = FtpPayload::decode(&d.payload) else {
+                    return true;
+                };
                 let entries = pck_entries(&self.sim);
                 let pck = move |defaults: bool| ftp::build_param_pck(&entries, defaults);
                 let out = self.svc.ftp.handle(&req, &pck);
@@ -131,13 +144,24 @@ impl SimServer {
                 let n = self.sim.recorder.logs().len();
                 let num = u16::try_from(n).unwrap_or(u16::MAX);
                 if n == 0 {
-                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA { id: 0, num_logs: 0, last_log_num: 0, ..Default::default() }));
+                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA {
+                        id: 0,
+                        num_logs: 0,
+                        last_log_num: 0,
+                        ..Default::default()
+                    }));
                     return true;
                 }
                 let start = usize::from(d.start.max(1));
                 let end = usize::from(d.end).min(n);
                 for id in start..=end {
-                    let size = self.sim.recorder.logs().get(id - 1).map(|l| l.len()).unwrap_or(0);
+                    let size = self
+                        .sim
+                        .recorder
+                        .logs()
+                        .get(id - 1)
+                        .map(|l| l.len())
+                        .unwrap_or(0);
                     let t0 = self.sim.recorder.start_time(id).unwrap_or(0.0);
                     self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA {
                         time_utc: 1_767_225_600u32.saturating_add(t0 as u32),
@@ -151,13 +175,27 @@ impl SimServer {
             }
             MavMessage::LOG_REQUEST_DATA(d) if self.for_us(d.target_system) => {
                 self.gcs = src;
-                let Some(log) = usize::from(d.id).checked_sub(1).and_then(|i| self.sim.recorder.logs().get(i)).cloned() else {
-                    self.send(MavMessage::LOG_DATA(LOG_DATA_DATA { ofs: d.ofs, id: d.id, count: 0, data: [0; 90] }));
+                let Some(log) = usize::from(d.id)
+                    .checked_sub(1)
+                    .and_then(|i| self.sim.recorder.logs().get(i))
+                    .cloned()
+                else {
+                    self.send(MavMessage::LOG_DATA(LOG_DATA_DATA {
+                        ofs: d.ofs,
+                        id: d.id,
+                        count: 0,
+                        data: [0; 90],
+                    }));
                     return true;
                 };
                 let ofs = (d.ofs as usize).min(log.len());
                 let end = ofs.saturating_add(d.count as usize).min(log.len());
-                self.svc.log_xfer = Some(LogXfer { id: d.id, data: log, ofs, end });
+                self.svc.log_xfer = Some(LogXfer {
+                    id: d.id,
+                    data: log,
+                    ofs,
+                    end,
+                });
                 self.pump_logs();
                 true
             }
@@ -172,7 +210,11 @@ impl SimServer {
             }
             MavMessage::TERRAIN_DATA(d) => {
                 if let Some(g) = self.svc.terrain.as_mut() {
-                    if d.lat == deg_to_e7(g.sw_corner.lat) && d.lon == deg_to_e7(g.sw_corner.lon) && d.grid_spacing == g.spacing && d.gridbit < TERRAIN_BLOCKS {
+                    if d.lat == deg_to_e7(g.sw_corner.lat)
+                        && d.lon == deg_to_e7(g.sw_corner.lon)
+                        && d.grid_spacing == g.spacing
+                        && d.gridbit < TERRAIN_BLOCKS
+                    {
                         g.blocks.insert(d.gridbit, d.data);
                     }
                 }
@@ -237,7 +279,14 @@ impl SimServer {
         }
         let n = self.sim.recorder.logs().len();
         if n != self.svc.logs_published {
-            let files = self.sim.recorder.logs().iter().enumerate().map(|(i, l)| (log_file_name(i + 1), l.clone())).collect();
+            let files = self
+                .sim
+                .recorder
+                .logs()
+                .iter()
+                .enumerate()
+                .map(|(i, l)| (log_file_name(i + 1), l.clone()))
+                .collect();
             self.svc.ftp.fs.sync_dir("APM/LOGS", files);
             self.svc.logs_published = n;
         }
@@ -250,19 +299,31 @@ impl SimServer {
     }
 
     fn pump_logs(&mut self) {
-        let Some(mut x) = self.svc.log_xfer.take() else { return };
+        let Some(mut x) = self.svc.log_xfer.take() else {
+            return;
+        };
         for _ in 0..LOG_PACKETS_PER_TICK {
             let n = (x.end - x.ofs).min(LOG_CHUNK);
             let mut data = [0u8; 90];
             if let (Some(dst), Some(src)) = (data.get_mut(..n), x.data.get(x.ofs..x.ofs + n)) {
                 dst.copy_from_slice(src);
             }
-            self.send(MavMessage::LOG_DATA(LOG_DATA_DATA { ofs: u32::try_from(x.ofs).unwrap_or(u32::MAX), id: x.id, count: n as u8, data }));
+            self.send(MavMessage::LOG_DATA(LOG_DATA_DATA {
+                ofs: u32::try_from(x.ofs).unwrap_or(u32::MAX),
+                id: x.id,
+                count: n as u8,
+                data,
+            }));
             x.ofs += n;
             if n == 0 || x.ofs >= x.end {
                 // a short (or empty) packet marks the end, as on ArduPilot
                 if n == LOG_CHUNK && x.end == x.data.len() {
-                    self.send(MavMessage::LOG_DATA(LOG_DATA_DATA { ofs: u32::try_from(x.ofs).unwrap_or(u32::MAX), id: x.id, count: 0, data: [0; 90] }));
+                    self.send(MavMessage::LOG_DATA(LOG_DATA_DATA {
+                        ofs: u32::try_from(x.ofs).unwrap_or(u32::MAX),
+                        id: x.id,
+                        count: 0,
+                        data: [0; 90],
+                    }));
                 }
                 return;
             }
@@ -272,7 +333,13 @@ impl SimServer {
 
     fn send_to_gcs_command(&mut self, command: MavCmd, p1: f32) {
         let (ts, tc) = self.gcs;
-        self.send(MavMessage::COMMAND_LONG(COMMAND_LONG_DATA { param1: p1, command, target_system: ts, target_component: tc, ..Default::default() }));
+        self.send(MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            param1: p1,
+            command,
+            target_system: ts,
+            target_component: tc,
+            ..Default::default()
+        }));
     }
 
     /// Commands implemented by the services (None = not ours).
@@ -314,19 +381,34 @@ impl SimServer {
                         match step {
                             AccelCalStep::Request(next) => {
                                 self.send_statustext(6, calibration::accel_prompt(next));
-                                self.send_to_gcs_command(MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS, next as f32);
+                                self.send_to_gcs_command(
+                                    MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+                                    next as f32,
+                                );
                             }
                             AccelCalStep::Success => {
                                 for (a, v) in [("X", 0.08f32), ("Y", -0.05), ("Z", 0.11)] {
                                     let _ = self.sim.params.set(&format!("INS_ACCOFFS_{a}"), v);
                                     let _ = self.sim.params.set(&format!("INS_ACCSCAL_{a}"), 1.002);
                                 }
-                                self.send_statustext(6, calibration::accel_prompt(calibration::pos::SUCCESS));
-                                self.send_to_gcs_command(MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS, calibration::pos::SUCCESS as f32);
+                                self.send_statustext(
+                                    6,
+                                    calibration::accel_prompt(calibration::pos::SUCCESS),
+                                );
+                                self.send_to_gcs_command(
+                                    MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+                                    calibration::pos::SUCCESS as f32,
+                                );
                             }
                             AccelCalStep::Failed => {
-                                self.send_statustext(3, calibration::accel_prompt(calibration::pos::FAILED));
-                                self.send_to_gcs_command(MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS, calibration::pos::FAILED as f32);
+                                self.send_statustext(
+                                    3,
+                                    calibration::accel_prompt(calibration::pos::FAILED),
+                                );
+                                self.send_to_gcs_command(
+                                    MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+                                    calibration::pos::FAILED as f32,
+                                );
                             }
                         }
                         MAV_RESULT_ACCEPTED
@@ -377,7 +459,10 @@ impl SimServer {
                 MAV_RESULT_ACCEPTED
             }
             MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST => {
-                self.sim.camera_command(crate::autopilot::CameraCommand::TriggerDistance(f64::from(p[0])));
+                self.sim
+                    .camera_command(crate::autopilot::CameraCommand::TriggerDistance(f64::from(
+                        p[0],
+                    )));
                 MAV_RESULT_ACCEPTED
             }
             MavCmd::MAV_CMD_IMAGE_START_CAPTURE => {
@@ -400,7 +485,12 @@ impl SimServer {
         let t = self.sim.t;
         for o in self.sim.mag_cal.update(t) {
             match o {
-                MagCalOutput::Progress { status, pct, mask, direction } => self.send(MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA {
+                MagCalOutput::Progress {
+                    status,
+                    pct,
+                    mask,
+                    direction,
+                } => self.send(MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA {
                     direction_x: direction[0],
                     direction_y: direction[1],
                     direction_z: direction[2],
@@ -411,7 +501,14 @@ impl SimServer {
                     completion_pct: pct,
                     completion_mask: mask,
                 })),
-                MagCalOutput::Report { status, fitness, offsets, diag, offdiag, autosaved } => {
+                MagCalOutput::Report {
+                    status,
+                    fitness,
+                    offsets,
+                    diag,
+                    offdiag,
+                    autosaved,
+                } => {
                     if autosaved {
                         self.save_compass(offsets);
                     }
@@ -475,7 +572,10 @@ impl SimServer {
     }
 
     fn terrain_requests(&mut self) {
-        if !self.gcs_seen || self.sim.params.i("TERRAIN_ENABLE", 1) == 0 || self.sim.t < self.svc.next_terrain_req {
+        if !self.gcs_seen
+            || self.sim.params.i("TERRAIN_ENABLE", 1) == 0
+            || self.sim.t < self.svc.next_terrain_req
+        {
             return;
         }
         self.svc.next_terrain_req = self.sim.t + 1.0;
@@ -484,17 +584,40 @@ impl SimServer {
         let p = self.sim.truth.pos;
         let corner_n = (p.x / (27.0 * spf)).floor() * 27.0 * spf;
         let corner_e = (p.y / (31.0 * spf)).floor() * 31.0 * spf;
-        let corner = self.sim.config.home.offset(&nalgebra::Vector3::new(corner_n, corner_e, 0.0));
-        let corner = Lla::new(e7_to_deg(deg_to_e7(corner.lat)), e7_to_deg(deg_to_e7(corner.lon)), 0.0);
-        let same = self.svc.terrain.as_ref().is_some_and(|g| g.spacing == sp && deg_to_e7(g.sw_corner.lat) == deg_to_e7(corner.lat) && deg_to_e7(g.sw_corner.lon) == deg_to_e7(corner.lon));
+        let corner = self
+            .sim
+            .config
+            .home
+            .offset(&nalgebra::Vector3::new(corner_n, corner_e, 0.0));
+        let corner = Lla::new(
+            e7_to_deg(deg_to_e7(corner.lat)),
+            e7_to_deg(deg_to_e7(corner.lon)),
+            0.0,
+        );
+        let same = self.svc.terrain.as_ref().is_some_and(|g| {
+            g.spacing == sp
+                && deg_to_e7(g.sw_corner.lat) == deg_to_e7(corner.lat)
+                && deg_to_e7(g.sw_corner.lon) == deg_to_e7(corner.lon)
+        });
         if !same {
-            self.svc.terrain = Some(TerrainGrid { sw_corner: corner, spacing: sp, blocks: BTreeMap::new() });
+            self.svc.terrain = Some(TerrainGrid {
+                sw_corner: corner,
+                spacing: sp,
+                blocks: BTreeMap::new(),
+            });
         }
-        let Some(g) = self.svc.terrain.as_ref() else { return };
+        let Some(g) = self.svc.terrain.as_ref() else {
+            return;
+        };
         if g.complete() {
             return;
         }
-        let msg = MavMessage::TERRAIN_REQUEST(TERRAIN_REQUEST_DATA { mask: !g.mask() & ((1u64 << TERRAIN_BLOCKS) - 1), lat: deg_to_e7(g.sw_corner.lat), lon: deg_to_e7(g.sw_corner.lon), grid_spacing: sp });
+        let msg = MavMessage::TERRAIN_REQUEST(TERRAIN_REQUEST_DATA {
+            mask: !g.mask() & ((1u64 << TERRAIN_BLOCKS) - 1),
+            lat: deg_to_e7(g.sw_corner.lat),
+            lon: deg_to_e7(g.sw_corner.lon),
+            grid_spacing: sp,
+        });
         self.send(msg);
     }
 }
@@ -512,7 +635,10 @@ fn mag_status(s: u8) -> MagCalStatus {
 
 /// Fill a TERRAIN_DATA reply for a request (what a GCS does) from a height function
 /// `h(lat, lon) -> m AMSL`. Returns one message per requested block.
-pub fn terrain_replies(req: &TERRAIN_REQUEST_DATA, h: &dyn Fn(f64, f64) -> f64) -> Vec<TERRAIN_DATA_DATA> {
+pub fn terrain_replies(
+    req: &TERRAIN_REQUEST_DATA,
+    h: &dyn Fn(f64, f64) -> f64,
+) -> Vec<TERRAIN_DATA_DATA> {
     let corner = Lla::new(e7_to_deg(req.lat), e7_to_deg(req.lon), 0.0);
     (0..TERRAIN_BLOCKS)
         .filter(|b| req.mask & (1u64 << b) != 0)
@@ -523,7 +649,13 @@ pub fn terrain_replies(req: &TERRAIN_REQUEST_DATA, h: &dyn Fn(f64, f64) -> f64) 
                 let p = corner.offset(&nalgebra::Vector3::new(n, e, 0.0));
                 *d = sat_i16(h(p.lat, p.lon));
             }
-            TERRAIN_DATA_DATA { lat: req.lat, lon: req.lon, grid_spacing: req.grid_spacing, data, gridbit: b }
+            TERRAIN_DATA_DATA {
+                lat: req.lat,
+                lon: req.lon,
+                grid_spacing: req.grid_spacing,
+                data,
+                gridbit: b,
+            }
         })
         .collect()
 }
@@ -546,7 +678,9 @@ impl SimFleet {
             .enumerate()
             .map(|(i, mut c)| {
                 c.seed = c.seed.wrapping_add(i as u64);
-                c.sysid = first_sysid.saturating_add(u8::try_from(i).unwrap_or(u8::MAX)).max(1);
+                c.sysid = first_sysid
+                    .saturating_add(u8::try_from(i).unwrap_or(u8::MAX))
+                    .max(1);
                 SimServer::new(Sim::new(c), link.clone())
             })
             .collect();
@@ -558,7 +692,9 @@ impl SimFleet {
         let configs = (0..n)
             .map(|i| {
                 let mut c = config.clone();
-                c.home = config.home.offset(&nalgebra::Vector3::new(0.0, 5.0 * i as f64, 0.0));
+                c.home = config
+                    .home
+                    .offset(&nalgebra::Vector3::new(0.0, 5.0 * i as f64, 0.0));
                 c
             })
             .collect();

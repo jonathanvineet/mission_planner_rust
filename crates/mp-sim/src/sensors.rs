@@ -19,7 +19,9 @@ pub fn gauss(rng: &mut StdRng, sigma: f64) -> f64 {
     if !(sigma.is_finite() && sigma > 0.0) {
         return 0.0;
     }
-    Normal::new(0.0, sigma).map(|n| n.sample(rng)).unwrap_or(0.0)
+    Normal::new(0.0, sigma)
+        .map(|n| n.sample(rng))
+        .unwrap_or(0.0)
 }
 
 fn gauss3(rng: &mut StdRng, sigma: f64) -> V3 {
@@ -128,10 +130,28 @@ pub struct ExtNavConfig {
 
 impl ExtNavConfig {
     pub fn vio() -> Self {
-        Self { rate_hz: 30.0, latency_s: 0.05, drift: 0.01, drift_per_m: 0.005, scale: 1.0, noise_m: 0.01, nominal_features: 180.0, frame_error: FrameError::None }
+        Self {
+            rate_hz: 30.0,
+            latency_s: 0.05,
+            drift: 0.01,
+            drift_per_m: 0.005,
+            scale: 1.0,
+            noise_m: 0.01,
+            nominal_features: 180.0,
+            frame_error: FrameError::None,
+        }
     }
     pub fn lidar_slam() -> Self {
-        Self { rate_hz: 10.0, latency_s: 0.1, drift: 0.002, drift_per_m: 0.001, scale: 1.0, noise_m: 0.02, nominal_features: 800.0, frame_error: FrameError::None }
+        Self {
+            rate_hz: 10.0,
+            latency_s: 0.1,
+            drift: 0.002,
+            drift_per_m: 0.001,
+            scale: 1.0,
+            noise_m: 0.02,
+            nominal_features: 800.0,
+            frame_error: FrameError::None,
+        }
     }
 }
 
@@ -151,13 +171,26 @@ pub struct ExtNavSensor {
 
 impl ExtNavSensor {
     pub fn new(config: ExtNavConfig) -> Self {
-        Self { config, origin: None, drift: V3::zeros(), last_pos: None, next_t: 0.0, queue: VecDeque::new(), reset_counter: 0, was_lost: false, last_out: None }
+        Self {
+            config,
+            origin: None,
+            drift: V3::zeros(),
+            last_pos: None,
+            next_t: 0.0,
+            queue: VecDeque::new(),
+            reset_counter: 0,
+            was_lost: false,
+            last_out: None,
+        }
     }
 
     fn apply_frame_error(&self, p: V3, yaw: f64) -> (V3, f64) {
         match self.config.frame_error {
             FrameError::None => (p, yaw),
-            FrameError::EnuAsNed => (V3::new(p.y, p.x, -p.z), wrap_pi(std::f64::consts::FRAC_PI_2 - yaw)),
+            FrameError::EnuAsNed => (
+                V3::new(p.y, p.x, -p.z),
+                wrap_pi(std::f64::consts::FRAC_PI_2 - yaw),
+            ),
             FrameError::YawOffsetDeg(d) => {
                 let r = Quat::from_euler_angles(0.0, 0.0, d.to_radians());
                 (r.transform_vector(&p), wrap_pi(yaw + d.to_radians()))
@@ -167,7 +200,13 @@ impl ExtNavSensor {
     }
 
     /// Advance; returns readings delivered at time `t`.
-    pub fn update(&mut self, t: f64, truth: &RigidState, lost: bool, rng: &mut StdRng) -> Vec<ExtNavReading> {
+    pub fn update(
+        &mut self,
+        t: f64,
+        truth: &RigidState,
+        lost: bool,
+        rng: &mut StdRng,
+    ) -> Vec<ExtNavReading> {
         let (_, _, yaw) = truth.euler();
         if lost {
             self.was_lost = true;
@@ -185,19 +224,37 @@ impl ExtNavSensor {
             }
             let reading = match self.origin {
                 Some((p0, y0)) if !lost => {
-                    let dist = self.last_pos.map(|lp| (truth.pos - lp).norm()).unwrap_or(0.0);
+                    let dist = self
+                        .last_pos
+                        .map(|lp| (truth.pos - lp).norm())
+                        .unwrap_or(0.0);
                     self.last_pos = Some(truth.pos);
                     let dt = 1.0 / self.config.rate_hz;
-                    self.drift += gauss3(rng, self.config.drift * dt.sqrt()) + gauss3(rng, self.config.drift_per_m * dist);
+                    self.drift += gauss3(rng, self.config.drift * dt.sqrt())
+                        + gauss3(rng, self.config.drift_per_m * dist);
                     self.drift.z *= 0.5;
                     let rot = Quat::from_euler_angles(0.0, 0.0, -y0);
-                    let rel = rot.transform_vector(&(truth.pos - p0)) * self.config.scale + self.drift + gauss3(rng, self.config.noise_m);
+                    let rel = rot.transform_vector(&(truth.pos - p0)) * self.config.scale
+                        + self.drift
+                        + gauss3(rng, self.config.noise_m);
                     let vel = rot.transform_vector(&truth.vel) * self.config.scale;
                     let (pos, yaw_r) = self.apply_frame_error(rel, wrap_pi(yaw - y0));
                     let (vel, _) = self.apply_frame_error(vel, 0.0);
-                    let features = (self.config.nominal_features + gauss(rng, self.config.nominal_features * 0.1)).max(0.0) as u32;
-                    let quality = (f64::from(features) / self.config.nominal_features * 95.0).clamp(0.0, 100.0) as i8;
-                    ExtNavReading { t_sample: t, t_delivered: t + self.config.latency_s, pos, vel, yaw: yaw_r, quality, features, reset_counter: self.reset_counter }
+                    let features = (self.config.nominal_features
+                        + gauss(rng, self.config.nominal_features * 0.1))
+                    .max(0.0) as u32;
+                    let quality = (f64::from(features) / self.config.nominal_features * 95.0)
+                        .clamp(0.0, 100.0) as i8;
+                    ExtNavReading {
+                        t_sample: t,
+                        t_delivered: t + self.config.latency_s,
+                        pos,
+                        vel,
+                        yaw: yaw_r,
+                        quality,
+                        features,
+                        reset_counter: self.reset_counter,
+                    }
                 }
                 _ => ExtNavReading {
                     t_sample: t,
@@ -213,7 +270,11 @@ impl ExtNavSensor {
             self.queue.push_back(reading);
         }
         let mut out = Vec::new();
-        while self.queue.front().is_some_and(|r| r.t_delivered <= t + 1e-9) {
+        while self
+            .queue
+            .front()
+            .is_some_and(|r| r.t_delivered <= t + 1e-9)
+        {
             if let Some(r) = self.queue.pop_front() {
                 self.last_out = Some(r);
                 out.push(r);
@@ -290,10 +351,24 @@ impl Sensors {
 
     /// Update all sensors for time `t`.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(&mut self, t: f64, dt: f64, truth: &RigidState, env: &Environment, params: &ParamStore, origin: &Lla, throttle: f64, rng: &mut StdRng) {
+    pub fn update(
+        &mut self,
+        t: f64,
+        dt: f64,
+        truth: &RigidState,
+        env: &Environment,
+        params: &ParamStore,
+        origin: &Lla,
+        throttle: f64,
+        rng: &mut StdRng,
+    ) {
         let (roll, pitch, yaw) = truth.euler();
         // IMU
-        self.vibration = V3::new(1.0 + 12.0 * throttle, 1.0 + 12.0 * throttle, 2.0 + 15.0 * throttle) * 0.1;
+        self.vibration = V3::new(
+            1.0 + 12.0 * throttle,
+            1.0 + 12.0 * throttle,
+            2.0 + 15.0 * throttle,
+        ) * 0.1;
         self.imu = ImuReading {
             accel: truth.specific_force_body() + self.accel_bias + gauss3(rng, 0.05),
             gyro: truth.rates + self.gyro_bias + gauss3(rng, 0.002),
@@ -302,9 +377,19 @@ impl Sensors {
         self.baro_drift += gauss(rng, 0.002 * dt.sqrt());
         let h = truth.height() + self.baro_drift + gauss(rng, 0.05);
         let alt_msl = origin.alt + h;
-        self.baro = BaroReading { height: h, pressure_hpa: 1013.25 * (1.0 - 2.25577e-5 * alt_msl).max(0.01).powf(5.25588), temperature_c: 25.0 };
+        self.baro = BaroReading {
+            height: h,
+            pressure_hpa: 1013.25 * (1.0 - 2.25577e-5 * alt_msl).max(0.01).powf(5.25588),
+            temperature_c: 25.0,
+        };
         // Mag
-        self.mag = MagReading { heading: wrap_pi(yaw + params.f("SIM_MAG_ERR", 0.0).to_radians() + env.compass_offset_rad + gauss(rng, 0.01)) };
+        self.mag = MagReading {
+            heading: wrap_pi(
+                yaw + params.f("SIM_MAG_ERR", 0.0).to_radians()
+                    + env.compass_offset_rad
+                    + gauss(rng, 0.01),
+            ),
+        };
         // GPS 5 Hz
         self.gps_new = false;
         if t + 1e-9 >= self.next_gps {
@@ -312,16 +397,26 @@ impl Sensors {
             self.gps_new = true;
             let nominal_sats = params.f("SIM_GPS_NUMSATS", 16.0);
             let jam = if self.underwater { 1.0 } else { env.gps_jam };
-            let sats = (nominal_sats - f64::from(env.urban_sat_loss) - jam * nominal_sats).round().max(0.0);
+            let sats = (nominal_sats - f64::from(env.urban_sat_loss) - jam * nominal_sats)
+                .round()
+                .max(0.0);
             let hdop = (0.7 * 16.0 / sats.max(1.0) + jam * 20.0).min(99.99);
             let disabled = params.i("SIM_GPS_DISABLE", 0) != 0 || params.i("GPS1_TYPE", 1) == 0;
-            let dropout = env.urban_dropout_prob > 0.0 && rng.random::<f64>() < env.urban_dropout_prob;
-            let fix = if disabled || jam >= 0.7 || sats < 4.0 || dropout { 1 } else { 3 };
+            let dropout =
+                env.urban_dropout_prob > 0.0 && rng.random::<f64>() < env.urban_dropout_prob;
+            let fix = if disabled || jam >= 0.7 || sats < 4.0 || dropout {
+                1
+            } else {
+                3
+            };
             let sigma = params.f("SIM_GPS_NOISE", 0.3) * (1.0 + jam * 10.0);
             self.gps_wander = self.gps_wander * 0.98 + gauss3(rng, sigma * 0.2);
             let noise = self.gps_wander + gauss3(rng, 0.05 + env.multipath_noise_m);
             let spoof = env.spoof_offset(t);
-            let spoof_vel = env.spoof.map(|s| V3::new(s.drift[0], s.drift[1], 0.0)).unwrap_or_default();
+            let spoof_vel = env
+                .spoof
+                .map(|s| V3::new(s.drift[0], s.drift[1], 0.0))
+                .unwrap_or_default();
             let p = truth.pos + V3::new(noise.x, noise.y, noise.z * 1.5) + spoof;
             self.gps = if disabled {
                 None
@@ -348,7 +443,10 @@ impl Sensors {
             let d = truth.height_agl().max(0.0) / tilt + gauss(rng, 0.02);
             let min = params.f("RNGFND1_MIN_CM", 20.0) / 100.0;
             let max = params.f("RNGFND1_MAX_CM", 4000.0) / 100.0;
-            self.range = RangeReading { distance: d.clamp(min, max), valid: enabled && d >= min && d <= max };
+            self.range = RangeReading {
+                distance: d.clamp(min, max),
+                valid: enabled && d >= min && d <= max,
+            };
             self.range_new = enabled;
         }
         // Optical flow 20 Hz
@@ -358,7 +456,13 @@ impl Sensors {
             let vb = truth.att.inverse_transform_vector(&truth.vel);
             let agl = truth.height_agl();
             let hgt = agl.max(0.05);
-            let quality = if agl < 0.1 { 0 } else if agl > 30.0 { 50 } else { 200 };
+            let quality = if agl < 0.1 {
+                0
+            } else if agl > 30.0 {
+                50
+            } else {
+                200
+            };
             self.flow = Some(FlowReading {
                 comp_m: (vb.x + gauss(rng, 0.05), vb.y + gauss(rng, 0.05)),
                 rate: (vb.y / hgt + truth.rates.x, -vb.x / hgt + truth.rates.y),
@@ -406,11 +510,24 @@ mod tests {
     #[test]
     fn nominal_sensors() {
         let (mut rng, mut s, p, o) = setup();
-        let truth = RigidState { pos: V3::new(10.0, 5.0, -20.0), on_ground: false, ..Default::default() };
+        let truth = RigidState {
+            pos: V3::new(10.0, 5.0, -20.0),
+            on_ground: false,
+            ..Default::default()
+        };
         let env = Environment::default();
         let mut gps_count = 0;
         for i in 0..100 {
-            s.update(f64::from(i) * 0.01, 0.01, &truth, &env, &p, &o, 0.4, &mut rng);
+            s.update(
+                f64::from(i) * 0.01,
+                0.01,
+                &truth,
+                &env,
+                &p,
+                &o,
+                0.4,
+                &mut rng,
+            );
             gps_count += usize::from(s.gps_new);
         }
         assert_eq!(gps_count, 5);
@@ -434,14 +551,26 @@ mod tests {
     fn gps_effects() {
         let (mut rng, mut s, mut p, o) = setup();
         let truth = RigidState::default();
-        let mut env = Environment { gps_jam: 1.0, ..Default::default() };
+        let mut env = Environment {
+            gps_jam: 1.0,
+            ..Default::default()
+        };
         s.update(0.0, 0.01, &truth, &env, &p, &o, 0.0, &mut rng);
         let g = s.gps.unwrap();
         assert_eq!(g.fix_type, 1);
         assert_eq!(g.sats, 0);
         assert!(g.jamming > 200);
         env.gps_jam = 0.0;
-        env.apply(&crate::scenario::ScenarioEvent::SpoofStart { offset_n: 0.0, offset_e: 50.0, offset_d: 0.0, drift_n: 0.0, drift_e: 0.0 }, 0.0);
+        env.apply(
+            &crate::scenario::ScenarioEvent::SpoofStart {
+                offset_n: 0.0,
+                offset_e: 50.0,
+                offset_d: 0.0,
+                drift_n: 0.0,
+                drift_e: 0.0,
+            },
+            0.0,
+        );
         s.update(0.2, 0.01, &truth, &env, &p, &o, 0.0, &mut rng);
         let g = s.gps.unwrap();
         assert!(g.has_3d_fix());
@@ -451,7 +580,16 @@ mod tests {
         s.update(0.4, 0.01, &truth, &env, &p, &o, 0.0, &mut rng);
         assert_eq!(s.gps.unwrap().fix_type, 1);
         p.set("SIM_GPS_DISABLE", 1.0).unwrap();
-        s.update(0.6, 0.01, &truth, &Environment::default(), &p, &o, 0.0, &mut rng);
+        s.update(
+            0.6,
+            0.01,
+            &truth,
+            &Environment::default(),
+            &p,
+            &o,
+            0.0,
+            &mut rng,
+        );
         assert!(s.gps.is_none());
     }
 
@@ -481,17 +619,41 @@ mod tests {
         }
         assert!(after.last().unwrap().reset_counter == 1);
         // frame errors
-        let mut e = ExtNavSensor::new(ExtNavConfig { frame_error: FrameError::EnuAsNed, noise_m: 0.0, drift: 0.0, drift_per_m: 0.0, latency_s: 0.0, ..ExtNavConfig::vio() });
+        let mut e = ExtNavSensor::new(ExtNavConfig {
+            frame_error: FrameError::EnuAsNed,
+            noise_m: 0.0,
+            drift: 0.0,
+            drift_per_m: 0.0,
+            latency_s: 0.0,
+            ..ExtNavConfig::vio()
+        });
         let mut st = RigidState::default();
         e.update(0.0, &st, false, &mut rng);
         st.pos = V3::new(1.0, 0.0, -0.5);
         let r = e.update(1.0, &st, false, &mut rng);
         let p = r.last().unwrap().pos;
-        assert!((p.y - 1.0).abs() < 0.05 && p.x.abs() < 0.05 && (p.z - 0.5).abs() < 0.05, "{p:?}");
-        let mut z = ExtNavSensor::new(ExtNavConfig { frame_error: FrameError::ZFlipped, noise_m: 0.0, drift: 0.0, drift_per_m: 0.0, latency_s: 0.0, ..ExtNavConfig::vio() });
+        assert!(
+            (p.y - 1.0).abs() < 0.05 && p.x.abs() < 0.05 && (p.z - 0.5).abs() < 0.05,
+            "{p:?}"
+        );
+        let mut z = ExtNavSensor::new(ExtNavConfig {
+            frame_error: FrameError::ZFlipped,
+            noise_m: 0.0,
+            drift: 0.0,
+            drift_per_m: 0.0,
+            latency_s: 0.0,
+            ..ExtNavConfig::vio()
+        });
         z.update(0.0, &RigidState::default(), false, &mut rng);
         assert!(z.update(1.0, &st, false, &mut rng).last().unwrap().pos.z > 0.4);
-        let mut y = ExtNavSensor::new(ExtNavConfig { frame_error: FrameError::YawOffsetDeg(90.0), noise_m: 0.0, drift: 0.0, drift_per_m: 0.0, latency_s: 0.0, ..ExtNavConfig::vio() });
+        let mut y = ExtNavSensor::new(ExtNavConfig {
+            frame_error: FrameError::YawOffsetDeg(90.0),
+            noise_m: 0.0,
+            drift: 0.0,
+            drift_per_m: 0.0,
+            latency_s: 0.0,
+            ..ExtNavConfig::vio()
+        });
         y.update(0.0, &RigidState::default(), false, &mut rng);
         assert!(y.update(1.0, &st, false, &mut rng).last().unwrap().pos.y > 0.9);
         assert!(ExtNavConfig::lidar_slam().drift < ExtNavConfig::vio().drift);

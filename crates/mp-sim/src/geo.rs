@@ -25,7 +25,11 @@ impl Lla {
     pub fn ned_to(&self, p: &Lla) -> Vector3<f64> {
         let dlat = (p.lat - self.lat).to_radians();
         let dlon = (p.lon - self.lon).to_radians();
-        Vector3::new(dlat * EARTH_RADIUS_M, dlon * EARTH_RADIUS_M * self.lat.to_radians().cos(), self.alt - p.alt)
+        Vector3::new(
+            dlat * EARTH_RADIUS_M,
+            dlon * EARTH_RADIUS_M * self.lat.to_radians().cos(),
+            self.alt - p.alt,
+        )
     }
 
     /// Position at NED offset `ned` from `self`.
@@ -33,7 +37,11 @@ impl Lla {
         let lat = self.lat + (ned.x / EARTH_RADIUS_M).to_degrees();
         let c = self.lat.to_radians().cos().max(1e-9);
         let lon = self.lon + (ned.y / (EARTH_RADIUS_M * c)).to_degrees();
-        Lla { lat, lon, alt: self.alt - ned.z }
+        Lla {
+            lat,
+            lon,
+            alt: self.alt - ned.z,
+        }
     }
 
     /// Latitude / longitude as MAVLink 1e7 integers.
@@ -48,7 +56,11 @@ impl Lla {
 /// Degrees → 1e7 integer, saturating.
 pub fn deg_to_e7(d: f64) -> i32 {
     let v = (d * 1e7).round();
-    if v.is_nan() { 0 } else { v.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32 }
+    if v.is_nan() {
+        0
+    } else {
+        v.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    }
 }
 
 /// 1e7 integer → degrees.
@@ -80,13 +92,25 @@ pub fn wrap_2pi(a: f64) -> f64 {
 
 /// Saturating float → integer helpers for MAVLink fields.
 pub fn sat_i16(v: f64) -> i16 {
-    if v.is_nan() { 0 } else { v.round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16 }
+    if v.is_nan() {
+        0
+    } else {
+        v.round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
+    }
 }
 pub fn sat_u16(v: f64) -> u16 {
-    if v.is_nan() { 0 } else { v.round().clamp(0.0, f64::from(u16::MAX)) as u16 }
+    if v.is_nan() {
+        0
+    } else {
+        v.round().clamp(0.0, f64::from(u16::MAX)) as u16
+    }
 }
 pub fn sat_i32(v: f64) -> i32 {
-    if v.is_nan() { 0 } else { v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32 }
+    if v.is_nan() {
+        0
+    } else {
+        v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    }
 }
 
 #[cfg(test)]

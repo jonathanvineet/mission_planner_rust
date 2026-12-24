@@ -20,7 +20,11 @@ pub struct Enu {
 }
 
 impl Ned {
-    pub const ZERO: Ned = Ned { n: 0.0, e: 0.0, d: 0.0 };
+    pub const ZERO: Ned = Ned {
+        n: 0.0,
+        e: 0.0,
+        d: 0.0,
+    };
 
     pub const fn new(n: f64, e: f64, d: f64) -> Self {
         Self { n, e, d }
@@ -67,13 +71,21 @@ impl Enu {
 
 impl From<Ned> for Enu {
     fn from(v: Ned) -> Self {
-        Enu { e: v.e, n: v.n, u: -v.d }
+        Enu {
+            e: v.e,
+            n: v.n,
+            u: -v.d,
+        }
     }
 }
 
 impl From<Enu> for Ned {
     fn from(v: Enu) -> Self {
-        Ned { n: v.n, e: v.e, d: -v.u }
+        Ned {
+            n: v.n,
+            e: v.e,
+            d: -v.u,
+        }
     }
 }
 
@@ -124,7 +136,11 @@ mod tests {
 
     #[test]
     fn wrap() {
-        assert_relative_eq!(wrap_pi(3.0 * std::f64::consts::PI), std::f64::consts::PI, epsilon = 1e-9);
+        assert_relative_eq!(
+            wrap_pi(3.0 * std::f64::consts::PI),
+            std::f64::consts::PI,
+            epsilon = 1e-9
+        );
         assert_relative_eq!(wrap_pi(-0.5), -0.5);
         assert_relative_eq!(wrap_pi(7.0), 7.0 - std::f64::consts::TAU, epsilon = 1e-9);
         assert_eq!(wrap_pi(f64::NAN), 0.0);

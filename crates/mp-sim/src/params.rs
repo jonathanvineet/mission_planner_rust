@@ -215,16 +215,40 @@ const DEFAULTS: &[(&str, f32, ParamType)] = &[
 
 impl Default for ParamStore {
     fn default() -> Self {
-        let mut params: Vec<Param> = DEFAULTS.iter().map(|(n, v, t)| Param { name: (*n).to_string(), value: *v, ptype: *t }).collect();
+        let mut params: Vec<Param> = DEFAULTS
+            .iter()
+            .map(|(n, v, t)| Param {
+                name: (*n).to_string(),
+                value: *v,
+                ptype: *t,
+            })
+            .collect();
         for ch in 1..=16 {
-            for (suffix, v) in [("MIN", 1000.0), ("MAX", 2000.0), ("TRIM", 1500.0), ("OPTION", if ch == 7 { 90.0 } else { 0.0 })] {
-                params.push(Param { name: format!("RC{ch}_{suffix}"), value: v, ptype: I16 });
+            for (suffix, v) in [
+                ("MIN", 1000.0),
+                ("MAX", 2000.0),
+                ("TRIM", 1500.0),
+                ("OPTION", if ch == 7 { 90.0 } else { 0.0 }),
+            ] {
+                params.push(Param {
+                    name: format!("RC{ch}_{suffix}"),
+                    value: v,
+                    ptype: I16,
+                });
             }
         }
         for ch in 1..=4 {
-            params.push(Param { name: format!("SERVO{ch}_FUNCTION"), value: (32 + ch) as f32, ptype: I16 });
+            params.push(Param {
+                name: format!("SERVO{ch}_FUNCTION"),
+                value: (32 + ch) as f32,
+                ptype: I16,
+            });
         }
-        params.push(Param { name: "RC3_TRIM".into(), value: 1000.0, ptype: I16 });
+        params.push(Param {
+            name: "RC3_TRIM".into(),
+            value: 1000.0,
+            ptype: I16,
+        });
         // de-duplicate (keep the last definition), keep order of first appearance
         let mut out: Vec<Param> = Vec::new();
         for p in params {
@@ -280,7 +304,11 @@ impl ParamStore {
         if !value.is_finite() {
             return Err(ParamError::Invalid(name.to_string(), value));
         }
-        let p = self.params.iter_mut().find(|p| p.name == name).ok_or_else(|| ParamError::Unknown(name.to_string()))?;
+        let p = self
+            .params
+            .iter_mut()
+            .find(|p| p.name == name)
+            .ok_or_else(|| ParamError::Unknown(name.to_string()))?;
         let v = match p.ptype {
             ParamType::Int8 => value.round().clamp(-128.0, 127.0),
             ParamType::Int16 => value.round().clamp(-32768.0, 32767.0),
@@ -297,12 +325,19 @@ impl ParamStore {
                 p.value = value;
                 p.ptype = ptype;
             }
-            None => self.params.push(Param { name: name.to_string(), value, ptype }),
+            None => self.params.push(Param {
+                name: name.to_string(),
+                value,
+                ptype,
+            }),
         }
     }
     /// Snapshot as a name → value map.
     pub fn to_map(&self) -> std::collections::BTreeMap<String, f32> {
-        self.params.iter().map(|p| (p.name.clone(), p.value)).collect()
+        self.params
+            .iter()
+            .map(|p| (p.name.clone(), p.value))
+            .collect()
     }
 }
 
@@ -337,7 +372,10 @@ mod tests {
         assert_eq!(p.set("WPNAV_SPEED", 123.5), Ok(123.5));
         assert_eq!(p.set("ARMING_CHECK", 3.4), Ok(3.0));
         assert!(matches!(p.set("NOPE", 1.0), Err(ParamError::Unknown(_))));
-        assert!(matches!(p.set("RTL_ALT", f32::NAN), Err(ParamError::Invalid(..))));
+        assert!(matches!(
+            p.set("RTL_ALT", f32::NAN),
+            Err(ParamError::Invalid(..))
+        ));
         p.insert("NEW_P", 1.0, ParamType::Real32);
         assert_eq!(p.get("NEW_P"), Some(1.0));
         p.insert("NEW_P", 2.0, ParamType::Int8);

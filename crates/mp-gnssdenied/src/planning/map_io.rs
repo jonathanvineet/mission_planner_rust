@@ -23,7 +23,9 @@ pub struct RosMapMeta {
 }
 
 fn parse_f64(key: &str, v: &str) -> Result<f64, PlanError> {
-    v.trim().parse::<f64>().map_err(|_| PlanError::MapFormat(format!("{key}: '{v}' is not a number")))
+    v.trim()
+        .parse::<f64>()
+        .map_err(|_| PlanError::MapFormat(format!("{key}: '{v}' is not a number")))
 }
 
 /// Parse the small YAML subset used by ROS map files (`key: value`, `origin: [x, y, yaw]`, comments).
@@ -39,7 +41,9 @@ pub fn parse_ros_yaml(text: &str) -> Result<RosMapMeta, PlanError> {
         if line.is_empty() {
             continue;
         }
-        let Some((k, v)) = line.split_once(':') else { continue };
+        let Some((k, v)) = line.split_once(':') else {
+            continue;
+        };
         let k = k.trim();
         let v = v.trim();
         match k {
@@ -97,7 +101,11 @@ fn pgm_tokens(data: &[u8], count: usize) -> Result<(Vec<String>, usize), PlanErr
             continue;
         }
         let start = i;
-        while i < data.len() && data.get(i).is_some_and(|b| !b.is_ascii_whitespace() && *b != b'#') {
+        while i < data.len()
+            && data
+                .get(i)
+                .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'#')
+        {
             i += 1;
         }
         if start == i {
@@ -112,14 +120,20 @@ fn pgm_tokens(data: &[u8], count: usize) -> Result<(Vec<String>, usize), PlanErr
 pub fn parse_pgm(data: &[u8]) -> Result<GrayImage, PlanError> {
     let (h, pos) = pgm_tokens(data, 4)?;
     let magic = h.first().map(String::as_str).unwrap_or("");
-    let num = |s: &String| s.parse::<usize>().map_err(|_| PlanError::MapFormat(format!("bad PGM number '{s}'")));
+    let num = |s: &String| {
+        s.parse::<usize>()
+            .map_err(|_| PlanError::MapFormat(format!("bad PGM number '{s}'")))
+    };
     let width = num(&h[1])?;
     let height = num(&h[2])?;
     let maxval = num(&h[3])?;
     if width == 0 || height == 0 || maxval == 0 || maxval > 65535 {
         return Err(PlanError::MapFormat("bad PGM dimensions".into()));
     }
-    let n = width.checked_mul(height).filter(|n| *n <= super::grid::MAX_CELLS).ok_or_else(|| PlanError::MapFormat("PGM too large".into()))?;
+    let n = width
+        .checked_mul(height)
+        .filter(|n| *n <= super::grid::MAX_CELLS)
+        .ok_or_else(|| PlanError::MapFormat("PGM too large".into()))?;
     let pixels: Vec<u16> = match magic {
         "P5" => {
             let body = data.get(pos + 1..).unwrap_or_default();
@@ -130,33 +144,60 @@ pub fn parse_pgm(data: &[u8]) -> Result<GrayImage, PlanError> {
             if bpp == 1 {
                 body.iter().take(n).map(|b| u16::from(*b)).collect()
             } else {
-                body.chunks_exact(2).take(n).map(|c| u16::from_be_bytes([c[0], c[1]])).collect()
+                body.chunks_exact(2)
+                    .take(n)
+                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .collect()
             }
         }
         "P2" => {
             let (toks, _) = pgm_tokens(data, 4 + n)?;
             toks[4..]
                 .iter()
-                .map(|t| t.parse::<u16>().map_err(|_| PlanError::MapFormat(format!("bad PGM pixel '{t}'"))))
+                .map(|t| {
+                    t.parse::<u16>()
+                        .map_err(|_| PlanError::MapFormat(format!("bad PGM pixel '{t}'")))
+                })
                 .collect::<Result<_, _>>()?
         }
-        _ => return Err(PlanError::MapFormat(format!("unsupported PGM magic '{magic}'"))),
+        _ => {
+            return Err(PlanError::MapFormat(format!(
+                "unsupported PGM magic '{magic}'"
+            )));
+        }
     };
-    Ok(GrayImage { width, height, maxval: maxval as u16, pixels })
+    Ok(GrayImage {
+        width,
+        height,
+        maxval: maxval as u16,
+        pixels,
+    })
 }
 
 /// Build an occupancy grid from a ROS map.
 pub fn grid_from_ros(meta: &RosMapMeta, img: &GrayImage) -> Result<OccupancyGrid, PlanError> {
     if meta.origin[2].abs() > 1e-6 {
-        return Err(PlanError::MapFormat("rotated ROS maps (origin yaw != 0) are not supported".into()));
+        return Err(PlanError::MapFormat(
+            "rotated ROS maps (origin yaw != 0) are not supported".into(),
+        ));
     }
     let origin = Ned::new(meta.origin[1], meta.origin[0], 0.0);
-    let mut g = OccupancyGrid::new(img.height, img.width, meta.resolution, origin, Cell::Unknown)?;
+    let mut g = OccupancyGrid::new(
+        img.height,
+        img.width,
+        meta.resolution,
+        origin,
+        Cell::Unknown,
+    )?;
     let maxv = f64::from(img.maxval);
     for row in 0..img.height {
         for col in 0..img.width {
             let v = f64::from(img.pixels.get(row * img.width + col).copied().unwrap_or(0));
-            let p = if meta.negate { v / maxv } else { (maxv - v) / maxv };
+            let p = if meta.negate {
+                v / maxv
+            } else {
+                (maxv - v) / maxv
+            };
             let c = if p > meta.occupied_thresh {
                 Cell::Occupied
             } else if p < meta.free_thresh {
@@ -179,8 +220,15 @@ pub fn load_ros_map(yaml: &str, pgm: &[u8]) -> Result<OccupancyGrid, PlanError> 
 
 /// Load a PNG (or JPEG) floor plan: dark pixels (< `dark_threshold`, 0..255) are walls, transparent
 /// pixels are unknown, the rest free. `origin` = NED of the bottom-left corner; `resolution` m/pixel.
-pub fn load_image_map(bytes: &[u8], resolution: f64, origin: Ned, dark_threshold: u8) -> Result<OccupancyGrid, PlanError> {
-    let img = image::load_from_memory(bytes).map_err(|e| PlanError::MapFormat(format!("image: {e}")))?.to_luma_alpha8();
+pub fn load_image_map(
+    bytes: &[u8],
+    resolution: f64,
+    origin: Ned,
+    dark_threshold: u8,
+) -> Result<OccupancyGrid, PlanError> {
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| PlanError::MapFormat(format!("image: {e}")))?
+        .to_luma_alpha8();
     let (w, h) = (img.width() as usize, img.height() as usize);
     let mut g = OccupancyGrid::new(h, w, resolution, origin, Cell::Unknown)?;
     for (x, y, px) in img.enumerate_pixels() {
@@ -216,7 +264,11 @@ mod tests {
         assert!(parse_ros_yaml("image: a\nresolution: x").is_err());
         assert!(parse_ros_yaml("image: a\nresolution: 1\norigin: [0,0]").is_err());
         assert!(parse_ros_yaml("image: a\nresolution: -1\norigin: [0,0,0]").is_err());
-        assert!(parse_ros_yaml("image: 'a'\nresolution: 1\norigin: [0,0,0]\nnegate: 1").unwrap().negate);
+        assert!(
+            parse_ros_yaml("image: 'a'\nresolution: 1\norigin: [0,0,0]\nnegate: 1")
+                .unwrap()
+                .negate
+        );
     }
 
     fn p5(w: usize, h: usize, px: &[u8]) -> Vec<u8> {
@@ -261,7 +313,10 @@ mod tests {
         assert!(grid_from_ros(&meta, &img).is_err());
         meta.origin[2] = 0.0;
         meta.negate = true;
-        assert_eq!(grid_from_ros(&meta, &img).unwrap().get(0, 0), Some(Cell::Free));
+        assert_eq!(
+            grid_from_ros(&meta, &img).unwrap().get(0, 0),
+            Some(Cell::Free)
+        );
     }
 
     #[test]
@@ -273,7 +328,11 @@ mod tests {
         img.put_pixel(0, 0, image::Rgba([0, 0, 0, 255]));
         img.put_pixel(3, 1, image::Rgba([0, 0, 0, 0]));
         let mut bytes = Vec::new();
-        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        img.write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
         let g = load_image_map(&bytes, 0.1, Ned::ZERO, 128).unwrap();
         assert_eq!((g.rows, g.cols), (2, 4));
         assert_eq!(g.get(1, 0), Some(Cell::Occupied));

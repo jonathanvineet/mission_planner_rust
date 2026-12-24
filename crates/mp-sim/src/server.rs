@@ -120,12 +120,20 @@ impl Stream {
     /// ArduPilot SRx_ parameter group.
     pub fn group(self) -> Option<&'static str> {
         Some(match self {
-            Stream::SysStatus | Stream::GpsRawInt | Stream::MissionCurrent | Stream::NavControllerOutput => "EXT_STAT",
+            Stream::SysStatus
+            | Stream::GpsRawInt
+            | Stream::MissionCurrent
+            | Stream::NavControllerOutput => "EXT_STAT",
             Stream::RcChannels | Stream::ServoOutputRaw => "RC_CHAN",
             Stream::GlobalPositionInt | Stream::LocalPositionNed => "POSITION",
             Stream::Attitude => "EXTRA1",
             Stream::VfrHud => "EXTRA2",
-            Stream::SystemTime | Stream::BatteryStatus | Stream::EkfStatusReport | Stream::Vibration | Stream::OpticalFlow | Stream::DistanceSensor => "EXTRA3",
+            Stream::SystemTime
+            | Stream::BatteryStatus
+            | Stream::EkfStatusReport
+            | Stream::Vibration
+            | Stream::OpticalFlow
+            | Stream::DistanceSensor => "EXTRA3",
             _ => return None,
         })
     }
@@ -133,7 +141,9 @@ impl Stream {
 
 fn group_for_stream_id(id: MavDataStream) -> Vec<&'static str> {
     match id {
-        MavDataStream::MAV_DATA_STREAM_ALL => vec!["EXT_STAT", "RC_CHAN", "POSITION", "EXTRA1", "EXTRA2", "EXTRA3", "RAW_SENS"],
+        MavDataStream::MAV_DATA_STREAM_ALL => vec![
+            "EXT_STAT", "RC_CHAN", "POSITION", "EXTRA1", "EXTRA2", "EXTRA3", "RAW_SENS",
+        ],
         MavDataStream::MAV_DATA_STREAM_RAW_SENSORS => vec!["RAW_SENS"],
         MavDataStream::MAV_DATA_STREAM_EXTENDED_STATUS => vec!["EXT_STAT"],
         MavDataStream::MAV_DATA_STREAM_RC_CHANNELS => vec!["RC_CHAN"],
@@ -275,7 +285,11 @@ impl SimServer {
     }
 
     pub(crate) fn send_from(&mut self, compid: u8, msg: MavMsg) {
-        let h = MavHeader { system_id: u32::from(self.sysid()), component_id: compid, sequence: 0 };
+        let h = MavHeader {
+            system_id: u32::from(self.sysid()),
+            component_id: compid,
+            sequence: 0,
+        };
         if self.link.send(h, &msg).is_ok() {
             self.sent += 1;
         }
@@ -287,7 +301,11 @@ impl SimServer {
 
     /// Effective stream interval (s) or None if disabled.
     pub fn interval(&self, s: Stream) -> Option<f64> {
-        let v = self.overrides.get(&s).or_else(|| self.intervals.get(&s)).copied()?;
+        let v = self
+            .overrides
+            .get(&s)
+            .or_else(|| self.intervals.get(&s))
+            .copied()?;
         if v > 0.0 { Some(v) } else { None }
     }
 
@@ -299,7 +317,11 @@ impl SimServer {
                 Stream::HomePosition => 5.0,
                 Stream::GpsGlobalOrigin => 10.0,
                 Stream::Odometry | Stream::VisionPositionEstimate => {
-                    if self.sim.params.i("VISO_TYPE", 0) != 0 { 1.0 / 15.0 } else { 0.0 }
+                    if self.sim.params.i("VISO_TYPE", 0) != 0 {
+                        1.0 / 15.0
+                    } else {
+                        0.0
+                    }
                 }
                 Stream::AutopilotVersion => 0.0,
                 _ => match s.group() {
@@ -353,28 +375,32 @@ impl SimServer {
             match e {
                 ApEvent::StatusText(sev, text) => self.send_statustext(sev, &text),
                 ApEvent::MissionCurrent(seq) => self.send(self.mission_current_msg(seq)),
-                ApEvent::ItemReached(seq) => self.send(MavMessage::MISSION_ITEM_REACHED(MISSION_ITEM_REACHED_DATA { seq })),
+                ApEvent::ItemReached(seq) => self.send(MavMessage::MISSION_ITEM_REACHED(
+                    MISSION_ITEM_REACHED_DATA { seq },
+                )),
                 ApEvent::HomeSet => {
                     if let Some(m) = self.build(Stream::HomePosition) {
                         self.send(m);
                     }
                 }
-                ApEvent::CameraShot(c) => self.send(MavMessage::CAMERA_FEEDBACK(CAMERA_FEEDBACK_DATA {
-                    time_usec: (c.t * 1e6) as u64,
-                    lat: c.lla.lat_e7(),
-                    lng: c.lla.lon_e7(),
-                    alt_msl: c.lla.alt as f32,
-                    alt_rel: c.alt_rel as f32,
-                    roll: c.roll.to_degrees() as f32,
-                    pitch: c.pitch.to_degrees() as f32,
-                    yaw: crate::geo::wrap_2pi(c.yaw).to_degrees() as f32,
-                    foc_len: 0.0,
-                    img_idx: c.seq,
-                    target_system: 0,
-                    cam_idx: 0,
-                    flags: CameraFeedbackFlags::CAMERA_FEEDBACK_PHOTO,
-                    completed_captures: c.seq.wrapping_add(1),
-                })),
+                ApEvent::CameraShot(c) => {
+                    self.send(MavMessage::CAMERA_FEEDBACK(CAMERA_FEEDBACK_DATA {
+                        time_usec: (c.t * 1e6) as u64,
+                        lat: c.lla.lat_e7(),
+                        lng: c.lla.lon_e7(),
+                        alt_msl: c.lla.alt as f32,
+                        alt_rel: c.alt_rel as f32,
+                        roll: c.roll.to_degrees() as f32,
+                        pitch: c.pitch.to_degrees() as f32,
+                        yaw: crate::geo::wrap_2pi(c.yaw).to_degrees() as f32,
+                        foc_len: 0.0,
+                        img_idx: c.seq,
+                        target_system: 0,
+                        cam_idx: 0,
+                        flags: CameraFeedbackFlags::CAMERA_FEEDBACK_PHOTO,
+                        completed_captures: c.seq.wrapping_add(1),
+                    }))
+                }
                 ApEvent::Camera(_) => {}
                 ApEvent::ModeChanged(_) | ApEvent::Armed(_) => {
                     if let Some(m) = self.build(Stream::Heartbeat) {
@@ -386,13 +412,19 @@ impl SimServer {
     }
 
     pub fn send_statustext(&mut self, sev: u8, text: &str) {
-        let msg = MavMessage::STATUSTEXT(STATUSTEXT_DATA { severity: severity(sev), text: text.into(), ..Default::default() });
+        let msg = MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+            severity: severity(sev),
+            text: text.into(),
+            ..Default::default()
+        });
         self.send(msg);
     }
 
     fn pump_params(&mut self) {
         for _ in 0..40 {
-            let Some(i) = self.param_queue.pop_front() else { break };
+            let Some(i) = self.param_queue.pop_front() else {
+                break;
+            };
             if let Some(m) = self.param_value(i) {
                 self.send(m);
             }
@@ -412,7 +444,9 @@ impl SimServer {
 
     fn mission_retries(&mut self) {
         let t = self.sim.t;
-        let Some(u) = self.upload.as_mut() else { return };
+        let Some(u) = self.upload.as_mut() else {
+            return;
+        };
         if t - u.last_req > 1.0 {
             u.retries += 1;
             u.last_req = t;
@@ -427,7 +461,11 @@ impl SimServer {
                     ..Default::default()
                 }));
             } else {
-                let (seq, mtype, partner) = (u16::try_from(u.items.len()).unwrap_or(u16::MAX), u.mtype, u.partner);
+                let (seq, mtype, partner) = (
+                    u16::try_from(u.items.len()).unwrap_or(u16::MAX),
+                    u.mtype,
+                    u.partner,
+                );
                 self.request_item(seq, mtype, partner);
             }
         }
@@ -441,10 +479,17 @@ impl SimServer {
             if t + 1e-9 < due {
                 continue;
             }
-            self.next_due.insert(s, if t - due > iv { t + iv } else { due + iv });
+            self.next_due
+                .insert(s, if t - due > iv { t + iv } else { due + iv });
             if matches!(s, Stream::Odometry | Stream::VisionPositionEstimate) {
                 // only forward fresh external-nav data
-                let latest = self.sim.sensors.vio.latest().map(|r| r.t_delivered).unwrap_or(f64::NEG_INFINITY);
+                let latest = self
+                    .sim
+                    .sensors
+                    .vio
+                    .latest()
+                    .map(|r| r.t_delivered)
+                    .unwrap_or(f64::NEG_INFINITY);
                 if latest <= self.last_vio_sent && s == Stream::Odometry {
                     continue;
                 }
@@ -453,7 +498,11 @@ impl SimServer {
                 }
             }
             if let Some(m) = self.build(s) {
-                let comp = if matches!(s, Stream::Odometry | Stream::VisionPositionEstimate) { VIO_COMPID } else { 1 };
+                let comp = if matches!(s, Stream::Odometry | Stream::VisionPositionEstimate) {
+                    VIO_COMPID
+                } else {
+                    1
+                };
                 self.send_from(comp, m);
             }
         }
@@ -479,10 +528,13 @@ impl SimServer {
         let (roll, pitch, yaw) = sim.truth.euler();
         let home = sim.ap.home.unwrap_or(sim.config.home);
         let est_global = sim.est.global();
-        let alt_msl = est_global.map(|g| g.alt).unwrap_or(sim.config.home.alt + sim.truth.height());
+        let alt_msl = est_global
+            .map(|g| g.alt)
+            .unwrap_or(sim.config.home.alt + sim.truth.height());
         Some(match s {
             Stream::Heartbeat => {
-                let mut base = MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED | MavModeFlag::MAV_MODE_FLAG_STABILIZE_ENABLED;
+                let mut base = MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+                    | MavModeFlag::MAV_MODE_FLAG_STABILIZE_ENABLED;
                 if sim.ap.armed {
                     base |= MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED;
                 }
@@ -497,7 +549,11 @@ impl SimServer {
                     mavtype: mav_type(sim),
                     autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
                     base_mode: base,
-                    system_status: if sim.ap.armed { MavState::MAV_STATE_ACTIVE } else { MavState::MAV_STATE_STANDBY },
+                    system_status: if sim.ap.armed {
+                        MavState::MAV_STATE_ACTIVE
+                    } else {
+                        MavState::MAV_STATE_STANDBY
+                    },
                     mavlink_version: 3,
                 })
             }
@@ -537,7 +593,10 @@ impl SimServer {
                     ..Default::default()
                 })
             }
-            Stream::SystemTime => MavMessage::SYSTEM_TIME(SYSTEM_TIME_DATA { time_unix_usec: 1_766_534_400_000_000 + tus, time_boot_ms: tb }),
+            Stream::SystemTime => MavMessage::SYSTEM_TIME(SYSTEM_TIME_DATA {
+                time_unix_usec: 1_766_534_400_000_000 + tus,
+                time_boot_ms: tb,
+            }),
             Stream::GpsRawInt => {
                 let g = sim.sensors.gps;
                 let (lat, lon, alt, fix, sats, eph, vel, cog, hacc) = match g {
@@ -545,14 +604,28 @@ impl SimServer {
                         g.lla.lat_e7(),
                         g.lla.lon_e7(),
                         sat_i32(g.lla.alt * 1000.0),
-                        if g.has_3d_fix() { GpsFixType::GPS_FIX_TYPE_3D_FIX } else { GpsFixType::GPS_FIX_TYPE_NO_FIX },
+                        if g.has_3d_fix() {
+                            GpsFixType::GPS_FIX_TYPE_3D_FIX
+                        } else {
+                            GpsFixType::GPS_FIX_TYPE_NO_FIX
+                        },
                         g.sats,
                         sat_u16(g.hdop * 100.0),
                         sat_u16(g.vel.xy().norm() * 100.0),
                         sat_u16(wrap_2pi(g.vel.y.atan2(g.vel.x)).to_degrees() * 100.0),
                         (g.hacc * 1000.0) as u32,
                     ),
-                    None => (0, 0, 0, GpsFixType::GPS_FIX_TYPE_NO_GPS, 0, u16::MAX, 0, 0, 0),
+                    None => (
+                        0,
+                        0,
+                        0,
+                        GpsFixType::GPS_FIX_TYPE_NO_GPS,
+                        0,
+                        u16::MAX,
+                        0,
+                        0,
+                        0,
+                    ),
                 };
                 MavMessage::GPS_RAW_INT(GPS_RAW_INT_DATA {
                     time_usec: tus,
@@ -751,7 +824,12 @@ impl SimServer {
             }
             Stream::HomePosition => {
                 sim.ap.home?;
-                let local = sim.config.home.ned_to(&home) - sim.est.origin.map(|o| sim.config.home.ned_to(&o)).unwrap_or_default();
+                let local = sim.config.home.ned_to(&home)
+                    - sim
+                        .est
+                        .origin
+                        .map(|o| sim.config.home.ned_to(&o))
+                        .unwrap_or_default();
                 MavMessage::HOME_POSITION(HOME_POSITION_DATA {
                     latitude: home.lat_e7(),
                     longitude: home.lon_e7(),
@@ -768,7 +846,11 @@ impl SimServer {
                 if sim.params.i("VISO_TYPE", 0) == 0 {
                     return None;
                 }
-                let r = if sim.params.i("SIM_SLAM_ENABLE", 0) != 0 { sim.sensors.slam.latest() } else { sim.sensors.vio.latest() }?;
+                let r = if sim.params.i("SIM_SLAM_ENABLE", 0) != 0 {
+                    sim.sensors.slam.latest()
+                } else {
+                    sim.sensors.vio.latest()
+                }?;
                 let usec = (r.t_sample.max(0.0) * 1e6) as u64;
                 if s == Stream::VisionPositionEstimate {
                     if r.quality < 0 {
@@ -854,7 +936,13 @@ impl SimServer {
 
     pub(crate) fn ack(&mut self, command: MavCmd, result: MavResult) {
         let (ts, tc) = self.gcs;
-        self.send(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA { command, result, target_system: ts, target_component: tc, ..Default::default() }));
+        self.send(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+            command,
+            result,
+            target_system: ts,
+            target_component: tc,
+            ..Default::default()
+        }));
     }
 
     pub(crate) fn for_us(&self, target_system: u8) -> bool {
@@ -862,7 +950,10 @@ impl SimServer {
     }
 
     fn handle(&mut self, f: Frame) {
-        let src = (u8::try_from(f.header.system_id).unwrap_or(u8::MAX), f.header.component_id);
+        let src = (
+            u8::try_from(f.header.system_id).unwrap_or(u8::MAX),
+            f.header.component_id,
+        );
         if self.service_handle(&f) {
             return;
         }
@@ -882,27 +973,44 @@ impl SimServer {
                 let idx = if d.param_index >= 0 {
                     Some(d.param_index as usize)
                 } else {
-                    d.param_id.to_str().ok().and_then(|n| self.sim.params.index_of(n))
+                    d.param_id
+                        .to_str()
+                        .ok()
+                        .and_then(|n| self.sim.params.index_of(n))
                 };
                 if let Some(m) = idx.and_then(|i| self.param_value(i)) {
                     self.send(m);
                 }
             }
             MavMessage::PARAM_SET(d) if self.for_us(d.target_system) => {
-                let Ok(name) = d.param_id.to_str() else { return };
+                let Ok(name) = d.param_id.to_str() else {
+                    return;
+                };
                 let name = name.to_string();
                 if self.sim.params.set(&name, d.param_value).is_ok() {
                     self.on_param_changed(&name);
-                    if let Some(m) = self.sim.params.index_of(&name).and_then(|i| self.param_value(i)) {
+                    if let Some(m) = self
+                        .sim
+                        .params
+                        .index_of(&name)
+                        .and_then(|i| self.param_value(i))
+                    {
                         self.send(m);
                     }
                 }
             }
-            MavMessage::MISSION_COUNT(d) if self.for_us(d.target_system) => self.on_mission_count(d, src),
-            MavMessage::MISSION_ITEM_INT(d) if self.for_us(d.target_system) => self.on_mission_item(MissionItem::from_int(&d), src),
-            MavMessage::MISSION_ITEM(d) if self.for_us(d.target_system) => self.on_mission_item(MissionItem::from_float(&d), src),
+            MavMessage::MISSION_COUNT(d) if self.for_us(d.target_system) => {
+                self.on_mission_count(d, src)
+            }
+            MavMessage::MISSION_ITEM_INT(d) if self.for_us(d.target_system) => {
+                self.on_mission_item(MissionItem::from_int(&d), src)
+            }
+            MavMessage::MISSION_ITEM(d) if self.for_us(d.target_system) => {
+                self.on_mission_item(MissionItem::from_float(&d), src)
+            }
             MavMessage::MISSION_REQUEST_LIST(d) if self.for_us(d.target_system) => {
-                let count = u16::try_from(self.sim.missions.get(d.mission_type).len()).unwrap_or(u16::MAX);
+                let count =
+                    u16::try_from(self.sim.missions.get(d.mission_type).len()).unwrap_or(u16::MAX);
                 self.send(MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
                     count,
                     target_system: src.0,
@@ -911,8 +1019,12 @@ impl SimServer {
                     ..Default::default()
                 }));
             }
-            MavMessage::MISSION_REQUEST_INT(d) if self.for_us(d.target_system) => self.send_item(d.seq, d.mission_type, src, true),
-            MavMessage::MISSION_REQUEST(d) if self.for_us(d.target_system) => self.send_item(d.seq, d.mission_type, src, false),
+            MavMessage::MISSION_REQUEST_INT(d) if self.for_us(d.target_system) => {
+                self.send_item(d.seq, d.mission_type, src, true)
+            }
+            MavMessage::MISSION_REQUEST(d) if self.for_us(d.target_system) => {
+                self.send_item(d.seq, d.mission_type, src, false)
+            }
             MavMessage::MISSION_CLEAR_ALL(d) if self.for_us(d.target_system) => {
                 self.sim.missions.clear(d.mission_type);
                 self.mission_ack(src, d.mission_type, MavMissionResult::MAV_MISSION_ACCEPTED);
@@ -924,12 +1036,26 @@ impl SimServer {
             }
             MavMessage::COMMAND_LONG(d) if self.for_us(d.target_system) => {
                 self.gcs = src;
-                let r = self.command(d.command, [d.param1, d.param2, d.param3, d.param4, d.param5, d.param6, d.param7], None);
+                let r = self.command(
+                    d.command,
+                    [
+                        d.param1, d.param2, d.param3, d.param4, d.param5, d.param6, d.param7,
+                    ],
+                    None,
+                );
                 self.ack(d.command, r);
             }
             MavMessage::COMMAND_INT(d) if self.for_us(d.target_system) => {
                 self.gcs = src;
-                let p = [d.param1, d.param2, d.param3, d.param4, e7_to_deg(d.x) as f32, e7_to_deg(d.y) as f32, d.z];
+                let p = [
+                    d.param1,
+                    d.param2,
+                    d.param3,
+                    d.param4,
+                    e7_to_deg(d.x) as f32,
+                    e7_to_deg(d.y) as f32,
+                    d.z,
+                ];
                 let r = self.command(d.command, p, Some((d.frame, d.x, d.y, d.z)));
                 self.ack(d.command, r);
             }
@@ -939,43 +1065,78 @@ impl SimServer {
                 }
             }
             MavMessage::REQUEST_DATA_STREAM(d) if self.for_us(d.target_system) => {
-                let hz = if d.start_stop == 0 { 0.0 } else { f64::from(d.req_message_rate) };
+                let hz = if d.start_stop == 0 {
+                    0.0
+                } else {
+                    f64::from(d.req_message_rate)
+                };
                 for g in group_for_stream_id(d.req_stream_id) {
                     self.set_group_rate(g, hz);
                 }
             }
-            MavMessage::SET_POSITION_TARGET_LOCAL_NED(d) if self.for_us(d.target_system) => self.on_local_target(&d),
+            MavMessage::SET_POSITION_TARGET_LOCAL_NED(d) if self.for_us(d.target_system) => {
+                self.on_local_target(&d)
+            }
             MavMessage::SET_POSITION_TARGET_GLOBAL_INT(d) if self.for_us(d.target_system) => {
                 let tm = d.type_mask;
-                let yaw = (!tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_YAW_IGNORE)).then_some(f64::from(d.yaw));
+                let yaw = (!tm
+                    .contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_YAW_IGNORE))
+                .then_some(f64::from(d.yaw));
                 if !tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_X_IGNORE) {
                     let home = self.sim.ap.home.unwrap_or(self.sim.config.home);
                     let alt = match d.coordinate_frame {
-                        MavFrame::MAV_FRAME_GLOBAL_INT | MavFrame::MAV_FRAME_GLOBAL => f64::from(d.alt),
+                        MavFrame::MAV_FRAME_GLOBAL_INT | MavFrame::MAV_FRAME_GLOBAL => {
+                            f64::from(d.alt)
+                        }
                         _ => home.alt + f64::from(d.alt),
                     };
-                    let _ = self.sim.guided_global(Lla::new(e7_to_deg(d.lat_int), e7_to_deg(d.lon_int), alt), yaw);
+                    let _ = self.sim.guided_global(
+                        Lla::new(e7_to_deg(d.lat_int), e7_to_deg(d.lon_int), alt),
+                        yaw,
+                    );
                 } else if !tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_VX_IGNORE) {
-                    let _ = self.sim.guided_velocity(V3::new(f64::from(d.vx), f64::from(d.vy), f64::from(d.vz)), yaw);
+                    let _ = self.sim.guided_velocity(
+                        V3::new(f64::from(d.vx), f64::from(d.vy), f64::from(d.vz)),
+                        yaw,
+                    );
                 }
             }
             MavMessage::RC_CHANNELS_OVERRIDE(d) if self.for_us(d.target_system) => {
-                self.sim.ap.set_rc_override(&[d.chan1_raw, d.chan2_raw, d.chan3_raw, d.chan4_raw, d.chan5_raw, d.chan6_raw, d.chan7_raw, d.chan8_raw]);
+                self.sim.ap.set_rc_override(&[
+                    d.chan1_raw,
+                    d.chan2_raw,
+                    d.chan3_raw,
+                    d.chan4_raw,
+                    d.chan5_raw,
+                    d.chan6_raw,
+                    d.chan7_raw,
+                    d.chan8_raw,
+                ]);
                 self.check_rc_source_switch();
             }
             MavMessage::MANUAL_CONTROL(d) if self.for_us(d.target) => {
                 let pwm = |v: i16| sat_u16(1500.0 + f64::from(v) / 2.0);
                 let thr = sat_u16(1000.0 + f64::from(d.z));
-                self.sim.ap.set_rc_override(&[pwm(d.y), pwm(d.x), thr, pwm(d.r)]);
+                self.sim
+                    .ap
+                    .set_rc_override(&[pwm(d.y), pwm(d.x), thr, pwm(d.r)]);
             }
             MavMessage::SET_GPS_GLOBAL_ORIGIN(d) if self.for_us(d.target_system) => {
-                self.sim.set_ekf_origin(Lla::new(e7_to_deg(d.latitude), e7_to_deg(d.longitude), f64::from(d.altitude) / 1000.0));
+                self.sim.set_ekf_origin(Lla::new(
+                    e7_to_deg(d.latitude),
+                    e7_to_deg(d.longitude),
+                    f64::from(d.altitude) / 1000.0,
+                ));
                 if let Some(m) = self.build(Stream::GpsGlobalOrigin) {
                     self.send(m);
                 }
             }
             MavMessage::TIMESYNC(d) if d.tc1 == 0 => {
-                self.send(MavMessage::TIMESYNC(TIMESYNC_DATA { tc1: (self.sim.t * 1e9) as i64, ts1: d.ts1, ..Default::default() }));
+                self.send(MavMessage::TIMESYNC(TIMESYNC_DATA {
+                    tc1: (self.sim.t * 1e9) as i64,
+                    ts1: d.ts1,
+                    ..Default::default()
+                }));
             }
             _ => {}
         }
@@ -990,8 +1151,16 @@ impl SimServer {
             }
         }
         let Some(ch) = chosen else { return };
-        let Some(&pwm) = self.sim.ap.rc.get(ch - 1) else { return };
-        let set = if pwm < 1200 { 1 } else if pwm > 1800 { 3 } else { 2 };
+        let Some(&pwm) = self.sim.ap.rc.get(ch - 1) else {
+            return;
+        };
+        let set = if pwm < 1200 {
+            1
+        } else if pwm > 1800 {
+            3
+        } else {
+            2
+        };
         if set != self.sim.est.active_set {
             self.sim.set_source_set(set);
         }
@@ -1012,22 +1181,33 @@ impl SimServer {
 
     fn on_local_target(&mut self, d: &SET_POSITION_TARGET_LOCAL_NED_DATA) {
         let tm = d.type_mask;
-        let yaw = (!tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_YAW_IGNORE)).then_some(f64::from(d.yaw));
+        let yaw = (!tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_YAW_IGNORE))
+            .then_some(f64::from(d.yaw));
         let (_, _, cur_yaw) = self.sim.truth.euler();
-        let rot = |v: V3| V3::new(v.x * cur_yaw.cos() - v.y * cur_yaw.sin(), v.x * cur_yaw.sin() + v.y * cur_yaw.cos(), v.z);
+        let rot = |v: V3| {
+            V3::new(
+                v.x * cur_yaw.cos() - v.y * cur_yaw.sin(),
+                v.x * cur_yaw.sin() + v.y * cur_yaw.cos(),
+                v.z,
+            )
+        };
         let p = V3::new(f64::from(d.x), f64::from(d.y), f64::from(d.z));
         let v = V3::new(f64::from(d.vx), f64::from(d.vy), f64::from(d.vz));
         if !tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_X_IGNORE) {
             let local_now = self.sim.est.local_ned();
             let target = match d.coordinate_frame {
                 MavFrame::MAV_FRAME_LOCAL_OFFSET_NED => local_now + p,
-                MavFrame::MAV_FRAME_BODY_NED | MavFrame::MAV_FRAME_BODY_OFFSET_NED | MavFrame::MAV_FRAME_BODY_FRD => local_now + rot(p),
+                MavFrame::MAV_FRAME_BODY_NED
+                | MavFrame::MAV_FRAME_BODY_OFFSET_NED
+                | MavFrame::MAV_FRAME_BODY_FRD => local_now + rot(p),
                 _ => p,
             };
             let _ = self.sim.guided_local(target, yaw);
         } else if !tm.contains(PositionTargetTypemask::POSITION_TARGET_TYPEMASK_VX_IGNORE) {
             let vel = match d.coordinate_frame {
-                MavFrame::MAV_FRAME_BODY_NED | MavFrame::MAV_FRAME_BODY_OFFSET_NED | MavFrame::MAV_FRAME_BODY_FRD => rot(v),
+                MavFrame::MAV_FRAME_BODY_NED
+                | MavFrame::MAV_FRAME_BODY_OFFSET_NED
+                | MavFrame::MAV_FRAME_BODY_FRD => rot(v),
                 _ => v,
             };
             let _ = self.sim.guided_velocity(vel, yaw);
@@ -1035,16 +1215,31 @@ impl SimServer {
     }
 
     fn mission_ack(&mut self, to: (u8, u8), mtype: MavMissionType, r: MavMissionResult) {
-        self.send(MavMessage::MISSION_ACK(MISSION_ACK_DATA { target_system: to.0, target_component: to.1, mavtype: r, mission_type: mtype, ..Default::default() }));
+        self.send(MavMessage::MISSION_ACK(MISSION_ACK_DATA {
+            target_system: to.0,
+            target_component: to.1,
+            mavtype: r,
+            mission_type: mtype,
+            ..Default::default()
+        }));
     }
 
     fn request_item(&mut self, seq: u16, mtype: MavMissionType, to: (u8, u8)) {
-        self.send(MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA { seq, target_system: to.0, target_component: to.1, mission_type: mtype }));
+        self.send(MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {
+            seq,
+            target_system: to.0,
+            target_component: to.1,
+            mission_type: mtype,
+        }));
     }
 
     fn on_mission_count(&mut self, d: MISSION_COUNT_DATA, src: (u8, u8)) {
         if d.mission_type == MavMissionType::MAV_MISSION_TYPE_ALL {
-            self.mission_ack(src, d.mission_type, MavMissionResult::MAV_MISSION_UNSUPPORTED);
+            self.mission_ack(
+                src,
+                d.mission_type,
+                MavMissionResult::MAV_MISSION_UNSUPPORTED,
+            );
             return;
         }
         if d.count == 0 {
@@ -1052,14 +1247,23 @@ impl SimServer {
             self.mission_ack(src, d.mission_type, MavMissionResult::MAV_MISSION_ACCEPTED);
             return;
         }
-        self.upload = Some(Upload { mtype: d.mission_type, count: d.count, items: Vec::new(), last_req: self.sim.t, retries: 0, partner: src });
+        self.upload = Some(Upload {
+            mtype: d.mission_type,
+            count: d.count,
+            items: Vec::new(),
+            last_req: self.sim.t,
+            retries: 0,
+            partner: src,
+        });
         self.request_item(0, d.mission_type, src);
     }
 
     fn on_mission_item(&mut self, item: MissionItem, src: (u8, u8)) {
         // GCS_MAVLINK::handle_mission_item_int: current = 2 is a guided "fly to here" target and
         // current = 3 an altitude change; both are handled outside any upload.
-        if item.mission_type == MavMissionType::MAV_MISSION_TYPE_MISSION && (item.current == 2 || item.current == 3) {
+        if item.mission_type == MavMissionType::MAV_MISSION_TYPE_MISSION
+            && (item.current == 2 || item.current == 3)
+        {
             let r = self.guided_mission_item(&item);
             self.mission_ack(src, item.mission_type, r);
             return;
@@ -1096,28 +1300,50 @@ impl SimServer {
 
     fn guided_mission_item(&mut self, item: &MissionItem) -> MavMissionResult {
         let home = self.sim.ap.home.unwrap_or(self.sim.config.home);
-        let Some(loc) = item.location(&home) else { return MavMissionResult::MAV_MISSION_UNSUPPORTED_FRAME };
+        let Some(loc) = item.location(&home) else {
+            return MavMissionResult::MAV_MISSION_UNSUPPORTED_FRAME;
+        };
         if item.current == 3 {
             // handle_change_alt_request: keep the horizontal target, change altitude
             let cur = self.sim.est.global().unwrap_or(home);
-            let target = self.sim.nav_target().map(|t| self.sim.config.home.offset(&t)).unwrap_or(cur);
+            let target = self
+                .sim
+                .nav_target()
+                .map(|t| self.sim.config.home.offset(&t))
+                .unwrap_or(cur);
             if self.sim.ap.mode == Mode::Guided {
-                let _ = self.sim.guided_global(Lla::new(target.lat, target.lon, loc.alt), None);
+                let _ = self
+                    .sim
+                    .guided_global(Lla::new(target.lat, target.lon, loc.alt), None);
             }
             return MavMissionResult::MAV_MISSION_ACCEPTED;
         }
         // handle_guided_request: Plane switches to GUIDED itself; the others need GUIDED already
-        if self.sim.ap.mode != Mode::Guided && (self.sim.config.kind != VehicleKind::Plane || self.sim.set_mode(Mode::Guided).is_err()) {
+        if self.sim.ap.mode != Mode::Guided
+            && (self.sim.config.kind != VehicleKind::Plane
+                || self.sim.set_mode(Mode::Guided).is_err())
+        {
             return MavMissionResult::MAV_MISSION_ERROR;
         }
-        if self.sim.guided_global(loc, None).is_ok() { MavMissionResult::MAV_MISSION_ACCEPTED } else { MavMissionResult::MAV_MISSION_ERROR }
+        if self.sim.guided_global(loc, None).is_ok() {
+            MavMissionResult::MAV_MISSION_ACCEPTED
+        } else {
+            MavMissionResult::MAV_MISSION_ERROR
+        }
     }
 
     fn send_item(&mut self, seq: u16, mtype: MavMissionType, to: (u8, u8), int: bool) {
         match self.sim.missions.get(mtype).get(usize::from(seq)).copied() {
             Some(mut it) => {
-                it.current = u8::from(mtype == MavMissionType::MAV_MISSION_TYPE_MISSION && seq == self.sim.ap.mission_current());
-                let m = if int { MavMessage::MISSION_ITEM_INT(it.to_int(to.0, to.1)) } else { MavMessage::MISSION_ITEM(it.to_float(to.0, to.1)) };
+                it.current = u8::from(
+                    mtype == MavMissionType::MAV_MISSION_TYPE_MISSION
+                        && seq == self.sim.ap.mission_current(),
+                );
+                let m = if int {
+                    MavMessage::MISSION_ITEM_INT(it.to_int(to.0, to.1))
+                } else {
+                    MavMessage::MISSION_ITEM(it.to_float(to.0, to.1))
+                };
                 self.send(m);
             }
             None => self.mission_ack(to, mtype, MavMissionResult::MAV_MISSION_INVALID_SEQUENCE),
@@ -1125,20 +1351,37 @@ impl SimServer {
     }
 
     /// Execute a command; returns the MAV_RESULT.
-    fn command(&mut self, cmd: MavCmd, p: [f32; 7], int: Option<(MavFrame, i32, i32, f32)>) -> MavResult {
+    fn command(
+        &mut self,
+        cmd: MavCmd,
+        p: [f32; 7],
+        int: Option<(MavFrame, i32, i32, f32)>,
+    ) -> MavResult {
         if let Some(r) = self.service_command(cmd, p) {
             return r;
         }
-        let ok = |r: Result<(), String>| if r.is_ok() { MavResult::MAV_RESULT_ACCEPTED } else { MavResult::MAV_RESULT_FAILED };
+        let ok = |r: Result<(), String>| {
+            if r.is_ok() {
+                MavResult::MAV_RESULT_ACCEPTED
+            } else {
+                MavResult::MAV_RESULT_FAILED
+            }
+        };
         match cmd {
             MavCmd::MAV_CMD_COMPONENT_ARM_DISARM => {
                 let force = (p[1] - FORCE_MAGIC).abs() < 0.5;
-                if p[0] > 0.5 { ok(self.sim.arm(force)) } else { ok(self.sim.disarm(force)) }
+                if p[0] > 0.5 {
+                    ok(self.sim.arm(force))
+                } else {
+                    ok(self.sim.disarm(force))
+                }
             }
-            MavCmd::MAV_CMD_DO_SET_MODE => match Mode::from_custom(self.sim.config.kind, p[1].max(0.0) as u32) {
-                Some(m) => ok(self.sim.set_mode(m)),
-                None => MavResult::MAV_RESULT_UNSUPPORTED,
-            },
+            MavCmd::MAV_CMD_DO_SET_MODE => {
+                match Mode::from_custom(self.sim.config.kind, p[1].max(0.0) as u32) {
+                    Some(m) => ok(self.sim.set_mode(m)),
+                    None => MavResult::MAV_RESULT_UNSUPPORTED,
+                }
+            }
             MavCmd::MAV_CMD_NAV_TAKEOFF => ok(self.sim.takeoff(f64::from(p[6]))),
             MavCmd::MAV_CMD_NAV_LAND => ok(self.sim.set_mode(Mode::Land)),
             MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH => ok(self.sim.set_mode(Mode::Rtl)),
@@ -1158,7 +1401,9 @@ impl SimServer {
                 }
             }
             MavCmd::MAV_CMD_DO_REPOSITION => {
-                let Some((frame, x, y, z)) = int else { return MavResult::MAV_RESULT_COMMAND_INT_ONLY };
+                let Some((frame, x, y, z)) = int else {
+                    return MavResult::MAV_RESULT_COMMAND_INT_ONLY;
+                };
                 if self.sim.ap.mode != Mode::Guided && self.sim.set_mode(Mode::Guided).is_err() {
                     return MavResult::MAV_RESULT_FAILED;
                 }
@@ -1167,7 +1412,9 @@ impl SimServer {
                     MavFrame::MAV_FRAME_GLOBAL | MavFrame::MAV_FRAME_GLOBAL_INT => f64::from(z),
                     _ => home.alt + f64::from(z),
                 };
-                ok(self.sim.guided_global(Lla::new(e7_to_deg(x), e7_to_deg(y), alt), None))
+                ok(self
+                    .sim
+                    .guided_global(Lla::new(e7_to_deg(x), e7_to_deg(y), alt), None))
             }
             MavCmd::MAV_CMD_DO_SET_HOME => {
                 if p[0] > 0.5 {
@@ -1179,32 +1426,40 @@ impl SimServer {
                         None => MavResult::MAV_RESULT_FAILED,
                     }
                 } else {
-                    self.sim.ap.set_home(Lla::new(f64::from(p[4]), f64::from(p[5]), f64::from(p[6])));
+                    self.sim.ap.set_home(Lla::new(
+                        f64::from(p[4]),
+                        f64::from(p[5]),
+                        f64::from(p[6]),
+                    ));
                     MavResult::MAV_RESULT_ACCEPTED
                 }
             }
-            MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL => match Stream::from_message_id(p[0].max(0.0) as u32) {
-                Some(s) => {
-                    let us = p[1];
-                    if us < 0.0 {
-                        self.overrides.insert(s, 0.0);
-                    } else if us == 0.0 {
-                        self.overrides.remove(&s);
-                    } else {
-                        self.overrides.insert(s, f64::from(us) / 1e6);
+            MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL => {
+                match Stream::from_message_id(p[0].max(0.0) as u32) {
+                    Some(s) => {
+                        let us = p[1];
+                        if us < 0.0 {
+                            self.overrides.insert(s, 0.0);
+                        } else if us == 0.0 {
+                            self.overrides.remove(&s);
+                        } else {
+                            self.overrides.insert(s, f64::from(us) / 1e6);
+                        }
+                        self.next_due.insert(s, self.sim.t);
+                        MavResult::MAV_RESULT_ACCEPTED
                     }
-                    self.next_due.insert(s, self.sim.t);
-                    MavResult::MAV_RESULT_ACCEPTED
+                    None => MavResult::MAV_RESULT_UNSUPPORTED,
                 }
-                None => MavResult::MAV_RESULT_UNSUPPORTED,
-            },
-            MavCmd::MAV_CMD_REQUEST_MESSAGE => match Stream::from_message_id(p[0].max(0.0) as u32).and_then(|s| self.build(s)) {
-                Some(m) => {
-                    self.send(m);
-                    MavResult::MAV_RESULT_ACCEPTED
+            }
+            MavCmd::MAV_CMD_REQUEST_MESSAGE => {
+                match Stream::from_message_id(p[0].max(0.0) as u32).and_then(|s| self.build(s)) {
+                    Some(m) => {
+                        self.send(m);
+                        MavResult::MAV_RESULT_ACCEPTED
+                    }
+                    None => MavResult::MAV_RESULT_UNSUPPORTED,
                 }
-                None => MavResult::MAV_RESULT_UNSUPPORTED,
-            },
+            }
             MavCmd::MAV_CMD_REQUEST_AUTOPILOT_CAPABILITIES => {
                 if let Some(m) = self.build(Stream::AutopilotVersion) {
                     self.send(m);
@@ -1220,7 +1475,11 @@ impl SimServer {
             },
             MavCmd::MAV_CMD_SET_EKF_SOURCE_SET => {
                 let set = p[0].round();
-                if (1.0..=3.0).contains(&set) && self.sim.set_source_set(set as u8) { MavResult::MAV_RESULT_ACCEPTED } else { MavResult::MAV_RESULT_DENIED }
+                if (1.0..=3.0).contains(&set) && self.sim.set_source_set(set as u8) {
+                    MavResult::MAV_RESULT_ACCEPTED
+                } else {
+                    MavResult::MAV_RESULT_DENIED
+                }
             }
             MavCmd::MAV_CMD_DO_FENCE_ENABLE => {
                 self.sim.ap.fence_enabled_cmd = Some(p[0] > 0.5);
@@ -1234,7 +1493,9 @@ impl SimServer {
                 let target = self.sim.est.local_ned();
                 ok(self.sim.guided_local(target, Some(yaw)))
             }
-            MavCmd::MAV_CMD_DO_SET_SERVO | MavCmd::MAV_CMD_DO_SET_RELAY => MavResult::MAV_RESULT_ACCEPTED,
+            MavCmd::MAV_CMD_DO_SET_SERVO | MavCmd::MAV_CMD_DO_SET_RELAY => {
+                MavResult::MAV_RESULT_ACCEPTED
+            }
             MavCmd::MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN => {
                 if self.sim.ap.armed {
                     MavResult::MAV_RESULT_DENIED
@@ -1253,8 +1514,16 @@ impl SimServer {
         let snapshot = Arc::new(RwLock::new(SimSnapshot::default()));
         let (tx, rx) = crossbeam_channel::unbounded();
         let (s2, snap2) = (stop.clone(), snapshot.clone());
-        let thread = std::thread::Builder::new().name("mp-sim".into()).spawn(move || run_realtime(self, s2, rx, snap2)).ok();
-        ServerHandle { stop, thread, control: tx, snapshot }
+        let thread = std::thread::Builder::new()
+            .name("mp-sim".into())
+            .spawn(move || run_realtime(self, s2, rx, snap2))
+            .ok();
+        ServerHandle {
+            stop,
+            thread,
+            control: tx,
+            snapshot,
+        }
     }
 
     /// Current snapshot for UIs.
@@ -1300,7 +1569,12 @@ impl SimServer {
     }
 }
 
-fn run_realtime(mut server: SimServer, stop: Arc<AtomicBool>, rx: Receiver<SimControl>, snap: Arc<RwLock<SimSnapshot>>) {
+fn run_realtime(
+    mut server: SimServer,
+    stop: Arc<AtomicBool>,
+    rx: Receiver<SimControl>,
+    snap: Arc<RwLock<SimSnapshot>>,
+) {
     let tick = 0.02;
     let mut paused = false;
     let start = Instant::now();
