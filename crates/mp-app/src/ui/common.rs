@@ -285,6 +285,10 @@ pub enum FilePurpose {
     SaveFence,
     SikFirmware,
     CanFirmware(u8),
+    ScriptUpload,
+    GeotagLog,
+    GeotagFolder,
+    GeotagExport,
 }
 
 #[derive(Debug)]
@@ -360,6 +364,19 @@ impl FileDialogs {
             let d = dialog(filters);
             let p = if save { d.set_file_name(&name).save_file() } else { d.pick_file() };
             if let Some(path) = p {
+                let _ = tx.send(FileResult::Picked { purpose, path });
+            }
+        });
+    }
+
+    /// Pick a folder (result is `Picked`).
+    pub fn pick_folder(&self, purpose: FilePurpose) {
+        if !self.enabled {
+            return;
+        }
+        let tx = self.tx.clone();
+        let _ = std::thread::Builder::new().name("folder-pick".into()).spawn(move || {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
                 let _ = tx.send(FileResult::Picked { purpose, path });
             }
         });

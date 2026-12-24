@@ -19,11 +19,12 @@ pub enum Tab {
     Simulation,
     GnssDenied,
     Logs,
+    Tools,
     Help,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::Data, Tab::Plan, Tab::Setup, Tab::Config, Tab::Simulation, Tab::GnssDenied, Tab::Logs, Tab::Help];
+    pub const ALL: [Tab; 9] = [Tab::Data, Tab::Plan, Tab::Setup, Tab::Config, Tab::Simulation, Tab::GnssDenied, Tab::Logs, Tab::Tools, Tab::Help];
     pub fn label(self) -> &'static str {
         match self {
             Tab::Data => "DATA",
@@ -33,6 +34,7 @@ impl Tab {
             Tab::Simulation => "SIMULATION",
             Tab::GnssDenied => "GNSS-DENIED",
             Tab::Logs => "LOGS",
+            Tab::Tools => "TOOLS",
             Tab::Help => "HELP",
         }
     }
@@ -45,6 +47,7 @@ impl Tab {
             Tab::Simulation => "🖥",
             Tab::GnssDenied => "📡",
             Tab::Logs => "📄",
+            Tab::Tools => "🛠",
             Tab::Help => "❓",
         }
     }
@@ -84,6 +87,7 @@ pub struct MpApp {
     pub gnss: gnss::GnssState,
     pub logs: logs::LogsState,
     pub help: help::HelpState,
+    pub tools: crate::ui::tools::ToolsState,
     was_connected: bool,
     theme_applied: bool,
     want_tiles: bool,
@@ -113,6 +117,7 @@ impl MpApp {
             gnss: gnss::GnssState::new(&settings),
             logs: logs::LogsState::default(),
             help: help::HelpState::default(),
+            tools: crate::ui::tools::ToolsState::default(),
             settings,
             store,
             settings_changed_at: None,
@@ -235,6 +240,7 @@ impl MpApp {
             P::PlayTlog => data::on_file(self, r),
             P::FloorPlan => gnss::on_file(self, r),
             P::SikFirmware | P::CanFirmware(_) => crate::ui::hardware::on_file(self, r),
+            P::ScriptUpload | P::GeotagLog | P::GeotagFolder | P::GeotagExport => crate::ui::tools::on_file(self, r),
             _ => {}
         }
     }
@@ -242,7 +248,7 @@ impl MpApp {
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let typing = ctx.egui_wants_keyboard_input();
         let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
-        let tabs = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8];
+        let tabs = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
         for (i, k) in tabs.iter().enumerate() {
             if pressed(Modifiers::COMMAND, *k) {
                 if let Some(t) = Tab::ALL.get(i) {
@@ -252,6 +258,10 @@ impl MpApp {
         }
         if pressed(Modifiers::NONE, Key::F1) {
             self.tab = Tab::Help;
+        }
+        // Mission Planner's Ctrl-F opens the hidden tools menu
+        if pressed(Modifiers::COMMAND, Key::F) {
+            self.tab = Tab::Tools;
         }
         if typing {
             return;
@@ -348,6 +358,7 @@ impl MpApp {
                 Tab::Simulation => sim::show(ui, self),
                 Tab::GnssDenied => gnss::show(ui, self),
                 Tab::Logs => logs::show(ui, self),
+                Tab::Tools => crate::ui::tools::show(ui, self),
                 Tab::Help => help::show(ui, self),
             });
             self.guard = guard;

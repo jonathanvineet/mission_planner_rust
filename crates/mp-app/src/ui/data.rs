@@ -249,7 +249,8 @@ fn quick(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
             app.settings.quick_fields.push("alt".into());
         }
     });
-    let values = v.named_values();
+    let mut values = v.named_values();
+    values.extend(app.snap.quick.named_values());
     let names: Vec<&'static str> = values.iter().map(|n| n.name).collect();
     let cols = 2;
     let mut remove = None;
@@ -294,6 +295,7 @@ pub fn quick_value(units: crate::units::Units, name: &str, value: f64, unit: &'s
         "m" if name.contains("alt") || name == "rangefinder" => (format!("{:.2}", units.altitude.from_m(value)), units.altitude.suffix()),
         "m" => (format!("{:.2}", units.distance.from_m(value)), units.distance.suffix()),
         "m/s" => (format!("{:.2}", units.speed.from_mps(value)), units.speed.suffix()),
+        "s" if name.contains("time") => (crate::units::format_duration(value), ""),
         _ if name == "lat" || name == "lng" => (format!("{value:.7}"), unit),
         _ => (format!("{value:.2}"), unit),
     }
@@ -558,12 +560,18 @@ fn scripts(ui: &mut Ui, app: &mut MpApp) {
         if ui.button("⟳ Refresh").clicked() {
             app.send(Command::RefreshScripts);
         }
+        if ui.button("⬆ Upload…").on_hover_text("Upload a .lua file to /APM/scripts").clicked() {
+            app.files.pick(common::FilePurpose::ScriptUpload, false, "", crate::ui::tools::LUA_FILTERS);
+        }
+        if ui.button("↻ Restart scripting").on_hover_text("MAV_CMD_SCRIPTING restart: reloads every script").clicked() {
+            app.send(Command::RestartScripting);
+        }
     });
     let scripts = app.snap.scripts.clone();
     if scripts.is_empty() {
         ui.label(RichText::new("No scripts").color(MUTED));
     }
-    egui::Grid::new("scripts").num_columns(3).striped(true).show(ui, |ui| {
+    egui::Grid::new("scripts").num_columns(4).striped(true).show(ui, |ui| {
         for s in scripts {
             ui.vertical(|ui| {
                 ui.label(RichText::new(&s.name).strong());
@@ -576,6 +584,9 @@ fn scripts(ui: &mut Ui, app: &mut MpApp) {
                 }
             } else if common::action_button(ui, "Run").clicked() {
                 app.send(Command::RunScript(s.name.clone()));
+            }
+            if ui.small_button("🗑").on_hover_text("Delete from the vehicle").clicked() {
+                app.ask("Delete script?", format!("Delete /APM/scripts/{} from the vehicle?", s.name), vec![Command::DeleteScript(s.name.clone())]);
             }
             ui.end_row();
         }

@@ -479,3 +479,101 @@ fn speech_hook_receives_announcements() {
     h.advance(1.0);
     assert!(!rec.0.lock().map(|v| v.iter().any(|s| s == "Mode RTL")).unwrap_or(true));
 }
+
+#[test]
+fn tools_pages_flow() {
+    use super::tools::ToolsPage;
+    use crate::backend::{Formation, GeotagMatch, NmeaSource};
+    let mut h = Harness::connected();
+    // Ctrl+F opens TOOLS, like Mission Planner's hidden menu
+    h.app.tab = Tab::Data;
+    h.key(Modifiers::COMMAND, Key::F);
+    assert_eq!(h.app.tab, Tab::Tools);
+    for p in ToolsPage::ALL {
+        h.app.tools.page = p;
+        h.frames(2);
+    }
+    // inspector: filter + expand + pause
+    h.app.tools.page = ToolsPage::Inspector;
+    h.advance(1.0);
+    assert!(h.app.snap.inspector.entries.len() > 10);
+    h.app.tools.inspector_filter = "GLOBAL_POSITION".into();
+    let e = h.app.snap.inspector.filtered(&h.app.tools.inspector_filter)[0].clone();
+    h.app.tools.inspector_open.push((e.sysid, e.compid, e.msgid));
+    h.frames(2);
+    h.app.send(Command::InspectorPause(true));
+    h.advance(0.5);
+    assert!(h.app.snap.inspector.paused);
+    // follow-me over UDP
+    h.app.tools.page = ToolsPage::FollowMe;
+    h.app.tools.follow_udp = true;
+    h.app.tools.follow.offset_e_m = 8.0;
+    let cfg = h.app.tools.follow_config();
+    assert_eq!(cfg.source, NmeaSource::Udp { port: 10110 });
+    h.app.send(Command::FollowMeStart(cfg));
+    h.advance(3.0);
+    assert!(h.app.snap.follow_me.active && h.app.snap.follow_me.targets_sent > 0);
+    h.app.send(Command::FollowMeStop);
+    h.advance(0.3);
+    assert!(!h.app.snap.follow_me.active);
+    // swarm
+    h.app.tools.page = ToolsPage::Swarm;
+    assert_eq!(h.app.snap.swarm.vehicles.len(), 4);
+    h.app.send(Command::SwarmSetFormation { formation: Formation::Ring, spacing_m: 15.0 });
+    h.app.send(Command::SwarmSetLeader(h.app.snap.vehicle.sysid));
+    h.app.send(Command::SwarmArmAll(true));
+    h.app.send(Command::SwarmTakeoffAll(12.0));
+    h.app.send(Command::SwarmFollow(true));
+    h.advance(2.0);
+    let s = &h.app.snap.swarm;
+    assert_eq!((s.formation, s.spacing_m, s.following), (Formation::Ring, 15.0, true));
+    assert!(s.vehicles.iter().filter(|v| v.sysid != h.app.snap.vehicle.sysid).all(|v| v.armed && v.slot_error_m.is_some()));
+    // geotag: files picked via the dialog plumbing, then match + offset
+    h.app.tools.page = ToolsPage::Geotag;
+    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::GeotagLog, path: "flight.bin".into() });
+    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::GeotagFolder, path: "/photos".into() });
+    h.frames(1);
+    assert_eq!(h.app.tools.geotag_log, "flight.bin");
+    h.app.send(Command::GeotagLoad { log: h.app.tools.geotag_log.clone(), folder: h.app.tools.geotag_folder.clone() });
+    h.advance(1.0);
+    assert_eq!(h.app.snap.geotag.photos, 24);
+    h.app.send(Command::GeotagSetMode(GeotagMatch::ByTrack));
+    h.app.send(Command::GeotagEstimateOffset);
+    h.advance(0.5);
+    assert!(h.app.snap.geotag.rows.iter().all(|r| r.matched));
+    // terrain server
+    h.app.tools.page = ToolsPage::Terrain;
+    h.advance(4.0);
+    assert!(h.app.snap.terrain.requests_served > 0);
+    h.app.send(Command::TerrainServerEnable(false));
+    h.advance(0.3);
+    assert!(!h.app.snap.terrain.enabled);
+}
+
+#[test]
+fn quick_derived_values_and_script_commands() {
+    let mut h = Harness::connected();
+    h.advance(20.0);
+    let q = h.app.snap.quick;
+    assert!(q.time_in_air_s > 0.0 && q.mah_used > 0.0 && q.distance_travelled_m > 0.0);
+    let names: Vec<&str> = q.named_values().iter().map(|n| n.name).collect();
+    assert!(names.contains(&"dist_to_home") && names.contains(&"battery_time_left"));
+    h.app.tab = Tab::Data;
+    h.app.data.lower = data::LowerTab::Quick;
+    h.app.settings.quick_fields = vec!["mah_used".into(), "battery_time_left".into(), "dist_to_wp".into()];
+    h.frames(2);
+    assert_eq!(data::quick_value(h.app.settings.units, "battery_time_left", 754.0, "s").0, "12:34");
+    // scripts: upload, restart, delete
+    h.app.data.lower = data::LowerTab::Scripts;
+    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::ScriptUpload, path: "/tmp/terrain_warn.lua".into() });
+    h.frames(1);
+    h.advance(0.3);
+    assert!(h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua" && !s.running));
+    h.app.send(Command::RestartScripting);
+    h.advance(0.3);
+    assert!(h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua" && s.running));
+    h.app.send(Command::DeleteScript("terrain_warn.lua".into()));
+    h.advance(0.3);
+    assert!(!h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua"));
+    h.frames(2);
+}
