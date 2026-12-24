@@ -84,22 +84,8 @@ impl Default for MissionItem {
     }
 }
 
-/// Plain waypoint row (same layout as `mp-geo::waypoint_file::WpRow`; lat/lon degrees, alt metres).
-#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-pub struct WpRow {
-    pub seq: u16,
-    pub current: bool,
-    pub frame: u8,
-    pub command: u16,
-    pub p1: f32,
-    pub p2: f32,
-    pub p3: f32,
-    pub p4: f32,
-    pub lat: f64,
-    pub lon: f64,
-    pub alt: f32,
-    pub autocontinue: bool,
-}
+/// Plain waypoint row (lat/lon degrees, alt metres) — the shared `mp-geo` contract struct.
+pub use mp_geo::WpRow;
 
 /// Frames whose x/y are local metres (scaled 1e4 in the INT messages) rather than lat/lon.
 pub fn is_local_frame(f: MavFrame) -> bool {
