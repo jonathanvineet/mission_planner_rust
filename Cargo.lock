@@ -3045,6 +3045,7 @@ dependencies = [
  "mavlink",
  "mp-geo",
  "mp-mavlink",
+ "mp-sim",
  "parking_lot 0.13.0",
  "proptest",
  "quick-xml 0.38.4",
