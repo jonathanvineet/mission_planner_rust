@@ -1,0 +1,186 @@
+//! Slippy-map helpers on top of `walkers` (OSM tiles, works offline with a plain background).
+
+use super::common::{DARKER, MP_GREEN};
+use egui::{Align2, Color32, FontId, Pos2, Response, Shape, Stroke, Ui, pos2, vec2};
+use walkers::{HttpTiles, Map, MapMemory, Projector, Tiles, lat_lon};
+
+pub struct MapView {
+    pub memory: MapMemory,
+    pub follow: bool,
+}
+
+impl Default for MapView {
+    fn default() -> Self {
+        let mut memory = MapMemory::default();
+        let _ = memory.set_zoom(17.0);
+        MapView { memory, follow: true }
+    }
+}
+
+/// Create the OSM tile layer with an on-disk cache in the OS cache dir.
+pub fn make_tiles(ctx: &egui::Context) -> HttpTiles {
+    let opts = walkers::HttpOptions {
+        cache: crate::settings::cache_dir().map(|d| d.join("tiles")),
+        user_agent: Some(walkers::HeaderValue::from_static("MissionPlannerRS/0.1 (ground control station)")),
+        ..Default::default()
+    };
+    HttpTiles::with_options(walkers::sources::OpenStreetMap, opts, ctx.clone())
+}
+
+/// Shows the map filling the available space and lets `add` draw overlays / handle input.
+/// `my_pos` is what the map follows when `view.follow` is on (usually the vehicle).
+pub fn show<R>(
+    ui: &mut Ui,
+    tiles: Option<&mut HttpTiles>,
+    view: &mut MapView,
+    my_pos: (f64, f64),
+    add: impl FnOnce(&mut Ui, &Response, &Projector) -> R,
+) -> (Response, R) {
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0x20, 0x24, 0x2A));
+    if view.follow {
+        view.memory.follow_my_position();
+    } else if view.memory.detached().is_none() {
+        view.memory.center_at(lat_lon(my_pos.0, my_pos.1));
+    }
+    let tiles_dyn: Option<&mut dyn Tiles> = match tiles {
+        Some(t) => Some(t),
+        None => None,
+    };
+    let online = tiles_dyn.is_some();
+    let inner = Map::new(tiles_dyn, &mut view.memory, lat_lon(my_pos.0, my_pos.1))
+        .zoom_with_ctrl(false)
+        .double_click_to_zoom(true)
+        .show(ui, |ui, resp, proj, _mem| {
+            draw_grid(ui, proj, resp.rect);
+            add(ui, resp, proj)
+        });
+    // dragging the map detaches it from the vehicle
+    if inner.response.dragged() {
+        view.follow = false;
+    }
+    let r = inner.response.rect;
+    // zoom buttons & attribution
+    let p = ui.painter_at(r);
+    let attrib = if online { "© OpenStreetMap contributors" } else { "offline – no tiles" };
+    p.text(r.right_bottom() - vec2(6.0, 4.0), Align2::RIGHT_BOTTOM, attrib, FontId::proportional(10.0), Color32::from_gray(200));
+    let zoom = view.memory.zoom();
+    p.text(r.left_bottom() + vec2(6.0, -4.0), Align2::LEFT_BOTTOM, format!("z{zoom:.1}"), FontId::proportional(10.0), Color32::from_gray(200));
+    let mut btn = |label: &str, off: f32| {
+        let br = egui::Rect::from_min_size(r.right_top() + vec2(-34.0, 8.0 + off), vec2(26.0, 26.0));
+        ui.put(br, egui::Button::new(label)).clicked()
+    };
+    if btn("+", 0.0) {
+        let _ = view.memory.zoom_in();
+    }
+    if btn("−", 30.0) {
+        let _ = view.memory.zoom_out();
+    }
+    if btn(if view.follow { "◉" } else { "○" }, 60.0) {
+        view.follow = !view.follow;
+    }
+    (inner.response, inner.inner)
+}
+
+/// Faint lat/lon grid so the map is usable without tiles.
+fn draw_grid(ui: &Ui, proj: &Projector, rect: egui::Rect) {
+    let p = ui.painter_at(rect);
+    let tl = proj.unproject(rect.left_top().to_vec2());
+    let br = proj.unproject(rect.right_bottom().to_vec2());
+    let span = (tl.x() - br.x()).abs().max(1e-9);
+    let step = [0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .find(|s| span / s < 12.0)
+        .unwrap_or(10.0);
+    let stroke = Stroke::new(1.0, Color32::from_white_alpha(14));
+    let (lon0, lon1) = (tl.x().min(br.x()), tl.x().max(br.x()));
+    let (lat0, lat1) = (br.y().min(tl.y()), br.y().max(tl.y()));
+    let mut lon = (lon0 / step).floor() * step;
+    let mut n = 0;
+    while lon <= lon1 && n < 40 {
+        let x = proj.project(lat_lon(lat0, lon)).x;
+        p.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], stroke);
+        lon += step;
+        n += 1;
+    }
+    let mut lat = (lat0 / step).floor() * step;
+    n = 0;
+    while lat <= lat1 && n < 40 {
+        let y = proj.project(lat_lon(lat, lon0)).y;
+        p.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], stroke);
+        lat += step;
+        n += 1;
+    }
+}
+
+pub fn to_screen(proj: &Projector, lat: f64, lon: f64) -> Pos2 {
+    proj.project(lat_lon(lat, lon)).to_pos2()
+}
+
+pub fn to_latlon(proj: &Projector, p: Pos2) -> (f64, f64) {
+    let pos = proj.unproject(p.to_vec2());
+    (pos.y(), pos.x())
+}
+
+/// Metres → pixels at a location.
+pub fn m_to_px(proj: &Projector, lat: f64, lon: f64, m: f64) -> f32 {
+    proj.scale_pixel_per_meter(lat_lon(lat, lon)) * m as f32
+}
+
+/// Arrow-shaped vehicle icon pointing along `heading_deg`.
+pub fn draw_vehicle(p: &egui::Painter, at: Pos2, heading_deg: f32, color: Color32) {
+    let a = heading_deg.to_radians();
+    let dir = vec2(a.sin(), -a.cos());
+    let perp = vec2(-dir.y, dir.x);
+    let tip = at + dir * 16.0;
+    let back = at - dir * 10.0;
+    let pts = vec![tip, back + perp * 10.0, at - dir * 4.0, back - perp * 10.0];
+    p.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[2]], color, Stroke::new(1.0, Color32::BLACK)));
+    p.add(Shape::convex_polygon(vec![pts[0], pts[2], pts[3]], color, Stroke::new(1.0, Color32::BLACK)));
+    // heading line
+    p.line_segment([at, at + dir * 60.0], Stroke::new(1.5, Color32::RED));
+}
+
+pub fn draw_home(p: &egui::Painter, at: Pos2) {
+    p.circle_filled(at, 9.0, Color32::from_rgb(0xE0, 0x30, 0x30));
+    p.text(at, Align2::CENTER_CENTER, "H", FontId::proportional(12.0), Color32::WHITE);
+}
+
+pub fn draw_wp(p: &egui::Painter, at: Pos2, label: &str, color: Color32, selected: bool) {
+    p.circle_filled(at, 10.0, color);
+    p.circle_stroke(at, 10.0, Stroke::new(if selected { 3.0 } else { 1.5 }, if selected { Color32::YELLOW } else { Color32::BLACK }));
+    p.text(at, Align2::CENTER_CENTER, label, FontId::proportional(11.0), Color32::BLACK);
+}
+
+pub fn draw_path(p: &egui::Painter, pts: Vec<Pos2>, color: Color32, width: f32) {
+    if pts.len() >= 2 {
+        p.add(Shape::line(pts, Stroke::new(width, color)));
+    }
+}
+
+pub fn draw_polygon(p: &egui::Painter, pts: &[Pos2], stroke: Color32, fill: Color32) {
+    if pts.len() >= 3 {
+        // non-convex safe: draw outline + light fill via triangle fan from centroid is wrong for
+        // concave polygons, so only outline + translucent per-edge band.
+        let mut closed = pts.to_vec();
+        closed.push(pts[0]);
+        p.add(Shape::line(closed, Stroke::new(2.0, stroke)));
+        let c = pts.iter().fold(vec2(0.0, 0.0), |a, b| a + b.to_vec2()) / pts.len() as f32;
+        p.circle_filled(c.to_pos2(), 2.0, fill);
+    } else if pts.len() == 2 {
+        p.line_segment([pts[0], pts[1]], Stroke::new(2.0, stroke));
+    }
+}
+
+pub fn legend(ui: &mut Ui, at: Pos2, lines: &[(&str, Color32)]) {
+    let p = ui.painter();
+    let h = lines.len() as f32 * 14.0 + 8.0;
+    let r = egui::Rect::from_min_size(at, vec2(170.0, h));
+    p.rect_filled(r, 4.0, DARKER.gamma_multiply(0.85));
+    for (i, (t, c)) in lines.iter().enumerate() {
+        let y = at.y + 10.0 + i as f32 * 14.0;
+        p.circle_filled(pos2(at.x + 10.0, y), 4.0, *c);
+        p.text(pos2(at.x + 20.0, y), Align2::LEFT_CENTER, *t, FontId::proportional(11.0), Color32::WHITE);
+    }
+    let _ = MP_GREEN;
+}

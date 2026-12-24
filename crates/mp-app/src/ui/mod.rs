@@ -1,0 +1,14 @@
+//! All egui screens. Each screen module exposes a `*State` struct owned by [`crate::app::MpApp`]
+//! and a `show(ui, app)` function.
+
+pub mod common;
+pub mod config;
+pub mod data;
+pub mod gnss;
+pub mod help;
+pub mod hud;
+pub mod logs;
+pub mod map;
+pub mod plan;
+pub mod setup;
+pub mod sim;

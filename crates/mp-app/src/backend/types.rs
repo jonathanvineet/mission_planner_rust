@@ -1,0 +1,1067 @@
+//! Plain data passed across the GUI ⇄ backend boundary. No behaviour beyond formatting helpers.
+//!
+//! Units: SI (m, m/s, rad, s) unless the field name says otherwise (`_deg`, `_pct`, `_ms`).
+//! Lat/lon are `f64` degrees.
+
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------------------------------------
+// Connection
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectionKind {
+    /// `baud = None` means AUTO (baud autodetect).
+    Serial { port: String, baud: Option<u32> },
+    /// UDP server listening on a local port (MP "UDP").
+    Udp { port: u16 },
+    /// UDP client sending to a remote host (MP "UDPCl").
+    UdpClient { host: String, port: u16 },
+    /// TCP client (MP "TCP").
+    Tcp { host: String, port: u16 },
+    /// TCP server listening locally.
+    TcpServer { port: u16 },
+}
+
+impl ConnectionKind {
+    pub fn describe(&self) -> String {
+        match self {
+            ConnectionKind::Serial { port, baud } => match baud {
+                Some(b) => format!("{port} @ {b}"),
+                None => format!("{port} @ AUTO"),
+            },
+            ConnectionKind::Udp { port } => format!("UDP :{port}"),
+            ConnectionKind::UdpClient { host, port } => format!("UDPCl {host}:{port}"),
+            ConnectionKind::Tcp { host, port } => format!("TCP {host}:{port}"),
+            ConnectionKind::TcpServer { port } => format!("TCP server :{port}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionRequest {
+    pub kind: ConnectionKind,
+    /// Only talk to this system id (None = first heartbeat seen).
+    pub target_sysid: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum LinkState {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected,
+    Error(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LinkStatus {
+    pub state: LinkState,
+    pub description: String,
+    pub rx_bytes_per_s: f64,
+    pub tx_bytes_per_s: f64,
+    pub packets_rx: u64,
+    pub packets_lost: u64,
+    pub loss_pct: f32,
+    pub latency_ms: f32,
+    /// Seconds since the last HEARTBEAT, if any was ever received.
+    pub since_heartbeat_s: Option<f32>,
+    /// All system ids seen on the link (for the sysid selector).
+    pub sysids_seen: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SerialPortInfo {
+    pub name: String,
+    pub description: String,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vehicle
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash)]
+pub enum VehicleType {
+    #[default]
+    Copter,
+    Plane,
+    Rover,
+    Sub,
+    Heli,
+    QuadPlane,
+}
+
+impl VehicleType {
+    pub const ALL: [VehicleType; 6] = [
+        VehicleType::Copter,
+        VehicleType::Plane,
+        VehicleType::Rover,
+        VehicleType::Sub,
+        VehicleType::Heli,
+        VehicleType::QuadPlane,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            VehicleType::Copter => "Copter",
+            VehicleType::Plane => "Plane",
+            VehicleType::Rover => "Rover",
+            VehicleType::Sub => "Sub",
+            VehicleType::Heli => "Heli",
+            VehicleType::QuadPlane => "QuadPlane",
+        }
+    }
+    /// Flight modes in ArduPilot order (subset that matters for a GCS).
+    pub fn modes(self) -> &'static [&'static str] {
+        match self {
+            VehicleType::Copter | VehicleType::Heli => &[
+                "Stabilize", "Acro", "AltHold", "Auto", "Guided", "Loiter", "RTL", "Circle",
+                "Land", "Drift", "Sport", "Flip", "AutoTune", "PosHold", "Brake", "Throw",
+                "Avoid_ADSB", "Guided_NoGPS", "Smart_RTL", "FlowHold", "Follow", "ZigZag",
+                "SystemID", "Heli_Autorotate", "Auto RTL",
+            ],
+            VehicleType::Plane | VehicleType::QuadPlane => &[
+                "Manual", "Circle", "Stabilize", "Training", "Acro", "FBWA", "FBWB", "Cruise",
+                "Autotune", "Auto", "RTL", "Loiter", "Takeoff", "Avoid_ADSB", "Guided", "QStabilize",
+                "QHover", "QLoiter", "QLand", "QRTL", "QAutotune", "QAcro", "Thermal",
+            ],
+            VehicleType::Rover => &[
+                "Manual", "Acro", "Steering", "Hold", "Loiter", "Follow", "Simple", "Dock",
+                "Circle", "Auto", "RTL", "SmartRTL", "Guided",
+            ],
+            VehicleType::Sub => &[
+                "Stabilize", "Acro", "Depth Hold", "Auto", "Guided", "Circle", "Surface",
+                "Position Hold", "Manual", "Motor Detect", "Surftrak",
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BatteryInfo {
+    pub voltage: f32,
+    pub current: f32,
+    pub remaining_pct: Option<u8>,
+    pub consumed_mah: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GpsInfo {
+    /// 0 no gps, 1 no fix, 2 2D, 3 3D, 4 DGPS, 5 RTK float, 6 RTK fixed
+    pub fix_type: u8,
+    pub satellites: u8,
+    pub hdop: f32,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_amsl: f64,
+}
+
+impl GpsInfo {
+    pub fn fix_label(&self) -> &'static str {
+        match self.fix_type {
+            0 => "No GPS",
+            1 => "No Fix",
+            2 => "2D Fix",
+            3 => "3D Fix",
+            4 => "3D DGPS",
+            5 => "RTK Float",
+            6 => "RTK Fixed",
+            _ => "Unknown",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EkfInfo {
+    pub velocity_variance: f32,
+    pub pos_horiz_variance: f32,
+    pub pos_vert_variance: f32,
+    pub compass_variance: f32,
+    pub terrain_alt_variance: f32,
+    /// EKF_STATUS_FLAGS bitfield.
+    pub flags: u16,
+}
+
+impl EkfInfo {
+    /// Worst of the normalised variances (ArduPilot shows orange at 0.5, red at 0.8).
+    pub fn worst(&self) -> f32 {
+        self.velocity_variance
+            .max(self.pos_horiz_variance)
+            .max(self.pos_vert_variance)
+            .max(self.compass_variance)
+            .max(self.terrain_alt_variance)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Vibration {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub clipping: [u32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatusMessage {
+    pub time_s: f64,
+    /// MAV_SEVERITY (0 emergency .. 7 debug).
+    pub severity: u8,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct GeoPoint {
+    pub lat: f64,
+    pub lon: f64,
+    /// Altitude (m). Meaning depends on context; home is AMSL.
+    pub alt: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VehicleSnapshot {
+    pub connected: bool,
+    pub sysid: u8,
+    pub vehicle_type: VehicleType,
+    pub firmware: String,
+    pub frame_class: String,
+    pub armed: bool,
+    pub mode: String,
+    pub roll: f32,
+    pub pitch: f32,
+    pub yaw: f32,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_rel: f32,
+    pub alt_amsl: f32,
+    pub groundspeed: f32,
+    pub airspeed: f32,
+    pub climb_rate: f32,
+    pub heading_deg: f32,
+    pub throttle_pct: f32,
+    pub battery: BatteryInfo,
+    pub gps: [GpsInfo; 2],
+    pub ekf: EkfInfo,
+    pub vibration: Vibration,
+    pub home: Option<GeoPoint>,
+    pub wp_index: u16,
+    pub wp_dist: f32,
+    pub target_bearing_deg: f32,
+    pub nav_bearing_deg: f32,
+    pub xtrack_error: f32,
+    pub alt_error: f32,
+    pub mission_count: u16,
+    pub rc_in: [u16; 16],
+    pub servo_out: [u16; 16],
+    pub relays: [bool; 6],
+    pub rssi: u8,
+    pub last_message: Option<StatusMessage>,
+    pub time_in_air_s: f32,
+    pub dist_to_home: f32,
+    pub rangefinder: Option<f32>,
+    pub wind_dir_deg: f32,
+    pub wind_speed: f32,
+    pub local_ned: [f32; 3],
+    pub uptime_s: f64,
+    pub load_pct: f32,
+    pub board_voltage: f32,
+    pub imu_temp_c: f32,
+    pub prearm_ok: bool,
+}
+
+/// A named numeric field for the Quick and Status tabs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedValue {
+    pub name: &'static str,
+    pub value: f64,
+    pub unit: &'static str,
+}
+
+impl VehicleSnapshot {
+    /// Every numeric telemetry field by name. Used by the Quick tab (user picks which), the
+    /// Status tab (shows them all) and the telemetry graph.
+    pub fn named_values(&self) -> Vec<NamedValue> {
+        let nv = |name, value: f64, unit| NamedValue { name, value, unit };
+        let mut v = vec![
+            nv("alt", self.alt_rel as f64, "m"),
+            nv("altasl", self.alt_amsl as f64, "m"),
+            nv("groundspeed", self.groundspeed as f64, "m/s"),
+            nv("airspeed", self.airspeed as f64, "m/s"),
+            nv("verticalspeed", self.climb_rate as f64, "m/s"),
+            nv("roll", self.roll.to_degrees() as f64, "deg"),
+            nv("pitch", self.pitch.to_degrees() as f64, "deg"),
+            nv("yaw", self.yaw.to_degrees() as f64, "deg"),
+            nv("heading", self.heading_deg as f64, "deg"),
+            nv("lat", self.lat, "deg"),
+            nv("lng", self.lon, "deg"),
+            nv("wp_dist", self.wp_dist as f64, "m"),
+            nv("wpno", self.wp_index as f64, ""),
+            nv("target_bearing", self.target_bearing_deg as f64, "deg"),
+            nv("nav_bearing", self.nav_bearing_deg as f64, "deg"),
+            nv("xtrack_error", self.xtrack_error as f64, "m"),
+            nv("alt_error", self.alt_error as f64, "m"),
+            nv("DistToHome", self.dist_to_home as f64, "m"),
+            nv("timeInAir", self.time_in_air_s as f64, "s"),
+            nv("throttle", self.throttle_pct as f64, "%"),
+            nv("battery_voltage", self.battery.voltage as f64, "V"),
+            nv("current", self.battery.current as f64, "A"),
+            nv(
+                "battery_remaining",
+                self.battery.remaining_pct.map(f64::from).unwrap_or(-1.0),
+                "%",
+            ),
+            nv("battery_usedmah", self.battery.consumed_mah as f64, "mAh"),
+            nv("gpsstatus", self.gps[0].fix_type as f64, ""),
+            nv("satcount", self.gps[0].satellites as f64, ""),
+            nv("gpshdop", self.gps[0].hdop as f64, ""),
+            nv("gpsstatus2", self.gps[1].fix_type as f64, ""),
+            nv("satcount2", self.gps[1].satellites as f64, ""),
+            nv("gpshdop2", self.gps[1].hdop as f64, ""),
+            nv("ekfvelv", self.ekf.velocity_variance as f64, ""),
+            nv("ekfposhor", self.ekf.pos_horiz_variance as f64, ""),
+            nv("ekfposvert", self.ekf.pos_vert_variance as f64, ""),
+            nv("ekfcompv", self.ekf.compass_variance as f64, ""),
+            nv("ekfteralt", self.ekf.terrain_alt_variance as f64, ""),
+            nv("vibex", self.vibration.x as f64, "m/s/s"),
+            nv("vibey", self.vibration.y as f64, "m/s/s"),
+            nv("vibez", self.vibration.z as f64, "m/s/s"),
+            nv("wind_dir", self.wind_dir_deg as f64, "deg"),
+            nv("wind_vel", self.wind_speed as f64, "m/s"),
+            nv("rssi", self.rssi as f64, ""),
+            nv("load", self.load_pct as f64, "%"),
+            nv("boardvoltage", self.board_voltage as f64, "V"),
+            nv("imu_temp", self.imu_temp_c as f64, "C"),
+            nv("localN", self.local_ned[0] as f64, "m"),
+            nv("localE", self.local_ned[1] as f64, "m"),
+            nv("localD", self.local_ned[2] as f64, "m"),
+            nv("uptime", self.uptime_s, "s"),
+        ];
+        if let Some(r) = self.rangefinder {
+            v.push(nv("sonarrange", r as f64, "m"));
+        }
+        for (i, pwm) in self.rc_in.iter().enumerate().take(8) {
+            v.push(nv(RC_NAMES[i], *pwm as f64, "us"));
+        }
+        for (i, pwm) in self.servo_out.iter().enumerate().take(8) {
+            v.push(nv(SERVO_NAMES[i], *pwm as f64, "us"));
+        }
+        v
+    }
+
+    pub fn named_value(&self, name: &str) -> Option<NamedValue> {
+        self.named_values().into_iter().find(|v| v.name == name)
+    }
+}
+
+const RC_NAMES: [&str; 8] = ["ch1in", "ch2in", "ch3in", "ch4in", "ch5in", "ch6in", "ch7in", "ch8in"];
+const SERVO_NAMES: [&str; 8] = [
+    "ch1out", "ch2out", "ch3out", "ch4out", "ch5out", "ch6out", "ch7out", "ch8out",
+];
+
+// ---------------------------------------------------------------------------------------------
+// Parameters
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParamMeta {
+    pub display_name: String,
+    pub description: String,
+    pub units: String,
+    pub range: Option<(f64, f64)>,
+    pub increment: Option<f64>,
+    /// Enumerated values (value, label).
+    pub values: Vec<(f64, String)>,
+    /// Bitmask (bit index, label).
+    pub bitmask: Vec<(u32, String)>,
+    pub reboot_required: bool,
+    /// "Standard" or "Advanced".
+    pub user_level: String,
+    pub default: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParamEntry {
+    pub name: String,
+    pub value: f64,
+    pub meta: ParamMeta,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ParamSet {
+    /// Changes whenever any entry changes.
+    pub generation: u64,
+    /// Sorted by name.
+    pub entries: Vec<ParamEntry>,
+    /// Count the vehicle announced (PARAM_VALUE.param_count).
+    pub expected: usize,
+    /// True while a full fetch is in progress.
+    pub fetching: bool,
+}
+
+impl ParamSet {
+    pub fn get(&self, name: &str) -> Option<&ParamEntry> {
+        self.entries
+            .binary_search_by(|e| e.name.as_str().cmp(name))
+            .ok()
+            .and_then(|i| self.entries.get(i))
+    }
+    pub fn value(&self, name: &str) -> Option<f64> {
+        self.get(name).map(|e| e.value)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Missions
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum MissionKind {
+    #[default]
+    Mission,
+    Fence,
+    Rally,
+}
+
+impl MissionKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            MissionKind::Mission => "Mission",
+            MissionKind::Fence => "Fence",
+            MissionKind::Rally => "Rally",
+        }
+    }
+}
+
+/// One mission item as edited in the planner. Mirrors MAVLink MISSION_ITEM_INT without the
+/// sequence number (the position in the list is the sequence).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MissionRow {
+    pub command: u16,
+    /// MAV_FRAME (0 global AMSL, 3 relative, 10 terrain, ...).
+    pub frame: u8,
+    pub p1: f32,
+    pub p2: f32,
+    pub p3: f32,
+    pub p4: f32,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt: f32,
+    pub autocontinue: bool,
+}
+
+impl MissionRow {
+    pub fn waypoint(lat: f64, lon: f64, alt: f32) -> Self {
+        MissionRow {
+            command: 16,
+            frame: 3,
+            p1: 0.0,
+            p2: 0.0,
+            p3: 0.0,
+            p4: 0.0,
+            lat,
+            lon,
+            alt,
+            autocontinue: true,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// GNSS-denied
+// ---------------------------------------------------------------------------------------------
+
+/// Sensor choices for EK3_SRCn_* parameters (values match ArduPilot).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SourceKind {
+    #[default]
+    None,
+    Baro,
+    RangeFinder,
+    Gps,
+    Beacon,
+    OpticalFlow,
+    ExternalNav,
+    WheelEncoder,
+    Compass,
+    GpsWithCompassFallback,
+    Gsf,
+}
+
+impl SourceKind {
+    pub fn param_value(self) -> u8 {
+        match self {
+            SourceKind::None => 0,
+            SourceKind::Baro | SourceKind::Compass => 1,
+            SourceKind::RangeFinder => 2,
+            SourceKind::Gps => 3,
+            SourceKind::Beacon => 4,
+            SourceKind::OpticalFlow => 5,
+            SourceKind::ExternalNav => 6,
+            SourceKind::WheelEncoder => 7,
+            SourceKind::GpsWithCompassFallback => 3,
+            SourceKind::Gsf => 8,
+        }
+    }
+    pub fn words(self) -> &'static str {
+        match self {
+            SourceKind::None => "nothing",
+            SourceKind::Baro => "the barometer",
+            SourceKind::RangeFinder => "the rangefinder",
+            SourceKind::Gps => "GPS",
+            SourceKind::Beacon => "beacons",
+            SourceKind::OpticalFlow => "optical flow",
+            SourceKind::ExternalNav => "external navigation (VIO / SLAM)",
+            SourceKind::WheelEncoder => "wheel encoders",
+            SourceKind::Compass => "the compass",
+            SourceKind::GpsWithCompassFallback => "GPS, falling back to the compass",
+            SourceKind::Gsf => "the GSF yaw estimator",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SourceSet {
+    /// 1, 2 or 3.
+    pub index: u8,
+    pub pos_xy: SourceKind,
+    pub vel_xy: SourceKind,
+    pub pos_z: SourceKind,
+    pub vel_z: SourceKind,
+    pub yaw: SourceKind,
+}
+
+impl SourceSet {
+    /// Plain-language description, e.g. "Position from GPS, velocity from GPS, height from the
+    /// barometer, heading from the compass".
+    pub fn describe(&self) -> String {
+        format!(
+            "Position from {}, velocity from {}, height from {}, vertical speed from {}, heading from {}.",
+            self.pos_xy.words(),
+            self.vel_xy.words(),
+            self.pos_z.words(),
+            self.vel_z.words(),
+            self.yaw.words()
+        )
+    }
+    /// True if this set does not depend on GNSS for horizontal navigation.
+    pub fn gnss_free(&self) -> bool {
+        !matches!(self.pos_xy, SourceKind::Gps) && !matches!(self.vel_xy, SourceKind::Gps)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Grade {
+    #[default]
+    Good,
+    Fair,
+    Poor,
+    Bad,
+}
+
+impl Grade {
+    pub fn label(self) -> &'static str {
+        match self {
+            Grade::Good => "GOOD",
+            Grade::Fair => "FAIR",
+            Grade::Poor => "POOR",
+            Grade::Bad => "BAD",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VioStatus {
+    pub tracking: bool,
+    pub quality_pct: f32,
+    pub features: u32,
+    pub rate_hz: f32,
+    pub latency_ms: f32,
+    pub drift_m: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FallbackPolicy {
+    #[default]
+    Hold,
+    Land,
+    Retrace,
+    SwitchSource,
+}
+
+impl FallbackPolicy {
+    pub const ALL: [FallbackPolicy; 4] = [
+        FallbackPolicy::Hold,
+        FallbackPolicy::Land,
+        FallbackPolicy::Retrace,
+        FallbackPolicy::SwitchSource,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            FallbackPolicy::Hold => "Hold position",
+            FallbackPolicy::Land => "Land",
+            FallbackPolicy::Retrace => "Retrace path",
+            FallbackPolicy::SwitchSource => "Switch to non-GNSS source set",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ArmPolicy {
+    /// Refuse to arm unless GNSS is healthy.
+    #[default]
+    RequireGnss,
+    /// Allow arming on a GNSS-free source set if the estimator grade is Good.
+    AllowGnssFree,
+    /// Warn only.
+    WarnOnly,
+}
+
+impl ArmPolicy {
+    pub const ALL: [ArmPolicy; 3] = [ArmPolicy::RequireGnss, ArmPolicy::AllowGnssFree, ArmPolicy::WarnOnly];
+    pub fn label(self) -> &'static str {
+        match self {
+            ArmPolicy::RequireGnss => "Require healthy GNSS",
+            ArmPolicy::AllowGnssFree => "Allow GNSS-free if estimator GOOD",
+            ArmPolicy::WarnOnly => "Warn only",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HandTestState {
+    #[default]
+    Idle,
+    /// Waiting for the operator to move the vehicle along the given axis.
+    WaitingMove {
+        step: u8,
+    },
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct HandMoveTest {
+    pub state: HandTestState,
+    pub instruction: String,
+    /// Displacement measured by the estimator during the current step (N, E, D metres).
+    pub measured: [f32; 3],
+    pub log: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GnssDeniedStatus {
+    pub source_sets: [SourceSet; 3],
+    /// 1..=3
+    pub active_set: u8,
+    pub gnss_level: Grade,
+    pub estimator_grade: Grade,
+    pub grade_reasons: Vec<String>,
+    pub vio: VioStatus,
+    pub fallback_policy: FallbackPolicy,
+    pub arm_policy: ArmPolicy,
+    /// Human readable fallback state machine state ("Monitoring", "Holding", ...).
+    pub fallback_state: String,
+    pub ekf_origin_set: bool,
+    pub hand_test: HandMoveTest,
+    /// GPS ⇄ VIO horizontal disagreement (m).
+    pub gps_vio_disagreement_m: f32,
+}
+
+/// Rolling time series for the estimator health plots. `[t_s, value]` pairs, oldest first.
+#[derive(Debug, Clone, Default)]
+pub struct EstimatorSeries {
+    pub vel_var: Vec<[f64; 2]>,
+    pub pos_var: Vec<[f64; 2]>,
+    pub hgt_var: Vec<[f64; 2]>,
+    pub mag_var: Vec<[f64; 2]>,
+    pub gps_innov: Vec<[f64; 2]>,
+    pub vio_innov: Vec<[f64; 2]>,
+    pub vio_quality: Vec<[f64; 2]>,
+    pub features: Vec<[f64; 2]>,
+    pub vio_rate: Vec<[f64; 2]>,
+    pub latency: Vec<[f64; 2]>,
+    pub drift: Vec<[f64; 2]>,
+    pub satellites: Vec<[f64; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AlertLevel {
+    Info,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alert {
+    pub id: u64,
+    pub time_s: f64,
+    pub level: AlertLevel,
+    pub source: String,
+    pub text: String,
+    pub acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckState {
+    Pending,
+    Running,
+    Pass,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChecklistItem {
+    pub id: String,
+    pub title: String,
+    pub detail: String,
+    pub state: CheckState,
+    pub fix_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SuggestedFix {
+    pub id: String,
+    pub description: String,
+    /// Parameter changes that the fix applies.
+    pub params: Vec<(String, f64)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WizardStep {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+    pub state: CheckState,
+    pub findings: Vec<String>,
+    pub fixes: Vec<SuggestedFix>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Setup / calibration
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccelPosition {
+    Level,
+    Left,
+    Right,
+    NoseDown,
+    NoseUp,
+    Back,
+}
+
+impl AccelPosition {
+    pub const ALL: [AccelPosition; 6] = [
+        AccelPosition::Level,
+        AccelPosition::Left,
+        AccelPosition::Right,
+        AccelPosition::NoseDown,
+        AccelPosition::NoseUp,
+        AccelPosition::Back,
+    ];
+    pub fn instruction(self) -> &'static str {
+        match self {
+            AccelPosition::Level => "Place vehicle level",
+            AccelPosition::Left => "Place vehicle on its LEFT side",
+            AccelPosition::Right => "Place vehicle on its RIGHT side",
+            AccelPosition::NoseDown => "Place vehicle nose DOWN",
+            AccelPosition::NoseUp => "Place vehicle nose UP",
+            AccelPosition::Back => "Place vehicle on its BACK",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AccelCal {
+    pub active: bool,
+    pub waiting_for: Option<AccelPosition>,
+    pub completed: Vec<AccelPosition>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompassCalStatus {
+    NotStarted,
+    Running,
+    Success,
+    Failed,
+}
+
+#[derive(Debug, Clone)]
+pub struct CompassCal {
+    pub id: u8,
+    pub name: String,
+    pub progress_pct: f32,
+    pub status: CompassCalStatus,
+    pub fitness: f32,
+    pub offsets: [f32; 3],
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RadioCal {
+    pub active: bool,
+    pub min: [u16; 16],
+    pub max: [u16; 16],
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CalibrationProgress {
+    pub accel: AccelCal,
+    pub compass: Vec<CompassCal>,
+    pub compass_active: bool,
+    pub radio: RadioCal,
+    pub esc_message: String,
+    pub level_message: String,
+    pub motor_test_message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FirmwareOption {
+    pub vehicle: String,
+    pub version: String,
+    pub frame: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FirmwareStatus {
+    pub board: String,
+    pub installed: String,
+    pub git_hash: String,
+    pub available: Vec<FirmwareOption>,
+    /// Some((fraction, message)) while an install runs.
+    pub install_progress: Option<(f32, String)>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Simulation
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Injection {
+    JamGps,
+    SpoofGps,
+    VioLoss,
+    Wind,
+    ClearAll,
+}
+
+impl Injection {
+    pub fn label(self) -> &'static str {
+        match self {
+            Injection::JamGps => "Jam GPS",
+            Injection::SpoofGps => "Spoof GPS (slow drift)",
+            Injection::VioLoss => "VIO tracking loss",
+            Injection::Wind => "Wind gust 12 m/s",
+            Injection::ClearAll => "Clear injections",
+        }
+    }
+}
+
+pub const SCENARIOS: [(&str, &str); 4] = [
+    (
+        "gps-jam-mid-mission",
+        "Auto mission; GPS is jammed at waypoint 3 for 40 s. Expect alert, source switch to VIO, then recovery.",
+    ),
+    (
+        "slow-spoof-drift",
+        "GPS position drifts 0.5 m/s east while VIO stays true. Tests the GPS⇄VIO disagreement detector.",
+    ),
+    (
+        "indoor-vio-only",
+        "No GNSS at all. Vehicle arms on source set 2 (external nav) and flies a local square.",
+    ),
+    (
+        "urban-canyon",
+        "Satellite count oscillates 4..14 with multipath noise and HDOP spikes.",
+    ),
+];
+
+#[derive(Debug, Clone, Default)]
+pub struct SimStatus {
+    pub running: bool,
+    pub vehicle_type: VehicleType,
+    pub scenario: Option<String>,
+    pub speed: f32,
+    pub sim_time_s: f64,
+    pub active_injections: Vec<String>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Logs / telemetry / scripts
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LogFile {
+    pub id: u16,
+    pub size_bytes: u64,
+    pub date: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LogField {
+    pub name: String,
+    pub unit: String,
+    pub data: Vec<[f64; 2]>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LogMessageType {
+    pub name: String,
+    pub fields: Vec<LogField>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnalysisResult {
+    pub check: String,
+    pub state: CheckState,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LogData {
+    pub path: String,
+    pub duration_s: f64,
+    pub messages: Vec<LogMessageType>,
+    pub analysis: Vec<AnalysisResult>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TlogPlayback {
+    pub path: String,
+    pub position_s: f64,
+    pub length_s: f64,
+    pub speed: f32,
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TelemetryLogStatus {
+    pub recording: Option<String>,
+    pub playback: Option<TlogPlayback>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScriptInfo {
+    pub name: String,
+    pub description: String,
+    pub running: bool,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Snapshot, commands, events
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default)]
+pub struct BackendSnapshot {
+    pub time_s: f64,
+    pub link: LinkStatus,
+    pub serial_ports: Vec<SerialPortInfo>,
+    pub vehicle: VehicleSnapshot,
+    pub gnss: GnssDeniedStatus,
+    pub estimator: Arc<EstimatorSeries>,
+    pub alerts: Vec<Alert>,
+    pub checklist: Vec<ChecklistItem>,
+    pub wizard: Vec<WizardStep>,
+    pub calibration: CalibrationProgress,
+    pub firmware: FirmwareStatus,
+    pub sim: SimStatus,
+    pub tlog: TelemetryLogStatus,
+    pub scripts: Vec<ScriptInfo>,
+    pub messages: Vec<StatusMessage>,
+    pub log_list: Vec<LogFile>,
+    /// Some(fraction) while a log download runs.
+    pub log_download: Option<(u16, f32)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    // link
+    Connect(ConnectionRequest),
+    Disconnect,
+    RefreshPorts,
+    SelectSysid(u8),
+    // flight actions
+    SetMode(String),
+    Arm { arm: bool, force: bool },
+    Takeoff { alt: f32 },
+    ReturnToLaunch,
+    Land,
+    FlyTo { lat: f64, lon: f64, alt: f32 },
+    SetHome { lat: f64, lon: f64, alt: f64 },
+    SetHomeHere,
+    SetCurrentWaypoint(u16),
+    RestartMission,
+    ChangeAltitude(f32),
+    ChangeSpeed(f32),
+    SetServo { channel: u8, pwm: u16 },
+    SetRelay { relay: u8, on: bool },
+    Reboot,
+    // missions
+    ReadMission(MissionKind),
+    WriteMission { kind: MissionKind, rows: Vec<MissionRow> },
+    // params
+    RefreshParams,
+    SetParam { name: String, value: f64 },
+    ResetParamsToDefault,
+    // setup
+    InstallFirmware(FirmwareOption),
+    AccelCalStart,
+    AccelCalNext,
+    AccelCalLevelOnly,
+    CompassCalStart,
+    CompassCalAccept,
+    CompassCalCancel,
+    RadioCalStart,
+    RadioCalFinish,
+    EscCalStart,
+    MotorTest { motor: u8, throttle_pct: f32, duration_s: f32 },
+    // simulation
+    SimStart(VehicleType),
+    SimStop,
+    SimScenario(String),
+    SimInject(Injection),
+    SimSpeed(f32),
+    // gnss-denied
+    SetSourceSet(u8),
+    ApplyFix(SuggestedFix),
+    RerunChecklist,
+    HandTestStart,
+    HandTestNext,
+    GuidedLocalTargets(Vec<[f32; 3]>),
+    SetFallbackPolicy(FallbackPolicy),
+    SetArmPolicy(ArmPolicy),
+    AcknowledgeAlert(u64),
+    ClearAlerts,
+    // logs
+    ListLogs,
+    DownloadLog { id: u16, dest: String },
+    OpenLog(String),
+    StartTlogRecording,
+    StopTlogRecording,
+    PlayTlog { path: String, speed: f32 },
+    PauseTlog(bool),
+    StopTlog,
+    // scripts
+    RefreshScripts,
+    RunScript(String),
+    StopScript(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone)]
+pub enum BackendEvent {
+    Toast { level: ToastLevel, text: String },
+    MissionDownloaded { kind: MissionKind, rows: Vec<MissionRow>, home: Option<GeoPoint> },
+    MissionUploaded { kind: MissionKind, count: usize },
+    ParamWritten { name: String, ok: bool },
+    LogOpened(Arc<LogData>),
+    LogDownloaded { id: u16, path: String },
+    CommandResult { what: String, ok: bool, text: String },
+}
