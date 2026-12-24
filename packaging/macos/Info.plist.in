@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>Mission Planner RS</string>
+    <key>CFBundleName</key>
+    <string>Mission Planner RS</string>
+    <key>CFBundleExecutable</key>
+    <string>missionplanner-rs</string>
+    <key>CFBundleIdentifier</key>
+    <string>@BUNDLE_ID@</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION_NUM@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>11.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>GPL-3.0-or-later. A Rust rebuild of ArduPilot Mission Planner.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Mission Planner RS connects to telemetry radios and autopilots over Bluetooth serial links.</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Mission Planner RS connects to telemetry radios and autopilots over Bluetooth serial links.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Mission Planner RS receives MAVLink telemetry from vehicles and simulators over UDP/TCP on the local network.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Your location is used for Follow-Me and to show the ground station on the map.</string>
+</dict>
+</plist>
