@@ -129,7 +129,7 @@ It raises `AlertLevel` (Normal, Caution, Warning, Critical) after `raise_s` (0.6
 | `ParamFix` | PARAM_SET |
 | `PositionTargetLocalNed` | SET_POSITION_TARGET_LOCAL_NED |
 
-`mp-sim` implements every one of these messages on the vehicle side, including 42007, the option-90 RC switch and the "source set N" status text. The two crates can therefore be tested end to end.
+`mp-sim` implements every one of these messages on the vehicle side, including 42007, the option-90 RC switch and the "source set N" status text. The two crates are tested end to end in `crates/mp-sim/tests/gnssdenied_e2e.rs`: a test GCS converts GPS_RAW_INT, ODOMETRY, EKF_STATUS_REPORT and VFR_HUD into detector / health inputs, runs the fallback machine, and executes its actions back into the sim (42007 + VIO baseline reset, LOITER for Hold, LAND, GUIDED breadcrumb retrace). Asserted outcomes: jam alert in under 2 s, position held within 3 m on VIO for 60 s, retrace ends within 4 m of the start, slow spoof caught within 20 s by VO disagreement, urban canyon degrades health and triggers Hold, a healthy flight raises no alert, and `frame_check::diagnose` suggests `VISO_ORIENT` 2 / 4 and flags mirrored / Z-flipped frames for a mis-configured sim VIO.
 
 ## Does any GCS implement MAV_CMD_SET_EKF_SOURCE_SET (42007)?
 
