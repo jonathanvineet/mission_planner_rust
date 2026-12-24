@@ -140,3 +140,25 @@ fn conversions() {
     let nan = WpRow { lat: f64::NAN, ..row };
     assert_eq!(MissionItem::from_wp_row(&nan, MissionType::Mission).unwrap().x, 0);
 }
+
+#[test]
+fn stray_error_ack_does_not_abort_download_and_e7_is_exact() {
+    let (conn, fake) = conn_pair(FakeConfig::default());
+    let m = fast(conn);
+    let items = mission(5);
+    m.upload(MissionType::Mission, items.clone()).wait_timeout(T).unwrap().unwrap();
+    let stray = MavMessage::MISSION_ACK(MISSION_ACK_DATA { target_system: 255, target_component: 190, mavtype: MavMissionResult::MAV_MISSION_ERROR, mission_type: MavMissionType::MAV_MISSION_TYPE_MISSION, opaque_id: 0 });
+    let task = m.download(MissionType::Mission);
+    for _ in 0..3 {
+        fake.inject(&stray);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(task.wait_timeout(T).unwrap().unwrap(), items);
+    // a genuine error (vehicle never answers + ERROR) is still reported
+    fake.set_silent(true);
+    let task = m.download_partial(MissionType::Mission, 1, 1);
+    std::thread::sleep(Duration::from_millis(30));
+    fake.inject(&stray);
+    assert!(matches!(task.wait_timeout(T).unwrap(), Err(CoreError::Mission(MavMissionResult::MAV_MISSION_ERROR))));
+    assert_eq!(crate::util::e7_to_deg(1_491_652_300), 149.16523);
+}

@@ -227,7 +227,7 @@ fn mission_fence_rally_roundtrip_and_set_current() {
     let down = v.mission().download(MissionType::Mission).wait_timeout(T).unwrap().unwrap();
     assert_eq!(down.len(), 50);
     for (i, (a, b)) in items.iter().zip(&down).enumerate() {
-        let mut a = a.clone();
+        let mut a = *a;
         a.seq = i as u16;
         if i == 0 {
             // ArduPilot (and the sim) keep their own home in slot 0
@@ -408,7 +408,7 @@ fn lossy_link_params_mission_fence() {
     let down = v.mission().download(MissionType::Mission).wait_timeout(Duration::from_secs(60)).unwrap().unwrap();
     assert_eq!(down.len(), 50);
     for i in 1..50 {
-        let mut a = items[i].clone();
+        let mut a = items[i];
         a.seq = i as u16;
         assert!(same_item(&a, &down[i]), "item {i}: sent {a:?} got {:?}", down[i]);
     }

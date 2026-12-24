@@ -44,6 +44,15 @@ no GUI, no OS specifics. Everything long-running happens on background threads.
 | `LogManager` | `list()`, `download(entry, path, resume)` with lost-block re-requests, `erase_all`, `request_end` |
 | `testing` | `FakeAutopilot` + `FakeConfig` + `Faults` (drop/duplicate/reorder/drop_incoming/silent) for any crate's tests; `conn_pair()` |
 
+## Interop tests
+
+`crates/mp-core/tests/sim_interop.rs` drives mp-sim's `SimServer` (ticked at 10 ms sim steps, 10× real time) over
+`memory_pair()` and over `FaultInjector` (5 % drop/dup/reorder): heartbeat binding, full param download
+(FTP fallback), param set/read, 50-item mission round trip, fence/rally, set current, arm with pre-arm
+retries, guided takeoff, guided local NED, SET_EKF_SOURCE_SET (+ statustext), RTL, LAND, AUTO mission
+(MISSION_ITEM_REACHED / MISSION_CURRENT), copter/plane/rover modes, stream rates (REQUEST_DATA_STREAM and
+SET_MESSAGE_INTERVAL), link loss/regain.
+
 ## Units / conventions
 
 SI everywhere (m, m/s, rad, V, A, Pa, °C); lat/lon `f64` degrees. Local position is explicitly NED

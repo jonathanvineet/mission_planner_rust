@@ -361,6 +361,7 @@ impl MissionManager {
         // Once the vehicle has answered with MISSION_ITEM_INT we never fall back to the legacy float
         // request (a lost reply would otherwise cost f32 precision) and ignore float replies.
         let mut int_seen = false;
+        let mut stray_error = false;
         for seq in seqs.clone() {
             let mut got = None;
             for attempt in 0..=cfg.retries {
@@ -371,6 +372,12 @@ impl MissionManager {
                     Incoming::Item(it, int) if it.seq == seq && (int || !int_seen) => {
                         int_seen |= int;
                         Some(Ok(it))
+                    }
+                    // a generic ERROR can be a stray answer to a late/duplicated item of the previous
+                    // upload: remember it, keep going, and only report it if the item never arrives
+                    Incoming::Ack(MavMissionResult::MAV_MISSION_ERROR) => {
+                        stray_error = true;
+                        None
                     }
                     Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED => Some(Err(r)),
                     _ => None,
@@ -385,7 +392,11 @@ impl MissionManager {
                     None => {}
                 }
             }
-            let it = got.ok_or_else(|| CoreError::Timeout(format!("mission item {seq}")))?;
+            let it = match got {
+                Some(it) => it,
+                None if stray_error => return Err(CoreError::Mission(MavMissionResult::MAV_MISSION_ERROR)),
+                None => return Err(CoreError::Timeout(format!("mission item {seq}"))),
+            };
             out.push(it);
             ctx.progress((seq - seqs.start + 1) as u64, total, format!("Got item {seq}"));
         }
@@ -409,7 +420,7 @@ impl MissionManager {
             self.conn.send(&MavMessage::MISSION_REQUEST_LIST(MISSION_REQUEST_LIST_DATA { target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))?;
             count = wait_for(&rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
                 Incoming::Count(c) => Some(Ok(c)),
-                Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED => Some(Err(r)),
+                Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED && r != MavMissionResult::MAV_MISSION_ERROR => Some(Err(r)),
                 _ => None,
             })?;
             if count.is_some() {
@@ -503,7 +514,6 @@ impl MissionManager {
     }
 
     /// Answer the vehicle's item requests until it ACKs.
-    #[allow(clippy::too_many_arguments)]
     /// Ask for the vehicle's item count (MISSION_REQUEST_LIST → MISSION_COUNT), closing the
     /// transaction with an ACK. Used to verify an upload whose final ACK was ambiguous.
     fn remote_count(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType) -> Result<Option<u16>> {
@@ -523,12 +533,16 @@ impl MissionManager {
         Ok(None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn serve_upload(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType, items: &[MissionItem], base: u16, start_msg: MavMessage) -> Result<()> {
         let cfg = self.config();
         let gcs = self.conn.gcs_sysid();
         self.conn.send(&start_msg)?;
         let total = items.len() as u64;
         let mut last_sent: Option<(u16, bool)> = None;
+        // Final item sent at least once: from then on an ERROR ack may answer a duplicated/late item that
+        // reached the vehicle after it had already completed the transfer.
+        let mut final_sent = false;
         let mut max_requested = 0u64;
         let mut timeouts = 0u32;
         let mut last_activity = Instant::now();
@@ -549,6 +563,7 @@ impl MissionManager {
                         self.conn.send(&MavMessage::MISSION_ITEM(it.to_item_float(t)))?;
                     }
                     last_sent = Some((seq, int));
+                    final_sent |= seq.checked_sub(base).is_some_and(|i| i as usize + 1 == items.len());
                     max_requested = max_requested.max((seq - base) as u64 + 1);
                     ctx.progress(max_requested, total, format!("Sent item {seq}"));
                 }
@@ -560,11 +575,10 @@ impl MissionManager {
                             return Ok(());
                         }
                     } else {
-                        // A non-accepted ack right after the final item may answer a duplicated/re-sent
-                        // final item that arrived after the vehicle already finished (and its ACCEPTED was
-                        // lost or reordered). Wait briefly for the real ACCEPTED, then verify the count.
-                        let final_seq = base.saturating_add(items.len().saturating_sub(1) as u16);
-                        if !items.is_empty() && last_sent.is_some_and(|(s, _)| s == final_seq) && res == MavMissionResult::MAV_MISSION_ERROR {
+                        // After the final item went out, an ERROR ack may answer a duplicated/re-sent item that
+                        // arrived after the vehicle finished (its ACCEPTED lost or reordered). Wait briefly
+                        // for the real ACCEPTED, then verify the count.
+                        if final_sent && res == MavMissionResult::MAV_MISSION_ERROR {
                             let late = wait_for(rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
                                 Incoming::Ack(MavMissionResult::MAV_MISSION_ACCEPTED) => Some(()),
                                 _ => None,
