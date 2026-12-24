@@ -309,3 +309,173 @@ fn confirm_dialog_renders_and_toasts_show() {
     assert!(h.app.confirm.is_some());
     assert!(h.demo.snapshot().vehicle.connected);
 }
+
+fn switch_vehicle(h: &mut Harness, vt: crate::backend::VehicleType) {
+    h.app.send(Command::SimStart(vt));
+    h.advance(3.0);
+    assert_eq!(h.app.snap.vehicle.vehicle_type, vt);
+}
+
+#[test]
+fn every_vehicle_type_renders_setup_and_config() {
+    use crate::backend::VehicleType;
+    let mut h = Harness::connected();
+    for vt in VehicleType::ALL {
+        switch_vehicle(&mut h, vt);
+        h.app.tab = Tab::Setup;
+        let (m, o) = setup::SetupPage::pages_for(vt);
+        for p in m.into_iter().chain(o) {
+            h.app.setup.page = p;
+            h.frames(2);
+            assert_eq!(h.app.setup.page, p, "{vt:?} {p:?} reset unexpectedly");
+        }
+        h.app.tab = Tab::Config;
+        for p in config::ConfigPage::pages_for(vt) {
+            h.app.config.page = p;
+            h.frames(2);
+        }
+        // a page that does not exist for this vehicle falls back
+        if vt != VehicleType::Copter && vt != VehicleType::Heli {
+            h.app.config.page = config::ConfigPage::BasicTuning;
+            h.frames(1);
+            assert_eq!(h.app.config.page, config::ConfigPage::FullList);
+        }
+        for t in [Tab::Data, Tab::Plan] {
+            h.app.tab = t;
+            h.frames(2);
+        }
+    }
+}
+
+#[test]
+fn vehicle_specific_params_and_modes() {
+    use crate::backend::VehicleType;
+    let mut h = Harness::connected();
+    switch_vehicle(&mut h, VehicleType::Rover);
+    assert!(h.app.params.get("ATC_STR_RAT_P").is_some());
+    assert!(h.app.params.get("MODE1").is_some());
+    let layout = setup::current_layout(&h.app);
+    assert_eq!(layout.class_name, "Rover");
+    switch_vehicle(&mut h, VehicleType::Sub);
+    assert_eq!(setup::current_layout(&h.app).motor_count(), 6);
+    assert!(!setup::SetupPage::FlightModes.available_for(VehicleType::Sub));
+    switch_vehicle(&mut h, VehicleType::QuadPlane);
+    assert!(h.app.params.get("Q_FRAME_CLASS").is_some());
+    assert_eq!(setup::current_layout(&h.app).motor_count(), 4);
+}
+
+#[test]
+fn frame_change_updates_motor_test_layout() {
+    let mut h = Harness::connected();
+    h.app.tab = Tab::Setup;
+    h.app.setup.page = setup::SetupPage::MotorTest;
+    h.frames(1);
+    assert_eq!(setup::current_layout(&h.app).motor_count(), 4);
+    for (class, n) in [(2.0, 6), (3.0, 8), (12.0, 12), (14.0, 10), (7.0, 3), (6.0, 2)] {
+        h.app.send(Command::SetParam { name: "FRAME_CLASS".into(), value: class });
+        h.advance(0.5);
+        assert_eq!(setup::current_layout(&h.app).motor_count(), n, "class {class}");
+        h.frames(2);
+    }
+    // disarm then run a sequence test and stop
+    h.app.send(Command::Arm { arm: false, force: true });
+    h.advance(0.5);
+    h.app.send(Command::MotorTest { motor: 1, throttle_pct: 5.0, duration_s: 1.0, count: 3 });
+    h.advance(0.3);
+    assert!(h.app.snap.calibration.motor_test_message.contains("in sequence"), "{}", h.app.snap.calibration.motor_test_message);
+    h.app.send(Command::MotorTestStopAll);
+    h.advance(0.3);
+    assert!(h.app.snap.calibration.motor_test_message.contains("stopped"));
+}
+
+#[test]
+fn hardware_pages_flow() {
+    let mut h = Harness::connected();
+    h.app.tab = Tab::Setup;
+    // joystick
+    h.app.setup.page = setup::SetupPage::Joystick;
+    h.app.send(Command::JoystickSelect(Some(0)));
+    h.app.send(Command::JoystickEnable(true));
+    h.advance(1.0);
+    assert!(h.app.snap.joystick.enabled);
+    assert!(h.app.setup.hw.joy_edit.is_some());
+    // SiK
+    h.app.setup.page = setup::SetupPage::SikRadio;
+    h.app.send(Command::SikLoad);
+    h.advance(2.0);
+    assert!(h.app.setup.hw.sik_edit.is_some(), "edit copy created from loaded settings");
+    if let Some((_, Some(r))) = h.app.setup.hw.sik_edit.as_mut() {
+        r.params[2].value = 99;
+    }
+    h.frames(2);
+    // DroneCAN
+    h.app.setup.page = setup::SetupPage::DroneCan;
+    h.app.send(Command::CanStartBus(1));
+    h.advance(1.5);
+    assert_eq!(h.app.snap.dronecan.nodes.len(), 5);
+    h.app.send(Command::CanReadNodeParams(10));
+    h.advance(0.5);
+    assert_eq!(h.app.setup.hw.can_param_edit.len(), h.app.snap.dronecan.node_params.as_ref().map(|p| p.1.len()).unwrap_or(0));
+    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::CanFirmware(21), path: "esc.bin".into() });
+    h.advance(1.0);
+    assert!(h.app.snap.dronecan.update_progress.is_some());
+    // tracker
+    h.app.setup.page = setup::SetupPage::AntennaTracker;
+    h.app.setup.hw.tracker_kind = 1;
+    let k = h.app.setup.hw.tracker_connection();
+    h.app.send(Command::TrackerConnect(k));
+    h.advance(2.0);
+    assert!(h.app.snap.tracker.connected);
+    h.app.send(Command::TrackerServoTest { yaw_pwm: 1700, pitch_pwm: 1600 });
+    h.advance(1.0);
+    assert_eq!(h.app.snap.tracker.mode, "ServoTest");
+}
+
+#[test]
+fn adsb_layer_and_imperial_units_render() {
+    let mut h = Harness::connected();
+    h.app.settings.units = crate::units::Units::imperial();
+    assert!(!h.app.snap.adsb.is_empty());
+    for t in Tab::ALL {
+        h.app.tab = t;
+        h.frames(2);
+    }
+    h.app.tab = Tab::Plan;
+    h.app.plan.show_survey = true;
+    h.app.plan.show_terrain = true;
+    h.frames(2);
+    h.app.settings.show_adsb = false;
+    h.app.tab = Tab::Data;
+    h.frames(1);
+}
+
+#[derive(Clone, Default)]
+struct Recorder(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl crate::speech::Speech for Recorder {
+    fn say(&self, text: &str) {
+        if let Ok(mut v) = self.0.lock() {
+            v.push(text.to_owned());
+        }
+    }
+}
+
+#[test]
+fn speech_hook_receives_announcements() {
+    let mut h = Harness::new();
+    let rec = Recorder::default();
+    h.app.set_speech(Box::new(rec.clone()));
+    h.app.settings.speech = true;
+    h.app.send(Command::Connect(ConnectionRequest { kind: ConnectionKind::Udp { port: 14550 }, target_sysid: None }));
+    h.advance(4.0);
+    h.app.send(Command::SetMode("Loiter".into()));
+    h.advance(1.0);
+    let said = rec.0.lock().map(|v| v.clone()).unwrap_or_default();
+    assert!(said.iter().any(|s| s.starts_with("Connected")), "{said:?}");
+    assert!(said.iter().any(|s| s == "Mode Loiter"), "{said:?}");
+    // disabled: nothing more is spoken
+    h.app.settings.speech = false;
+    h.app.send(Command::SetMode("RTL".into()));
+    h.advance(1.0);
+    assert!(!rec.0.lock().map(|v| v.iter().any(|s| s == "Mode RTL")).unwrap_or(true));
+}
