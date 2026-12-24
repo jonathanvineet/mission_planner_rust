@@ -246,6 +246,21 @@ pub const TRACKER_MODES: [(&str, u32); 5] = [
     ("Auto", 10),
 ];
 
+#[derive(Default)]
+struct CameraState {
+    images: u32,
+    recording: Option<bool>,
+    last_status: Option<Instant>,
+}
+
+struct CameraJob {
+    what: &'static str,
+    component: u8,
+    recording: Option<bool>,
+    started: Instant,
+    task: mp_core::Task<mp_core::CommandOutcome>,
+}
+
 /// The hardware hook (slot `hw`).
 pub struct HwHook {
     cfg: HwConfig,
@@ -280,14 +295,16 @@ pub struct HwHook {
     // DroneCAN
     can: Option<DroneCanMonitor>,
     can_bus: Option<u8>,
-    can_cfg: Option<MonitorConfig>,
+    can_session: u64,
+    can_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     can_rx: Option<Receiver<CanMsg>>,
     can_busy: Option<String>,
     can_params: Option<(u8, Vec<GetSetResponse>)>,
     can_fw: Option<(u8, FirmwareUpdateJob)>,
     can_fw_progress: Option<(u8, f32)>,
-    images_captured: u32,
-    recording: bool,
+    camera_state: BTreeMap<u8, CameraState>,
+    selected_camera: Option<u8>,
+    camera_job: Option<CameraJob>,
     // cameras
     cameras: CameraRegistry,
     streams: CameraStreams,
@@ -351,14 +368,16 @@ impl HwHook {
             tracker_rx: None,
             can: None,
             can_bus: None,
-            can_cfg: None,
+            can_session: 0,
+            can_cancel: None,
             can_rx: None,
             can_busy: None,
             can_params: None,
             can_fw: None,
             can_fw_progress: None,
-            images_captured: 0,
-            recording: false,
+            camera_state: BTreeMap::new(),
+            selected_camera: None,
+            camera_job: None,
             cameras: CameraRegistry::new(),
             streams: Arc::default(),
         }
@@ -1011,12 +1030,33 @@ impl HwHook {
         for _ in 0..2000 {
             let Ok(f) = rx.try_recv() else { break };
             adsb.handle_frame(&f);
-            streams_changed |= self.cameras.handle_frame(&f);
-            match &f.msg {
-                MavMessage::CAMERA_IMAGE_CAPTURED(_) => {
-                    self.images_captured = self.images_captured.saturating_add(1)
+            if self
+                .vehicle_target
+                .is_some_and(|(s, _)| u32::from(s) == f.header.system_id)
+                && matches!(
+                    &f.msg,
+                    MavMessage::CAMERA_INFORMATION(_)
+                        | MavMessage::VIDEO_STREAM_INFORMATION(_)
+                        | MavMessage::CAMERA_IMAGE_CAPTURED(_)
+                        | MavMessage::CAMERA_CAPTURE_STATUS(_)
+                )
+            {
+                streams_changed |= self.cameras.handle_frame(&f);
+                let component = f.header.component_id;
+                self.selected_camera.get_or_insert(component);
+                let state = self.camera_state.entry(component).or_default();
+                match &f.msg {
+                    MavMessage::CAMERA_IMAGE_CAPTURED(_) => {
+                        state.images = state.images.saturating_add(1)
+                    }
+                    MavMessage::CAMERA_CAPTURE_STATUS(d) => {
+                        state.recording = Some(d.video_status == 1);
+                        state.last_status = Some(f.rx_time);
+                    }
+                    _ => {}
                 }
-                MavMessage::CAMERA_CAPTURE_STATUS(d) => self.recording = d.video_status == 1,
+            }
+            match &f.msg {
                 MavMessage::RADIO_STATUS(d) => {
                     if self.sik_rx.is_none() {
                         self.sik.rssi = Some(SikRssi {
@@ -1055,16 +1095,19 @@ impl HwHook {
         }
         drop(adsb);
         if streams_changed {
-            let mut v = Vec::new();
-            for (s, c) in self.cameras_components() {
-                v.extend(self.cameras.streams_for(s, c).into_iter().cloned());
-            }
-            *self.streams.lock() = v;
+            *self.streams.lock() = self.cameras.streams.values().cloned().collect();
         }
     }
 
     fn camera_status(&self) -> app::CameraStatus {
+        let selected = self.selected_camera.or(self.vehicle_target.map(|t| t.1));
+        let state = selected.and_then(|c| self.camera_state.get(&c));
+        let recording = state.and_then(|s| s.recording);
         app::CameraStatus {
+            selected,
+            components: self.camera_state.keys().copied().collect(),
+            pending: self.camera_job.as_ref().map(|j| j.what.to_owned()),
+            recording_known: recording.is_some(),
             cameras: self
                 .cameras
                 .cameras
@@ -1080,9 +1123,15 @@ impl HwHook {
                     can_capture_video: c.can_capture_video,
                 })
                 .collect(),
-            streams: self.cameras.streams.values().map(app_stream).collect(),
-            recording: self.recording,
-            images_captured: self.images_captured,
+            streams: self
+                .cameras
+                .streams
+                .values()
+                .filter(|s| Some(s.compid) == selected)
+                .map(app_stream)
+                .collect(),
+            recording: recording.unwrap_or(false),
+            images_captured: state.map_or(0, |s| s.images),
         }
     }
 
@@ -1090,36 +1139,64 @@ impl HwHook {
     fn camera_cmd(
         &mut self,
         ctx: &mut HookContext<'_>,
-        what: &str,
+        what: &'static str,
         cmd: MavCmd,
         p: [f32; 7],
-    ) -> bool {
-        match &ctx.vehicle {
-            Some(v) => {
-                drop(v.commands().long(cmd, p));
-                ctx.result(what, true, "sent");
-                true
-            }
-            None => {
-                ctx.result(what, false, "connect to a vehicle first");
-                false
+    ) {
+        let (Some(v), Some((_, autopilot))) = (&ctx.vehicle, self.vehicle_target) else {
+            return ctx.result(what, false, "connect to a vehicle first");
+        };
+        if self.camera_job.is_some() {
+            return ctx.result(what, false, "camera command already pending");
+        }
+        let component = if cmd == MavCmd::MAV_CMD_DO_DIGICAM_CONTROL {
+            autopilot
+        } else {
+            self.selected_camera.unwrap_or(autopilot)
+        };
+        let recording = match cmd {
+            MavCmd::MAV_CMD_VIDEO_START_CAPTURE => Some(true),
+            MavCmd::MAV_CMD_VIDEO_STOP_CAPTURE => Some(false),
+            _ => None,
+        };
+        self.camera_job = Some(CameraJob {
+            component,
+            recording,
+            what,
+            started: Instant::now(),
+            task: v.commands().long_once_to(component, cmd, p),
+        });
+    }
+
+    fn poll_camera(&mut self, ctx: &mut HookContext<'_>) {
+        let Some(job) = self.camera_job.take() else {
+            return;
+        };
+        match job.task.poll() {
+            None => self.camera_job = Some(job),
+            Some(Err(e)) => ctx.result(job.what, false, e.to_string()),
+            Some(Ok(_)) => {
+                if let Some(on) = job.recording {
+                    let state = self.camera_state.entry(job.component).or_default();
+                    // A status report received during the transaction takes precedence.
+                    if state.last_status.is_none_or(|t| t < job.started) {
+                        state.recording = Some(on);
+                    }
+                }
+                ctx.result(job.what, true, "acknowledged");
             }
         }
     }
 
-    /// DroneCAN service config: the running monitor's, else CAN1 on the connected autopilot.
+    /// Only address nodes on the currently monitored bus.
     fn can_config(&self) -> Option<(Arc<dyn MavTransport>, MonitorConfig)> {
         let t = self.transport.clone()?;
-        let cfg = match &self.can_cfg {
-            Some(c) => *c,
-            None => {
-                let (s, c) = self.vehicle_target?;
-                MonitorConfig {
-                    target_system: s,
-                    target_component: c,
-                    ..Default::default()
-                }
-            }
+        let (target_system, target_component) = self.vehicle_target?;
+        let cfg = MonitorConfig {
+            target_system,
+            target_component,
+            bus: self.can_bus?.checked_sub(1)?,
+            ..Default::default()
         };
         Some((t, cfg))
     }
@@ -1131,27 +1208,29 @@ impl HwHook {
         ctx: &mut HookContext<'_>,
         f: impl FnOnce(&mut ServiceClient) -> Result<CanMsg, String> + Send + 'static,
     ) {
-        if self.can_rx.is_some() {
+        if self.can_rx.is_some() || self.can_fw.is_some() {
             ctx.result(what, false, "a DroneCAN request is already running");
             return;
         }
         let Some((t, cfg)) = self.can_config() else {
-            ctx.result(what, false, "connect to a vehicle first");
+            ctx.result(what, false, "start MAVCAN first");
             return;
         };
         let header = self.gcs();
         let what2 = what.to_string();
         let (tx, rx) = crossbeam_channel::bounded(1);
+        let mut client = ServiceClient::new(t, header, cfg);
+        let cancel = client.cancellation_flag();
         let spawned = std::thread::Builder::new()
             .name("mp:dronecan-svc".into())
             .spawn(move || {
-                let mut client = ServiceClient::new(t, header, cfg);
                 let r = f(&mut client).unwrap_or_else(|e| CanMsg::Done(what2, Err(e)));
                 let _ = tx.send(r);
             });
         match spawned {
             Ok(_) => {
                 self.can_busy = Some(busy);
+                self.can_cancel = Some(cancel);
                 self.can_rx = Some(rx);
             }
             Err(e) => ctx.result(what, false, e.to_string()),
@@ -1159,12 +1238,16 @@ impl HwHook {
     }
 
     fn can_update(&mut self, node: u8, path: String, ctx: &mut HookContext<'_>) {
-        if self.can_fw.is_some() {
-            ctx.result("CAN firmware", false, "a node update is already running");
+        if self.can_fw.is_some() || self.can_rx.is_some() {
+            ctx.result(
+                "CAN firmware",
+                false,
+                "a DroneCAN operation is already running",
+            );
             return;
         }
         let Some((t, cfg)) = self.can_config() else {
-            ctx.result("CAN firmware", false, "connect to a vehicle first");
+            ctx.result("CAN firmware", false, "start MAVCAN first");
             return;
         };
         let image = match std::fs::read(&path) {
@@ -1193,6 +1276,7 @@ impl HwHook {
                 Err(TryRecvError::Disconnected) => None,
             };
             self.can_rx = None;
+            self.can_cancel = None;
             self.can_busy = None;
             match msg {
                 Some(CanMsg::Params(n, l)) => {
@@ -1255,11 +1339,65 @@ impl HwHook {
         }
     }
 
-    fn cameras_components(&self) -> Vec<(u8, u8)> {
-        self.vehicle_target
-            .into_iter()
-            .chain([(self.vehicle_target.map(|t| t.0).unwrap_or(1), 100)])
-            .collect()
+    // Commands can arrive between selection changes and the next periodic tick.
+    fn sync_target(&mut self, ctx: &HookContext<'_>) {
+        // follow the vehicle link
+        let same = match (&self.transport, &ctx.transport) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            self.transport = ctx.transport.clone();
+            if let Some(w) = self.joy_worker.take() {
+                w.stop();
+                self.joy.enabled = false;
+            }
+            if let Some(t) = &mut self.tracker {
+                if let Some(f) = t.forwarder.take() {
+                    f.stop();
+                }
+            }
+        }
+        let target = ctx
+            .vehicle
+            .as_ref()
+            .and_then(|v| v.target())
+            .map(|t| (t.sysid, t.compid));
+        if !same || target != self.vehicle_target {
+            self.reset_devices();
+            self.frames = ctx.transport.as_ref().map(|t| t.subscribe());
+            self.vehicle_target = target;
+        }
+    }
+
+    fn reset_can(&mut self) {
+        self.can_session = self.can_session.wrapping_add(1);
+        if let Some(cancel) = self.can_cancel.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if let Some(m) = self.can.take() {
+            m.stop();
+        }
+        if let Some((_, job)) = self.can_fw.take() {
+            job.cancel();
+        }
+        self.can_bus = None;
+        self.can_params = None;
+        self.can_fw_progress = None;
+        self.can_busy = None;
+        self.can_rx = None;
+    }
+
+    fn reset_devices(&mut self) {
+        self.reset_can();
+        if let Some(job) = self.camera_job.take() {
+            job.task.cancel();
+        }
+        self.camera_state.clear();
+        self.selected_camera = None;
+        self.cameras = CameraRegistry::new();
+        self.streams.lock().clear();
     }
 }
 
@@ -1544,6 +1682,7 @@ impl BackendHook for HwHook {
                 | C::CanEraseNodeParams(_)
                 | C::FirmwareSelectPort(_)
                 | C::CameraRefresh
+                | C::CameraSelect(_)
                 | C::CameraCapture
                 | C::CameraTrigger
                 | C::CameraRecord(_)
@@ -1558,6 +1697,7 @@ impl BackendHook for HwHook {
 
     fn handle(&mut self, cmd: Command, ctx: &mut HookContext<'_>) {
         use Command as C;
+        self.sync_target(ctx);
         match cmd {
             C::InstallFirmware(opt) => self.install(opt, ctx),
             C::SikLoad => self.sik_job("SiK load", "Reading radio settings…", ctx, |s| {
@@ -1649,9 +1789,14 @@ impl BackendHook for HwHook {
                     ctx.result("DroneCAN", false, "connect to a vehicle first");
                     return;
                 };
-                if let Some(m) = self.can.take() {
-                    m.stop();
+                if bus == 0 || self.can_fw.is_some() {
+                    return ctx.result(
+                        "DroneCAN",
+                        false,
+                        "invalid bus or firmware update in progress",
+                    );
                 }
+                self.reset_can();
                 let cfg = MonitorConfig {
                     target_system: s,
                     target_component: c,
@@ -1659,7 +1804,6 @@ impl BackendHook for HwHook {
                     ..Default::default()
                 };
                 self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg));
-                self.can_cfg = Some(cfg);
                 self.can_bus = Some(bus);
                 ctx.result("DroneCAN", true, format!("forwarding bus {bus}"));
             }
@@ -1709,13 +1853,19 @@ impl BackendHook for HwHook {
                 },
             ),
             C::CanSetNodeParam { node, name, value } => {
-                let current = self
+                let Some(current) = self
                     .can_params
                     .as_ref()
                     .filter(|(n, _)| *n == node)
                     .and_then(|(_, l)| l.iter().find(|p| p.name == name))
                     .map(|p| p.value.clone())
-                    .unwrap_or(CanParamValue::Real(0.0));
+                else {
+                    return ctx.result(
+                        "CAN param",
+                        false,
+                        "refresh parameters for this node first",
+                    );
+                };
                 let v = can_value_like(&current, value);
                 self.can_job("CAN param", format!("Setting {name}…"), ctx, move |c| {
                     c.param_get_set(node, &GetSetRequest::set(&name, v), Duration::from_secs(1))
@@ -1753,7 +1903,20 @@ impl BackendHook for HwHook {
                         .map_err(|e| e.to_string())
                 },
             ),
-            C::CanUpdateFirmware { node, path } => self.can_update(node, path, ctx),
+            C::CanUpdateFirmware {
+                node,
+                path,
+                session,
+            } => {
+                if session != self.can_session {
+                    return ctx.result(
+                        "CAN firmware",
+                        false,
+                        "DroneCAN target changed. Select the firmware again.",
+                    );
+                }
+                self.can_update(node, path, ctx);
+            }
             C::FirmwareSelectPort(name) => match &self.fw_answer {
                 Some(tx) => {
                     let _ = tx.try_send(name);
@@ -1765,6 +1928,13 @@ impl BackendHook for HwHook {
                     "no installation is waiting for a port",
                 ),
             },
+            C::CameraSelect(component) => {
+                if self.camera_state.contains_key(&component) && self.camera_job.is_none() {
+                    self.selected_camera = Some(component);
+                } else {
+                    ctx.result("Camera", false, "camera unavailable or command pending");
+                }
+            }
             C::CameraRefresh => match (&self.transport, self.vehicle_target) {
                 (Some(t), Some((s, _))) => {
                     let h = self.gcs();
@@ -1795,9 +1965,7 @@ impl BackendHook for HwHook {
                 } else {
                     MavCmd::MAV_CMD_VIDEO_STOP_CAPTURE
                 };
-                if self.camera_cmd(ctx, "Camera video", cmd, [0.0; 7]) {
-                    self.recording = on;
-                }
+                self.camera_cmd(ctx, "Camera video", cmd, [0.0; 7]);
             }
             C::TrackerConnect(kind) => self.tracker_connect(kind, ctx),
             C::TrackerDisconnect => self.tracker_disconnect(),
@@ -1840,34 +2008,7 @@ impl BackendHook for HwHook {
         if self.cfg.fetch_manifest && ctx.time_s > 2.0 {
             self.start_manifest();
         }
-        // follow the vehicle link
-        let same = match (&self.transport, &ctx.transport) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        if !same {
-            self.frames = ctx.transport.as_ref().map(|t| t.subscribe());
-            self.transport = ctx.transport.clone();
-            if let Some(w) = self.joy_worker.take() {
-                w.stop();
-                self.joy.enabled = false;
-            }
-            if let Some(m) = self.can.take() {
-                m.stop();
-                self.can_bus = None;
-            }
-            if let Some(t) = &mut self.tracker {
-                if let Some(f) = t.forwarder.take() {
-                    f.stop();
-                }
-            }
-        }
-        self.vehicle_target = ctx
-            .vehicle
-            .as_ref()
-            .and_then(|v| v.target())
-            .map(|t| (t.sysid, t.compid));
+        self.sync_target(ctx);
         self.own = ctx.vehicle.as_ref().and_then(|v| {
             let st = v.state();
             st.position.map(|p| {
@@ -1880,6 +2021,7 @@ impl BackendHook for HwHook {
             })
         });
         self.drain_frames();
+        self.poll_camera(ctx);
         self.poll_firmware(ctx);
         self.poll_sik(ctx);
         self.poll_tracker(ctx);
@@ -1925,6 +2067,7 @@ impl BackendHook for HwHook {
         snap.tracker = self.tracker_status();
         snap.camera = self.camera_status();
         snap.dronecan = DroneCanStatus {
+            session: self.can_session,
             active_bus: self.can_bus,
             node_params: self
                 .can_params
@@ -2026,6 +2169,7 @@ impl BackendHook for HwHook {
 
     fn on_link_changed(&mut self, connected: bool) {
         if !connected {
+            self.reset_devices();
             self.vehicle_target = None;
         }
     }
@@ -2034,9 +2178,7 @@ impl BackendHook for HwHook {
         if let Some(w) = self.joy_worker.take() {
             w.stop();
         }
-        if let Some(m) = self.can.take() {
-            m.stop();
-        }
+        self.reset_devices();
         self.tracker_disconnect();
     }
 }
@@ -2497,6 +2639,7 @@ mod tests {
         );
         let (tx, rx) = crossbeam_channel::unbounded();
         h.frames = Some(rx);
+        h.vehicle_target = Some((1, 1));
         let hdr = MavHeader {
             system_id: 1,
             component_id: 100,
@@ -2532,6 +2675,218 @@ mod tests {
         assert_eq!(h.camera_streams().lock().len(), 1);
     }
 
+    fn test_vehicle(link: &Arc<dyn MavTransport>, sysid: u8) -> Arc<Vehicle> {
+        Arc::new(Vehicle::with_target(
+            link.clone(),
+            255,
+            190,
+            Some(mp_core::Target { sysid, compid: 1 }),
+            mp_core::VehicleConfig {
+                request_streams: None,
+                request_version: false,
+                ..Default::default()
+            },
+        ))
+    }
+
+    fn header(system_id: u32, component_id: u8) -> MavHeader {
+        MavHeader {
+            system_id,
+            component_id,
+            sequence: 0,
+        }
+    }
+
+    #[test]
+    fn dronecan_resets_before_dispatch_and_rejects_old_replies() {
+        let mut h = hook_with(
+            MapFetcher(HashMap::new()),
+            serial_opener(),
+            Arc::new(Vec::new),
+        );
+        let (link, _ap) = mp_mavlink::memory_pair();
+        let link: Arc<dyn MavTransport> = Arc::new(link);
+        run(&mut h, &mut vec![], |h, ctx| {
+            ctx.transport = Some(link.clone());
+            ctx.vehicle = Some(test_vehicle(&link, 1));
+            h.handle(Command::CanStartBus(1), ctx);
+            let old_session = h.can_session;
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            h.can_rx = Some(rx);
+            h.can_params = Some((10, vec![]));
+            h.can_busy = Some("reading".into());
+            let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            h.can_cancel = Some(cancelled.clone());
+            ctx.vehicle = Some(test_vehicle(&link, 2));
+            // No tick between selecting the second vehicle and the next command.
+            h.handle(Command::CanRestartNode(10), ctx);
+            assert!(h.can_config().is_none() && h.can_busy.is_none() && h.can_params.is_none());
+            assert!(cancelled.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(tx.send(CanMsg::Params(10, vec![])).is_err());
+            h.handle(Command::CanStartBus(2), ctx);
+            let cfg = h.can_config().unwrap().1;
+            assert_eq!(
+                (cfg.target_system, cfg.target_component, cfg.bus),
+                (2, 1, 1)
+            );
+            h.handle(
+                Command::CanUpdateFirmware {
+                    node: 10,
+                    session: old_session,
+                    path: "old.bin".into(),
+                },
+                ctx,
+            );
+            assert!(
+                matches!(ctx.events.last(), Some(app::BackendEvent::CommandResult { ok: false, text, .. }) if text.contains("target changed"))
+            );
+            h.can_params = Some((10, vec![]));
+            h.handle(Command::CanStartBus(1), ctx);
+            assert!(h.can_params.is_none());
+            let (new_link, _peer) = mp_mavlink::memory_pair();
+            ctx.transport = Some(Arc::new(new_link));
+            h.sync_target(ctx);
+            assert!(h.can_config().is_none());
+        });
+    }
+
+    #[test]
+    fn camera_frames_are_scoped_to_vehicle_and_component() {
+        let mut h = hook_with(
+            MapFetcher(HashMap::new()),
+            serial_opener(),
+            Arc::new(Vec::new),
+        );
+        let (link, ap) = mp_mavlink::memory_pair();
+        let link: Arc<dyn MavTransport> = Arc::new(link);
+        run(&mut h, &mut vec![], |h, ctx| {
+            ctx.transport = Some(link.clone());
+            ctx.vehicle = Some(test_vehicle(&link, 1));
+            h.sync_target(ctx);
+            for (s, c, on) in [(1, 100, 1), (1, 101, 0), (2, 100, 0)] {
+                let hdr = header(s, c);
+                ap.send(
+                    hdr,
+                    &MavMessage::CAMERA_CAPTURE_STATUS(
+                        mp_core::dialect::CAMERA_CAPTURE_STATUS_DATA {
+                            video_status: on,
+                            ..Default::default()
+                        },
+                    ),
+                )
+                .unwrap();
+                ap.send(
+                    hdr,
+                    &MavMessage::VIDEO_STREAM_INFORMATION(Default::default()),
+                )
+                .unwrap();
+                ap.send(hdr, &MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()))
+                    .unwrap();
+            }
+            ap.send(
+                header(1, 101),
+                &MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()),
+            )
+            .unwrap();
+            h.drain_frames();
+            let s = h.camera_status();
+            assert_eq!(s.components, vec![100, 101]);
+            assert!(s.recording && s.images_captured == 1);
+            assert_eq!(s.streams.len(), 1);
+            assert_eq!(s.streams[0].compid, 100);
+            h.handle(Command::CameraSelect(101), ctx);
+            let s = h.camera_status();
+            assert!(!s.recording && s.recording_known && s.images_captured == 2);
+            assert_eq!(s.streams[0].compid, 101);
+            ctx.vehicle = Some(test_vehicle(&link, 2));
+            h.sync_target(ctx);
+            assert!(h.camera_streams().lock().is_empty());
+            assert!(!h.camera_status().recording_known);
+            h.on_link_changed(false);
+            assert_eq!(h.camera_status(), app::CameraStatus::default());
+        });
+    }
+
+    #[test]
+    fn camera_waits_for_matching_ack_and_reports_rejection_or_timeout() {
+        use mp_core::dialect::{COMMAND_ACK_DATA, MavResult};
+        let mut h = hook_with(
+            MapFetcher(HashMap::new()),
+            serial_opener(),
+            Arc::new(Vec::new),
+        );
+        let (link, ap) = mp_mavlink::memory_pair();
+        let requests = ap.subscribe();
+        let link: Arc<dyn MavTransport> = Arc::new(link);
+        run(&mut h, &mut vec![], |h, ctx| {
+            ctx.transport = Some(link.clone());
+            let vehicle = test_vehicle(&link, 1);
+            ctx.vehicle = Some(vehicle.clone());
+            h.sync_target(ctx);
+            ap.send(
+                header(1, 101),
+                &MavMessage::CAMERA_INFORMATION(Default::default()),
+            )
+            .unwrap();
+            h.drain_frames();
+            for result in [
+                Some(MavResult::MAV_RESULT_DENIED),
+                None,
+                Some(MavResult::MAV_RESULT_ACCEPTED),
+            ] {
+                let mut cfg = vehicle.commands().config();
+                cfg.ack_timeout = if result.is_none() {
+                    Duration::from_millis(80)
+                } else {
+                    Duration::from_secs(2)
+                };
+                vehicle.commands().set_config(cfg);
+                ctx.events.clear();
+                h.handle(Command::CameraRecord(true), ctx);
+                assert!(ctx.events.is_empty() && h.camera_status().pending.is_some());
+                assert!(!h.camera_status().recording);
+                let frame = requests.recv_timeout(Duration::from_secs(2)).unwrap();
+                let MavMessage::COMMAND_LONG(request) = frame.msg else {
+                    panic!("expected camera command")
+                };
+                assert_eq!((request.target_system, request.target_component), (1, 101));
+                let ack = |result| {
+                    MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+                        command: request.command,
+                        result,
+                        ..Default::default()
+                    })
+                };
+                ap.send(header(1, 100), &ack(MavResult::MAV_RESULT_ACCEPTED))
+                    .unwrap();
+                if let Some(r) = result {
+                    ap.send(header(1, 101), &ack(r)).unwrap();
+                }
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while h.camera_job.is_some() && Instant::now() < deadline {
+                    h.poll_camera(ctx);
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let accepted = result == Some(MavResult::MAV_RESULT_ACCEPTED);
+                assert_eq!(h.camera_status().recording, accepted);
+                assert!(
+                    matches!(ctx.events.as_slice(), [app::BackendEvent::CommandResult { ok, .. }] if *ok == accepted)
+                );
+                assert!(requests.is_empty());
+            }
+            ap.send(
+                header(1, 101),
+                &MavMessage::CAMERA_CAPTURE_STATUS(Default::default()),
+            )
+            .unwrap();
+            h.drain_frames();
+            assert!(!h.camera_status().recording);
+            h.handle(Command::CameraRecord(true), ctx);
+            h.on_link_changed(false);
+            assert!(h.camera_job.is_none());
+        });
+    }
+
     #[test]
     fn commands_without_link_fail_cleanly() {
         let mut h = hook_with(
@@ -2564,6 +2919,7 @@ mod tests {
                 value: 1.0,
             },
             Command::CanUpdateFirmware {
+                session: 0,
                 node: 3,
                 path: "/nonexistent.bin".into(),
             },

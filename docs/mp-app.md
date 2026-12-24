@@ -127,12 +127,12 @@ formation on the leader), `SwarmArmAll(bool)`, `SwarmSetModeAll(mode)`, `SwarmTa
 `GeotagSetMode(GeotagMatch)`, `GeotagExport(path)` (write location.txt);
 `TerrainServerEnable(bool)`; `NmeaOutStart(NmeaOutput)` (vehicle position as GGA/RMC/VTG/GLL/HDG at 5 Hz), `NmeaOutStop`.
 
-Camera: `CameraRefresh` (MAV_CMD_REQUEST_MESSAGE for CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION), `CameraCapture` (IMAGE_START_CAPTURE, one shot), `CameraRecord(bool)` (VIDEO_START/STOP_CAPTURE), `CameraTrigger` (DO_DIGICAM_CONTROL).
+`CameraRefresh` requests CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION. `CameraSelect(component)` selects a source on the current vehicle. `CameraCapture` and `CameraRecord(bool)` address that camera. `CameraTrigger` addresses the autopilot shutter relay. While a command is pending, the UI disables further camera actions and shows the last confirmed state. Check `recording_known` before displaying the recording state.
 
 Peripherals (mp-hw): `JoystickRefresh`, `JoystickSelect(Option<id>)`, `JoystickEnable(bool)`,
 `JoystickSetMapping`; `SikLoad`, `SikSave{local, remote}`, `SikResetDefaults`,
 `SikUploadFirmware(path)`; `CanStartBus(bus)`, `CanRefreshNodes`, `CanRestartNode`,
-`CanReadNodeParams`, `CanSetNodeParam{node, name, value}`, `CanSaveNodeParams(node)`, `CanEraseNodeParams(node)`, `CanUpdateFirmware{node, path}`; `FirmwareSelectPort(port)`;
+`CanReadNodeParams`, `CanSetNodeParam{node, name, value}`, `CanSaveNodeParams(node)`, `CanEraseNodeParams(node)`, `CanUpdateFirmware{node, path, session}` (use the session captured when opening the file picker), `FirmwareSelectPort(port)`,
 `TrackerConnect(ConnectionKind)`, `TrackerDisconnect`, `TrackerSetMode`, `TrackerSetHomeHere`,
 `TrackerServoTest{yaw_pwm, pitch_pwm}`, `TrackerSetParam`.
 

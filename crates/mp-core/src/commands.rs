@@ -57,19 +57,22 @@ fn wait_ack(
     rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>,
     cmd: MavCmd,
     cfg: &CommandConfig,
-    sysid: u8,
+    source: (u8, Option<u8>),
 ) -> Result<Option<CommandOutcome>> {
     let mut progress = None;
     let mut timeout = cfg.ack_timeout;
     loop {
         let ack = wait_for(rx, ctx, timeout, |f| {
-            if f.header.system_id != sysid as u32 {
+            if f.header.system_id != u32::from(source.0)
+                || source.1.is_some_and(|id| f.header.component_id != id)
+            {
                 return None;
             }
             match &f.msg {
                 MavMessage::COMMAND_ACK(a)
                     if a.command == cmd
-                        && (a.target_system == 0 || a.target_system == conn.gcs_sysid()) =>
+                        && (a.target_system == 0 || a.target_system == conn.gcs_sysid())
+                        && (a.target_component == 0 || a.target_component == conn.gcs_compid()) =>
                 {
                     Some(a.clone())
                 }
@@ -110,9 +113,21 @@ pub fn send_command_long(
     cmd: MavCmd,
     p: [f32; 7],
 ) -> Result<CommandOutcome> {
+    long_to(conn, ctx, cfg, cmd, p, None)
+}
+
+fn long_to(
+    conn: &Conn,
+    ctx: &TaskCtx,
+    cfg: &CommandConfig,
+    cmd: MavCmd,
+    p: [f32; 7],
+    component: Option<u8>,
+) -> Result<CommandOutcome> {
     let t = conn.require_target()?;
     let rx = conn.subscribe();
     for attempt in 0..=cfg.retries {
+        ctx.check()?;
         conn.send(&MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
             param1: p[0],
             param2: p[1],
@@ -123,10 +138,10 @@ pub fn send_command_long(
             param7: p[6],
             command: cmd,
             target_system: t.sysid,
-            target_component: t.compid,
+            target_component: component.unwrap_or(t.compid),
             confirmation: attempt.min(255) as u8,
         }))?;
-        if let Some(o) = wait_ack(conn, ctx, &rx, cmd, cfg, t.sysid)? {
+        if let Some(o) = wait_ack(conn, ctx, &rx, cmd, cfg, (t.sysid, component))? {
             return Ok(o);
         }
     }
@@ -167,7 +182,7 @@ pub fn send_command_int(
             current: 0,
             autocontinue: 0,
         }))?;
-        if let Some(o) = wait_ack(conn, ctx, &rx, cmd, cfg, t.sysid)? {
+        if let Some(o) = wait_ack(conn, ctx, &rx, cmd, cfg, (t.sysid, None))? {
             return Ok(o);
         }
     }
@@ -318,6 +333,17 @@ impl Commands {
     /// Change retry policy.
     pub fn set_config(&self, cfg: CommandConfig) {
         *self.cfg.write() = cfg;
+    }
+
+    /// Send once to a specific component. Only that component may acknowledge
+    /// the command. Avoid automatic retries for non-idempotent actions like capture.
+    pub fn long_once_to(&self, component: u8, cmd: MavCmd, p: [f32; 7]) -> Task<CommandOutcome> {
+        let conn = self.conn.clone();
+        let mut cfg = self.config();
+        cfg.retries = 0;
+        Task::spawn("component-command", move |ctx| {
+            long_to(&conn, ctx, &cfg, cmd, p, Some(component))
+        })
     }
 
     /// Generic COMMAND_LONG.

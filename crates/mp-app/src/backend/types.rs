@@ -1211,6 +1211,7 @@ pub enum Command {
         value: f64,
     },
     CanUpdateFirmware {
+        session: u64,
         node: u8,
         path: String,
     },
@@ -1276,6 +1277,7 @@ pub enum Command {
     // camera
     /// Request CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION from the vehicle's cameras.
     CameraRefresh,
+    CameraSelect(u8),
     /// Take one picture (MAV_CMD_IMAGE_START_CAPTURE, single shot).
     CameraCapture,
     /// Start / stop video recording (MAV_CMD_VIDEO_START_CAPTURE / STOP_CAPTURE).
@@ -1503,6 +1505,8 @@ pub struct CanNode {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DroneCanStatus {
+    /// Changes when the link, vehicle or monitored bus changes.
+    pub session: u64,
     /// Bus being inspected through MAVLink CAN forwarding / SLCAN, if any.
     pub active_bus: Option<u8>,
     pub nodes: Vec<CanNode>,
@@ -1833,6 +1837,10 @@ pub struct CameraStream {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CameraStatus {
+    pub components: Vec<u8>,
+    pub selected: Option<u8>,
+    pub pending: Option<String>,
+    pub recording_known: bool,
     pub cameras: Vec<CameraDevice>,
     pub streams: Vec<CameraStream>,
     pub recording: bool,

@@ -163,7 +163,11 @@ pub trait BackendHook: Send {
 | ADS-B | `AdsbTable` is fed from vehicle frames, plus an optional SBS-1 feed (`HwConfig::sbs_address`). CPA threat levels map Advisory to Low and Warning/Danger to High. |
 | Tracker | `TrackerConnect` opens a second link (thread) with its own `Vehicle`. `TrackerForwarder` relays the vehicle's GLOBAL_POSITION_INT. Supports mode, set-home-here, servo test and params. Target pan and tilt come from `TrackerConfig::compute`. |
 | DroneCAN | `CanStartBus(n)` starts `DroneCanMonitor` (MAV_CMD_CAN_FORWARD and CAN_FRAME). The node table becomes `DroneCanStatus`. Node services run on a thread through `ServiceClient`: restart (uavcan.protocol.RestartNode), read the param list, set one param (keeping its DroneCAN type), save and erase (ExecuteOpcode). `CanUpdateFirmware` uses `spawn_firmware_update` (BeginFirmwareUpdate plus a file.Read server), with progress in `update_progress`. |
-| Camera | `CameraRegistry` is fed from frames and fills `snap.camera` (cameras, streams with playback URL, recording state, CAMERA_IMAGE_CAPTURED count). `CameraRefresh` requests CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION. Capture, Record and Trigger send IMAGE_START_CAPTURE, VIDEO_START/STOP_CAPTURE and DO_DIGICAM_CONTROL. |
+| Camera | `CameraRefresh` requests CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION. `CameraSelect` selects a component on the current vehicle. Streams, recording state and image counts follow that selection. Capture and Record address the selected component, falling back to the autopilot before discovery. The servo/relay Trigger always addresses the autopilot. |
+
+Changing the link, vehicle or monitored bus invalidates the DroneCAN session. Start MAVCAN on the desired bus before using node services. Parameter edits, pending replies and firmware file selections belong to that session. The monitor and service client filter incoming frames by autopilot system, component and bus.
+
+Camera commands run one at a time and wait for an acknowledgement from the addressed component. Rejections and timeouts surface as failures. Commands are sent once to avoid duplicate captures. A capture status report takes precedence over a recording command issued before that report. Changing vehicles or disconnecting clears discovery, counts and pending commands.
 
 ### Tools (`tools_hook::ToolsHook`, in `extra`)
 
@@ -186,7 +190,7 @@ pub trait BackendHook: Send {
 
 ## Tests
 
-`cargo test -p missionplanner` runs 35 tests in about 8 s:
+`cargo test -p missionplanner` covers the following workflows.
 
 - Adapter unit tests: convert, files, hooks, sim, gnss, hw, tools, net and terrain.
 - `fake_autopilot_end_to_end`:
@@ -203,6 +207,6 @@ pub trait BackendHook: Send {
 
 - **Not checked against real devices.** Real hardware has not been exercised: boards in the bootloader, SiK radios, gamepads, SBS receivers, trackers, DroneCAN buses and cameras were only tested against mp-hw fakes or by building.
 - Geotag writes `location.txt` only; it does not write EXIF GPS tags back into the JPEGs. EXIF times are read as UTC, and the offset absorbs any camera timezone.
-- DroneCAN node services and node firmware update are only checked by building and by their no-link refusals; no fake DroneCAN node exists to test against.
+- The hardware library has simulated DroneCAN service and update tests. The desktop hook has memory-link coverage for target changes, stale requests and camera acknowledgements. Full desktop workflows still need physical device validation.
 - The camera page does not play video; it lists stream URIs to copy into a player.
 - The firmware manifest (about 1 MB gz) is fetched once per run, 2 s after start-up.

@@ -96,6 +96,7 @@ pub struct HwState {
     pub sik_edit: Option<(SikRadio, Option<SikRadio>)>,
     pub can_bus: u8,
     pub can_param_edit: Vec<(String, f64)>,
+    can_edit_target: Option<(u64, u8)>,
     pub tracker_kind: usize,
     pub tracker_port: String,
     pub tracker_baud: u32,
@@ -111,6 +112,7 @@ impl Default for HwState {
             sik_edit: None,
             can_bus: 1,
             can_param_edit: Vec::new(),
+            can_edit_target: None,
             tracker_kind: 0,
             tracker_port: String::new(),
             tracker_baud: 57600,
@@ -141,7 +143,11 @@ pub fn on_file(app: &mut MpApp, r: FileResult) {
         let path = path.display().to_string();
         match purpose {
             FilePurpose::SikFirmware => app.send(Command::SikUploadFirmware(path)),
-            FilePurpose::CanFirmware(node) => app.send(Command::CanUpdateFirmware { node, path }),
+            FilePurpose::CanFirmware(node, session) => app.send(Command::CanUpdateFirmware {
+                node,
+                path,
+                session,
+            }),
             _ => {}
         }
     }
@@ -558,6 +564,11 @@ fn health_color(h: CanNodeHealth) -> Color32 {
 
 pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
     let st = app.snap.dronecan.clone();
+    let target = st.node_params.as_ref().map(|(node, _)| (st.session, *node));
+    if app.setup.hw.can_edit_target != target {
+        app.setup.hw.can_param_edit.clear();
+        app.setup.hw.can_edit_target = target;
+    }
     common::section(ui, "CAN ports (autopilot parameters)");
     egui::Grid::new("can_params").num_columns(3).show(ui, |ui| {
         for n in [
@@ -643,7 +654,7 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
                         }
                         if ui.small_button("Update…").clicked() {
                             app.files.pick(
-                                FilePurpose::CanFirmware(n.id),
+                                FilePurpose::CanFirmware(n.id, st.session),
                                 false,
                                 "",
                                 common::FIRMWARE_FILTERS,

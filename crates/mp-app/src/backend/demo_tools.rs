@@ -256,10 +256,14 @@ impl DemoTools {
                 self.terrain.enabled = *on;
                 vec![]
             }
+            Command::CameraSelect(_) => vec![],
             Command::CameraRefresh => {
                 if !connected {
                     return Some(result("Camera", false, "not connected".into()));
                 }
+                self.camera.components = vec![100];
+                self.camera.selected = Some(100);
+                self.camera.recording_known = true;
                 self.camera.cameras = vec![CameraDevice {
                     sysid: 1,
                     compid: 100,

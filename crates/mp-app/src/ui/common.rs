@@ -295,7 +295,7 @@ pub enum FilePurpose {
     LoadFence,
     SaveFence,
     SikFirmware,
-    CanFirmware(u8),
+    CanFirmware(u8, u64),
     ScriptUpload,
     GeotagLog,
     GeotagFolder,

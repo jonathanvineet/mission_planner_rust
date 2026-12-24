@@ -211,6 +211,8 @@ impl DemoHw {
                 vec![]
             }
             Command::CanStartBus(bus) => {
+                self.can.session = self.can.session.wrapping_add(1);
+                self.can.node_params = None;
                 self.can.active_bus = Some(*bus);
                 self.can.busy = Some(format!("Starting MAVCAN forwarding on bus {bus}…"));
                 self.can_busy_until = t + 1.0;
@@ -651,6 +653,7 @@ mod tests {
         assert!(hw.can.node_params.is_some());
         hw.handle(
             &Command::CanUpdateFirmware {
+                session: hw.can.session,
                 node: 21,
                 path: "x.bin".into(),
             },

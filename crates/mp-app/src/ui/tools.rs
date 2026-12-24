@@ -774,11 +774,31 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
         if ui.button("Refresh cameras").clicked() {
             app.send(Command::CameraRefresh);
         }
-        if ui.button("📷 Capture").clicked() {
+        let ready = st.pending.is_none() && app.connected();
+        if let Some(selected) = st.selected {
+            ui.add_enabled_ui(ready && st.components.len() > 1, |ui| {
+                egui::ComboBox::from_id_salt("camera_component")
+                    .selected_text(format!("Component {selected}"))
+                    .show_ui(ui, |ui| {
+                        for &id in &st.components {
+                            if ui
+                                .selectable_label(id == selected, format!("Component {id}"))
+                                .clicked()
+                            {
+                                app.send(Command::CameraSelect(id));
+                            }
+                        }
+                    });
+            });
+        }
+        if ui
+            .add_enabled(ready, egui::Button::new("📷 Capture"))
+            .clicked()
+        {
             app.send(Command::CameraCapture);
         }
         if ui
-            .button("Trigger shutter")
+            .add_enabled(ready, egui::Button::new("Trigger shutter"))
             .on_hover_text("DO_DIGICAM_CONTROL (servo/relay triggered cameras)")
             .clicked()
         {
@@ -789,11 +809,16 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
         } else {
             "⏺ Record"
         };
-        if ui.button(rec).clicked() {
+        if ui.add_enabled(ready, egui::Button::new(rec)).clicked() {
             app.send(Command::CameraRecord(!st.recording));
         }
         ui.label(RichText::new(format!("{} images", st.images_captured)).color(MUTED));
     });
+    if let Some(what) = &st.pending {
+        ui.label(format!("{what} awaiting acknowledgement…"));
+    } else if !st.recording_known {
+        ui.label(RichText::new("Recording status unknown").color(MUTED));
+    }
     if st.cameras.is_empty() {
         ui.label(RichText::new("No MAVLink camera has announced itself yet").color(MUTED));
     } else {

@@ -533,7 +533,7 @@ fn hardware_pages_flow() {
             .unwrap_or(0)
     );
     h.app.files.inject(FileResult::Picked {
-        purpose: FilePurpose::CanFirmware(21),
+        purpose: FilePurpose::CanFirmware(21, h.app.snap.dronecan.session),
         path: "esc.bin".into(),
     });
     h.advance(1.0);

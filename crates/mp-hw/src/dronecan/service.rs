@@ -51,7 +51,7 @@ fn send_transfer(
 fn next_transfer(
     rx: &Receiver<Frame>,
     reasm: &mut Reassembler,
-    bus: u8,
+    cfg: &MonitorConfig,
     deadline: Instant,
 ) -> Result<Option<Transfer>, CanError> {
     let wait = deadline
@@ -59,10 +59,13 @@ fn next_transfer(
         .min(Duration::from_millis(50));
     match rx.recv_timeout(wait) {
         Ok(f) => {
+            if !cfg.accepts(&f) {
+                return Ok(None);
+            }
             let Some(cf) = frame_from_mavlink(&f.msg) else {
                 return Ok(None);
             };
-            if cf.bus != bus {
+            if cf.bus != cfg.bus {
                 return Ok(None);
             }
             Ok(reasm.push(&cf, f.rx_time, &signature_for))
@@ -81,6 +84,7 @@ pub struct ServiceClient {
     reasm: Reassembler,
     tid: u8,
     last_forward: Option<Instant>,
+    cancelled: Arc<AtomicBool>,
 }
 
 impl ServiceClient {
@@ -94,7 +98,13 @@ impl ServiceClient {
             reasm: Reassembler::new(),
             tid: 0,
             last_forward: None,
+            cancelled: Arc::default(),
         }
+    }
+
+    /// Signal this client to stop, including between requests in a parameter list.
+    pub fn cancellation_flag(&self) -> Arc<AtomicBool> {
+        self.cancelled.clone()
     }
 
     /// Send MAV_CMD_CAN_FORWARD if it has not been refreshed recently.
@@ -127,6 +137,9 @@ impl ServiceClient {
         payload: &[u8],
         timeout: Duration,
     ) -> Result<Transfer, CanError> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err(CanError::Cancelled);
+        }
         self.keep_forwarding()?;
         let tid = self.tid;
         self.tid = (self.tid + 1) & 0x1f;
@@ -148,7 +161,10 @@ impl ServiceClient {
         )?;
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
-            if let Some(t) = next_transfer(&self.rx, &mut self.reasm, self.cfg.bus, deadline)? {
+            if self.cancelled.load(Ordering::Relaxed) {
+                return Err(CanError::Cancelled);
+            }
+            if let Some(t) = next_transfer(&self.rx, &mut self.reasm, &self.cfg, deadline)? {
                 if let CanId::Service {
                     service_id: s,
                     request: false,
@@ -344,7 +360,7 @@ pub fn spawn_firmware_update(
                     let Some(t) = next_transfer(
                         &rx,
                         &mut reasm,
-                        cfg.bus,
+                        &cfg,
                         Instant::now() + Duration::from_millis(50),
                     )?
                     else {
@@ -482,6 +498,53 @@ mod tests {
 
     fn params() -> Vec<(&'static str, i64)> {
         vec![("CAN_NODE", 10), ("GPS_TYPE", 1)]
+    }
+
+    #[test]
+    fn replies_must_match_the_selected_autopilot_and_bus() {
+        let (gcs, ap) = mp_mavlink::memory_pair();
+        let rx = gcs.subscribe();
+        let cfg = MonitorConfig::default();
+        let mut reasm = Reassembler::new();
+        let id = CanId::Service {
+            priority: 30,
+            service_id: GET_SET_ID,
+            request: false,
+            destination: cfg.local_node_id,
+            source: 10,
+        };
+        for (system_id, component_id, bus, expected) in [
+            (2, 1, 0, false),
+            (1, 2, 0, false),
+            (1, 1, 1, false),
+            (1, 1, 0, true),
+        ] {
+            let header = MavHeader {
+                system_id,
+                component_id,
+                sequence: 0,
+            };
+            let frames = encode_transfer(id, bus, false, 0, GET_SET_SIGNATURE, &[1]);
+            assert_eq!(frames.len(), 1);
+            ap.send(header, &frame_to_mavlink(&frames[0], 255, 190))
+                .unwrap();
+            let received = next_transfer(
+                &rx,
+                &mut reasm,
+                &cfg,
+                Instant::now() + Duration::from_secs(1),
+            )
+            .unwrap();
+            assert_eq!(received.is_some(), expected);
+        }
+        let mut client = ServiceClient::new(Arc::new(gcs), crate::GCS_HEADER, cfg);
+        let sent = ap.subscribe();
+        client.cancellation_flag().store(true, Ordering::Relaxed);
+        assert_eq!(
+            client.param_list(10, Duration::from_secs(1)),
+            Err(CanError::Cancelled)
+        );
+        assert!(sent.is_empty());
     }
 
     #[test]

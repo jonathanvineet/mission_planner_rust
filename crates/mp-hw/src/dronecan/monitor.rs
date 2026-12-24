@@ -164,6 +164,13 @@ pub struct MonitorConfig {
     pub fd: bool,
 }
 
+impl MonitorConfig {
+    pub(super) fn accepts(&self, frame: &Frame) -> bool {
+        frame.header.system_id == u32::from(self.target_system)
+            && (self.target_component == 0 || frame.header.component_id == self.target_component)
+    }
+}
+
 impl Default for MonitorConfig {
     fn default() -> Self {
         Self {
@@ -239,7 +246,11 @@ impl DroneCanMonitor {
                         last_forward = Some(now);
                     }
                     match rx.recv_timeout(Duration::from_millis(20)) {
-                        Ok(f) => Self::handle_frame(&f, cfg.bus, &mut reasm, &t2),
+                        Ok(f) => {
+                            if cfg.accepts(&f) {
+                                Self::handle_frame(&f, cfg.bus, &mut reasm, &t2);
+                            }
+                        }
                         Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                         Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                     }
