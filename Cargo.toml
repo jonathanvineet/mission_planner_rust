@@ -16,6 +16,7 @@ mp-geo = { path = "crates/mp-geo" }
 mp-gnssdenied = { path = "crates/mp-gnssdenied" }
 mp-sim = { path = "crates/mp-sim" }
 mp-logs = { path = "crates/mp-logs" }
+mp-hw = { path = "crates/mp-hw" }
 mavlink = { version = "0.21", default-features = false, features = ["std", "dialect-ardupilotmega", "dialect-common", "transport-tcp", "transport-udp", "transport-direct-serial", "serde", "mav2-message-signing", "mav2-message-extensions"] }
 serialport = "4.10"
 thiserror = "2"
@@ -41,6 +42,9 @@ directories = "6"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 toml = "0.9"
+flate2 = "1"
+base64 = "0.22"
+gilrs = "0.11"
 
 [profile.release]
 lto = "thin"

@@ -1,0 +1,23 @@
+[package]
+name = "mp-hw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mp-mavlink.workspace = true
+mavlink.workspace = true
+serialport.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+flate2.workspace = true
+base64.workspace = true
+gilrs.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
