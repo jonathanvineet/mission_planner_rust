@@ -12,3 +12,6 @@ pub mod map;
 pub mod plan;
 pub mod setup;
 pub mod sim;
+
+#[cfg(test)]
+mod tests;

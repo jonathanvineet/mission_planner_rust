@@ -226,6 +226,11 @@ impl PanelGuard {
         self.errors.get(name).map(String::as_str)
     }
 
+    /// First recorded panel failure, if any: (panel, message).
+    pub fn any_failed(&self) -> Option<(&str, &str)> {
+        self.errors.iter().next().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
     pub fn show(&mut self, ui: &mut Ui, name: &str, f: impl FnOnce(&mut Ui)) {
         if let Some(err) = self.errors.get(name).cloned() {
             let mut retry = false;
@@ -377,6 +382,19 @@ pub const LOG_FILTERS: &[(&str, &[&str])] = &[("Logs", &["bin", "BIN", "log", "L
 pub const TLOG_FILTERS: &[(&str, &[&str])] = &[("Telemetry logs", &["tlog"])];
 pub const IMAGE_FILTERS: &[(&str, &[&str])] = &[("Images", &["png", "jpg", "jpeg"])];
 
+/// Run one headless egui frame (tests only). Texture deltas are discarded, as egui requires.
+#[cfg(test)]
+pub(crate) fn frame(ctx: &egui::Context, f: impl FnMut(&mut Ui)) -> egui::FullOutput {
+    frame_with(ctx, egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))), ..Default::default() }, f)
+}
+
+#[cfg(test)]
+pub(crate) fn frame_with(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut(&mut Ui)) -> egui::FullOutput {
+    let mut out = ctx.run_ui(raw, f);
+    out.textures_delta.clear();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,19 +419,16 @@ mod tests {
     fn guard_catches_panics_and_retries() {
         let ctx = egui::Context::default();
         let mut g = PanelGuard::default();
-        let prev = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        frame(&ctx, |ui| {
             g.show(ui, "boom", |_ui| panic!("kaboom"));
             g.show(ui, "fine", |ui| {
                 ui.label("ok");
             });
         });
-        std::panic::set_hook(prev);
         assert_eq!(g.failed("boom"), Some("kaboom"));
         assert!(g.failed("fine").is_none());
         // the error box renders without panicking
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| g.show(ui, "boom", |_| {}));
+        frame(&ctx, |ui| g.show(ui, "boom", |_| {}));
     }
 
     #[test]

@@ -90,6 +90,12 @@ impl LocalPlanner {
         self.dirty = true;
     }
 
+    /// Move the planning area so it is centred on `ne` (e.g. the vehicle).
+    pub fn center_on(&mut self, ne: [f32; 2]) {
+        self.origin_ne = [ne[0] - self.size_m[0] / 2.0, ne[1] - self.size_m[1] / 2.0];
+        self.dirty = true;
+    }
+
     pub fn grid(&self) -> OccupancyGrid {
         let w = ((self.size_m[1] / self.resolution_m).round() as usize).clamp(4, 400);
         let h = ((self.size_m[0] / self.resolution_m).round() as usize).clamp(4, 400);
@@ -634,6 +640,10 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         ui.separator();
         if ui.button("📂 Floor plan / occupancy image…").clicked() {
             app.files.open(FilePurpose::FloorPlan, common::IMAGE_FILTERS);
+        }
+        if ui.button("⌖ Centre area on vehicle").clicked() {
+            app.gnss.planner.center_on(here);
+            app.gnss.view_center = here;
         }
         if app.gnss.planner.floor.is_some() && ui.button("Remove image").clicked() {
             app.gnss.planner.floor = None;

@@ -880,8 +880,8 @@ mod tests {
 
     #[test]
     fn stats_distance_and_eta() {
-        let home = GeoPoint { lat: 0.0, lon: 0.0, alt: 0.0 };
-        let (la, lo) = geo::from_offset_ne(0.0, 0.0, 1000.0, 0.0);
+        let home = GeoPoint { lat: 1.0, lon: 1.0, alt: 0.0 };
+        let (la, lo) = geo::from_offset_ne(1.0, 1.0, 1000.0, 0.0);
         let mut jump = wp(0.0, 0.0, 0.0);
         jump.command = 177;
         let rows = vec![wp(la, lo, 100.0), jump];

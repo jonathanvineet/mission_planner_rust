@@ -1878,7 +1878,7 @@ mod tests {
     fn connected() -> DemoBackend {
         let b = DemoBackend::manual();
         b.send(Command::Connect(ConnectionRequest { kind: ConnectionKind::Udp { port: 14550 }, target_sysid: None }));
-        for _ in 0..60 {
+        for _ in 0..90 {
             b.pump(0.05);
         }
         b
