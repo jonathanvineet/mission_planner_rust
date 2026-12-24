@@ -6,9 +6,11 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 pub mod geodesy;
+pub mod geofence;
 pub mod polygon;
 pub mod types;
 pub mod utm;
+pub mod waypoint_file;
 
 pub use geodesy::{lla_to_ned, ned_to_lla, lla_to_enu, enu_to_lla, lla_to_ecef, ecef_to_lla};
 pub use types::{Ecef, Enu, Lla, Ned, Xy};
