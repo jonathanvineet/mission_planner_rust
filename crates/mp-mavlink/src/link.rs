@@ -1171,6 +1171,7 @@ mod tests {
         let rc = client.subscribe();
         // server can't send before hearing a peer
         server.send_with_header(vh(), &hb()).unwrap();
+        wait_until(|| server.tx_dropped() >= 1);
         client.send(&hb()).unwrap();
         let f = rs.recv_timeout(T).unwrap();
         assert!(matches!(f.msg, MavMessage::HEARTBEAT(_)));
@@ -1178,7 +1179,6 @@ mod tests {
         server.send_with_header(vh(), &hb()).unwrap();
         let f = rc.recv_timeout(T).unwrap();
         assert_eq!(f.header.system_id, 1);
-        assert!(server.tx_dropped() >= 1);
         server.close();
         client.close();
     }
@@ -1272,7 +1272,10 @@ mod tests {
         let ctl = play.playback().unwrap().clone();
         assert_eq!(ctl.len(), 21);
         assert!(!ctl.is_empty());
+        ctl.pause();
         let rp = play.subscribe();
+        ctl.seek_index(0);
+        ctl.resume();
         let first = rp.recv_timeout(T).unwrap();
         assert_eq!(first.header.system_id, 1);
         ctl.pause();
@@ -1319,7 +1322,7 @@ mod tests {
     fn garbage_on_wire_counted() {
         let (a, b) = link_pair(LinkConfig::default(), LinkConfig::default()).unwrap();
         let rb = b.subscribe();
-        a.send_raw(vec![0x00, 0x11, 0xFE, 0x22]).unwrap();
+        a.send_raw(vec![0x00, 0x11, 0xFE, 0x22, 0xFD]).unwrap();
         a.send(&hb()).unwrap();
         rb.recv_timeout(T).unwrap();
         assert!(b.stats().garbage_bytes >= 3);

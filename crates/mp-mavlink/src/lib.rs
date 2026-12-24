@@ -14,14 +14,22 @@ use parking_lot::Mutex;
 pub use mavlink;
 pub use mavlink::MavHeader;
 
+pub mod fault;
 pub mod framing;
+pub mod heartbeat;
 pub mod link;
+pub mod manager;
+pub mod serial_ports;
 pub mod sha256;
 pub mod spec;
 pub mod stats;
 pub mod tlog;
 
 pub use framing::{DecodedFrame, Decoder, DecoderStats, SignatureCheck, Signer, SigningConfig, encode_frame};
+pub use fault::{FaultConfig, FaultInjector, FaultStats};
+pub use heartbeat::{HeartbeatEmitter, gcs_heartbeat};
+pub use manager::{LinkManager, LinkRole};
+pub use serial_ports::{DeviceHint, PortKind, SerialPortInfo, list_serial_ports};
 pub use link::{Link, LinkConfig, PlaybackControl, RawPacket, detect_baud, link_pair};
 pub use spec::{AUTO_BAUDS, ConnectionSpec};
 pub use stats::{LinkStats, LossStats};

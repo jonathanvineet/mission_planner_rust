@@ -5,6 +5,7 @@
 //! any failure, so a garbage byte that happens to equal `0xFE`/`0xFD` cannot swallow a real packet.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 use mavlink::{MavHeader, MavlinkVersion, Message};
@@ -238,9 +239,9 @@ pub fn encode_frame(header: MavHeader, msg: &MavMsg, version: MavlinkVersion, si
 
 /// Message id of an encoded frame, or None if `frame` does not start with a recognisable header.
 pub fn frame_msg_id(frame: &[u8]) -> Option<u32> {
-    match frame.first()? {
-        &STX_V1 => frame.get(5).map(|b| u32::from(*b)),
-        &STX_V2 => {
+    match *frame.first()? {
+        STX_V1 => frame.get(5).map(|b| u32::from(*b)),
+        STX_V2 => {
             let off = if frame.get(2)? & IFLAG_SYSID32 != 0 { 10 } else { 7 };
             let b = frame.get(off..off + 3)?;
             Some(u32::from_le_bytes([b[0], b[1], b[2], 0]))
@@ -278,8 +279,29 @@ pub struct Decoder {
     stats: DecoderStats,
 }
 
-fn is_known_id(id: u32) -> bool {
-    MavMsg::extra_crc(id) != 0 || MavMsg::default_message_from_id(id).is_some()
+/// Per message id: (MAVLink 1 payload length, maximum MAVLink 2 payload length).
+fn length_table() -> &'static HashMap<u32, (u8, u8)> {
+    static TABLE: OnceLock<HashMap<u32, (u8, u8)>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = HashMap::new();
+        let mut buf = [0u8; 255];
+        for id in 0..=u32::from(u16::MAX) {
+            let Some(m) = MavMsg::default_message_from_id(id) else { continue };
+            let v1 = m.ser(MavlinkVersion::V1, &mut buf).min(255) as u8;
+            // all-ones payload has no trailing zeros, so its v2 encoding has the full (extended) length
+            let v2 = match MavMsg::parse(MavlinkVersion::V2, id, &[1u8; 255]) {
+                Ok(full) => full.ser(MavlinkVersion::V2, &mut buf).min(255) as u8,
+                Err(_) => 255,
+            };
+            t.insert(id, (v1, v2.max(v1)));
+        }
+        t
+    })
+}
+
+/// Whether `id` is part of the ardupilotmega dialect.
+pub fn is_known_id(id: u32) -> bool {
+    length_table().contains_key(&id)
 }
 
 impl Decoder {
@@ -305,8 +327,7 @@ impl Decoder {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
         let mut pos = 0usize;
-        loop {
-            let Some(rest) = self.buf.get(pos..) else { break };
+        while let Some(rest) = self.buf.get(pos..) {
             match rest.iter().position(|b| *b == STX_V1 || *b == STX_V2) {
                 None => {
                     self.stats.garbage_bytes += rest.len() as u64;
@@ -367,9 +388,6 @@ impl Decoder {
         }
         let plen = usize::from(rem.get(1).copied().unwrap_or(0));
         let total = 1 + hs + plen + 2 + sig_len;
-        if rem.len() < total {
-            return Step::NeedMore;
-        }
         let h = rem.get(1..1 + hs).unwrap_or(&[]);
         let (seq, sysid, compid, msg_id) = match version {
             MavlinkVersion::V1 => {
@@ -379,12 +397,13 @@ impl Decoder {
                 (s, u32::from(sy), c, u32::from(m))
             }
             MavlinkVersion::V2 => {
-                let seq = h.get(2).copied().unwrap_or(0);
+                // h = [len, incompat, compat, seq, sysid(1 or 4), compid, msgid(3)]
+                let seq = h.get(3).copied().unwrap_or(0);
                 let (sysid, rest) = if iflags & IFLAG_SYSID32 != 0 {
-                    let b = h.get(3..7).unwrap_or(&[0, 0, 0, 0]);
-                    (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), h.get(7..).unwrap_or(&[]))
+                    let b = h.get(4..8).unwrap_or(&[0, 0, 0, 0]);
+                    (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), h.get(8..).unwrap_or(&[]))
                 } else {
-                    (u32::from(h.get(3).copied().unwrap_or(0)), h.get(4..).unwrap_or(&[]))
+                    (u32::from(h.get(4).copied().unwrap_or(0)), h.get(5..).unwrap_or(&[]))
                 };
                 let (Some(&c), Some(&a), Some(&b), Some(&d)) = (rest.first(), rest.get(1), rest.get(2), rest.get(3))
                 else {
@@ -393,8 +412,19 @@ impl Decoder {
                 (seq, sysid, c, u32::from_le_bytes([a, b, d, 0]))
             }
         };
-        if !is_known_id(msg_id) {
+        // validate the header before waiting for the rest, so a stray STX in garbage cannot stall the stream
+        let Some(&(v1_len, v2_max)) = length_table().get(&msg_id) else {
             return Step::Skip { unknown: true };
+        };
+        let len_ok = match version {
+            MavlinkVersion::V1 => plen == usize::from(v1_len),
+            MavlinkVersion::V2 => plen <= usize::from(v2_max),
+        };
+        if !len_ok {
+            return Step::Skip { unknown: false };
+        }
+        if rem.len() < total {
+            return Step::NeedMore;
         }
         let crc_data = rem.get(1..1 + hs + plen).unwrap_or(&[]);
         let crc = mavlink::calculate_crc(crc_data, MavMsg::extra_crc(msg_id));
@@ -500,10 +530,12 @@ mod tests {
         let id = m.message_id();
         let b = encode_frame(h(0), &m, MavlinkVersion::V1, None);
         assert_eq!(b[0], if id > 255 { STX_V2 } else { STX_V1 });
-        let m = MavMessage::PROTOCOL_VERSION(PROTOCOL_VERSION_DATA::default());
+        let m = MavMessage::REQUEST_EVENT(REQUEST_EVENT_DATA::default());
+        let id = m.message_id();
+        assert!(id > 255);
         let b = encode_frame(h(0), &m, MavlinkVersion::V1, None);
         assert_eq!(b[0], STX_V2);
-        assert_eq!(frame_msg_id(&b), Some(300));
+        assert_eq!(frame_msg_id(&b), Some(id));
         assert_eq!(Decoder::new().push(&b).len(), 1);
     }
 
@@ -559,6 +591,7 @@ mod tests {
         let mut d = Decoder::new();
         assert!(d.push(&bytes).is_empty());
         assert!(d.stats().unknown_msg_ids >= 1);
+        assert!(is_known_id(0) && !is_known_id(0xEEEEEE));
     }
 
     #[test]
@@ -593,7 +626,7 @@ mod tests {
         let cfg = SigningConfig::new([7u8; 32], 1);
         let mut s = Signer::new(cfg);
         let frame = encode_frame(h(9), &hb(), MavlinkVersion::V2, Some(&mut s));
-        let mut arr = [0u8; 280];
+        let mut arr = [0u8; mavlink::consts::MAX_FRAME_SIZE];
         arr[..frame.len()].copy_from_slice(&frame);
         let raw = mavlink::MAVLinkV2MessageRaw::from_bytes_unparsed(arr);
         let mut sig = [0u8; 6];
@@ -632,8 +665,10 @@ mod tests {
             let mut got = d.push(&prefix);
             let f = encode_frame(h(42), &hb(), MavlinkVersion::V2, None);
             // feed twice: the first copy may be eaten if the prefix ended in a bogus partial header
-            got.extend(d.push(&f));
-            got.extend(d.push(&f));
+            // a bogus partial header at the end of the prefix may hold back up to one max-size frame
+            for _ in 0..15 {
+                got.extend(d.push(&f));
+            }
             prop_assert!(got.iter().any(|x| x.header.sequence == 42));
         }
     }
