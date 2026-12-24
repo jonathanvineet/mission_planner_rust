@@ -197,6 +197,9 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
                 p.line_segment([vp, vp + vec2(a.sin(), -a.cos()) * len], Stroke::new(1.0, Color32::from_rgb(255, 120, 0)));
             }
             map::draw_vehicle(&p, vp, v.heading_deg, MP_GREEN);
+            if app.settings.show_adsb {
+                map::draw_adsb(&p, proj, &snap.adsb, v.alt_amsl as f64, &app.settings.units);
+            }
         }
         if resp.secondary_clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
@@ -218,13 +221,13 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
             return;
         };
         ui.label(RichText::new(format!("{lat:.6}, {lon:.6}")).color(MUTED));
-        if ui.button(format!("✈ Fly to here ({alt:.0} m)")).clicked() {
+        if ui.button(format!("✈ Fly to here ({})", app.settings.units.fmt(crate::units::Quantity::Altitude, alt as f64, 0))).clicked() {
             app.send(Command::FlyTo { lat, lon, alt });
             ui.close();
         }
         if ui.button("🏠 Set home here").clicked() {
             let h = app.backend.terrain_height(lat, lon).unwrap_or(0.0);
-            app.ask("Set home", format!("Set home to {lat:.6}, {lon:.6} (alt {h:.0} m AMSL)?"), vec![Command::SetHome { lat, lon, alt: h }]);
+            app.ask("Set home", format!("Set home to {lat:.6}, {lon:.6} (alt {} AMSL)?", app.settings.units.fmt(crate::units::Quantity::Altitude, h, 0)), vec![Command::SetHome { lat, lon, alt: h }]);
             ui.close();
         }
         if ui.button("📍 Center map here").clicked() {
@@ -316,19 +319,20 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         }
         ui.end_row();
 
-        ui.add(egui::DragValue::new(&mut app.data.alt_sel).range(0.0..=5000.0).suffix(" m").speed(1.0));
+        let u = app.settings.units;
+        common::unit_drag(ui, &mut app.data.alt_sel, &u, crate::units::Quantity::Altitude, 0.0..=5000.0);
         if common::action_button(ui, "Change Alt").clicked() {
             app.send(Command::ChangeAltitude(app.data.alt_sel));
         }
         ui.end_row();
 
-        ui.add(egui::DragValue::new(&mut app.data.speed_sel).range(0.5..=40.0).suffix(" m/s").speed(0.1));
+        common::unit_drag(ui, &mut app.data.speed_sel, &u, crate::units::Quantity::Speed, 0.5..=40.0);
         if common::action_button(ui, "Change Speed").clicked() {
             app.send(Command::ChangeSpeed(app.data.speed_sel));
         }
         ui.end_row();
 
-        ui.add(egui::DragValue::new(&mut app.data.takeoff_alt).range(1.0..=500.0).suffix(" m"));
+        common::unit_drag(ui, &mut app.data.takeoff_alt, &u, crate::units::Quantity::Altitude, 1.0..=500.0);
         if common::action_button(ui, "Takeoff").clicked() {
             app.send(Command::Takeoff { alt: app.data.takeoff_alt });
         }

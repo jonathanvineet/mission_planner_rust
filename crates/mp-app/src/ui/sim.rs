@@ -101,7 +101,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
             ui.label(RichText::new(g.estimator_grade.label()).color(grade_color(g.estimator_grade)).strong());
             ui.end_row();
             ui.label("VIO");
-            ui.label(format!("{} quality {:.0}%, drift {:.1} m", if g.vio.tracking { "tracking" } else { "LOST" }, g.vio.quality_pct, g.vio.drift_m));
+            ui.label(format!("{} quality {:.0}%, drift {}", if g.vio.tracking { "tracking" } else { "LOST" }, g.vio.quality_pct, app.settings.units.dist(g.vio.drift_m as f64)));
             ui.end_row();
             ui.label("Fallback");
             ui.label(&g.fallback_state);

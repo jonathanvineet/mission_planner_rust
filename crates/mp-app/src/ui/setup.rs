@@ -608,12 +608,12 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
         }
         Live::Rangefinder => {
             ui.label(RichText::new(match v.rangefinder {
-                Some(r) => format!("Live distance: {r:.2} m"),
+                Some(r) => format!("Live distance: {}", app.settings.units.fmt(crate::units::Quantity::Altitude, r as f64, 2)),
                 None => "Live distance: out of range / no sensor".into(),
             }).strong());
         }
         Live::Airspeed => {
-            ui.label(RichText::new(format!("Live airspeed: {:.1} m/s", v.airspeed)).strong());
+            ui.label(RichText::new(format!("Live airspeed: {}", app.settings.units.speed(v.airspeed as f64))).strong());
         }
         Live::Gps => {
             for (i, g) in v.gps.iter().enumerate() {

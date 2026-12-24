@@ -88,6 +88,8 @@ pub struct MpApp {
     theme_applied: bool,
     want_tiles: bool,
     pub now: f64,
+    speech: Box<dyn crate::speech::Speech>,
+    announcer: crate::speech::Announcer,
 }
 
 impl MpApp {
@@ -124,6 +126,8 @@ impl MpApp {
             theme_applied: false,
             want_tiles,
             now: 0.0,
+            speech: Box::new(crate::speech::NoSpeech),
+            announcer: crate::speech::Announcer::default(),
         }
     }
 
@@ -152,8 +156,19 @@ impl MpApp {
     }
 
     /// Pull snapshots and route one-shot events. Called once per frame.
+    /// Install a text-to-speech implementation (the default speaks nothing).
+    pub fn set_speech(&mut self, speech: Box<dyn crate::speech::Speech>) {
+        self.speech = speech;
+    }
+
     pub fn pump_backend(&mut self) {
         self.snap = self.backend.snapshot();
+        let phrases = self.announcer.update(&self.snap, &self.settings.units);
+        if self.settings.speech {
+            for p in &phrases {
+                self.speech.say(p);
+            }
+        }
         let p = self.backend.params();
         if p.generation != self.params.generation || p.entries.len() != self.params.entries.len() || p.fetching != self.params.fetching {
             self.params = p;

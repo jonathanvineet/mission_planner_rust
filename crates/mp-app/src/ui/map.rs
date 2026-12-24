@@ -141,6 +141,48 @@ pub fn draw_vehicle(p: &egui::Painter, at: Pos2, heading_deg: f32, color: Color3
     p.line_segment([at, at + dir * 60.0], Stroke::new(1.5, Color32::RED));
 }
 
+/// Colour for an ADS-B threat level.
+pub fn threat_color(t: crate::backend::ThreatLevel) -> Color32 {
+    match t {
+        crate::backend::ThreatLevel::None => Color32::from_rgb(0x40, 0xC0, 0xF0),
+        crate::backend::ThreatLevel::Low => Color32::from_rgb(0xF0, 0xB0, 0x30),
+        crate::backend::ThreatLevel::High => Color32::from_rgb(0xF0, 0x40, 0x40),
+    }
+}
+
+/// Label for an ADS-B target: callsign, relative altitude (+/-) in user units, climb arrow.
+pub fn adsb_label(t: &crate::backend::AdsbTarget, own_alt_amsl: f64, units: &crate::units::Units) -> String {
+    let rel = t.alt_m - own_alt_amsl;
+    let arrow = if t.vert_speed_mps > 0.5 { "↑" } else if t.vert_speed_mps < -0.5 { "↓" } else { "" };
+    let cs = if t.callsign.trim().is_empty() { format!("{:06X}", t.icao) } else { t.callsign.trim().to_owned() };
+    format!("{cs} {}{}{arrow}", if rel >= 0.0 { "+" } else { "-" }, units.fmt(crate::units::Quantity::Altitude, rel.abs(), 0))
+}
+
+/// Draw ADS-B traffic: aircraft glyph pointing along track, threat colour, label.
+pub fn draw_adsb(p: &egui::Painter, proj: &Projector, targets: &[crate::backend::AdsbTarget], own_alt_amsl: f64, units: &crate::units::Units) {
+    for t in targets {
+        let at = to_screen(proj, t.lat, t.lon);
+        if !p.clip_rect().expand(40.0).contains(at) {
+            continue;
+        }
+        let col = threat_color(t.threat);
+        let a = t.heading_deg.to_radians();
+        let dir = vec2(a.sin(), -a.cos());
+        let perp = vec2(-dir.y, dir.x);
+        // fuselage, wings, tail
+        p.line_segment([at - dir * 9.0, at + dir * 10.0], Stroke::new(2.5, col));
+        p.line_segment([at - perp * 9.0 + dir * 1.0, at + perp * 9.0 + dir * 1.0], Stroke::new(2.5, col));
+        p.line_segment([at - dir * 8.0 - perp * 4.0, at - dir * 8.0 + perp * 4.0], Stroke::new(2.0, col));
+        // predicted track 60 s ahead
+        let ahead = proj.scale_pixel_per_meter(lat_lon(t.lat, t.lon)) * t.speed_mps * 60.0;
+        p.line_segment([at, at + dir * ahead.min(400.0)], Stroke::new(1.0, col.gamma_multiply(0.5)));
+        if t.threat == crate::backend::ThreatLevel::High {
+            p.circle_stroke(at, 16.0, Stroke::new(2.0, col));
+        }
+        p.text(at + vec2(12.0, -12.0), Align2::LEFT_BOTTOM, adsb_label(t, own_alt_amsl, units), FontId::proportional(11.0), col);
+    }
+}
+
 pub fn draw_home(p: &egui::Painter, at: Pos2) {
     p.circle_filled(at, 9.0, Color32::from_rgb(0xE0, 0x30, 0x30));
     p.text(at, Align2::CENTER_CENTER, "H", FontId::proportional(12.0), Color32::WHITE);

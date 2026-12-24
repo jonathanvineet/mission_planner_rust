@@ -385,6 +385,30 @@ pub const TLOG_FILTERS: &[(&str, &[&str])] = &[("Telemetry logs", &["tlog"])];
 pub const IMAGE_FILTERS: &[(&str, &[&str])] = &[("Images", &["png", "jpg", "jpeg"])];
 pub const FIRMWARE_FILTERS: &[(&str, &[&str])] = &[("Firmware", &["bin", "ihx", "hex", "apj"]), ("All files", &["*"])];
 
+/// Drag value that shows/edits an SI quantity in the user's units (the one conversion layer for
+/// editable numbers). `range_si` is in SI units.
+pub fn unit_drag64(ui: &mut Ui, value_si: &mut f64, units: &crate::units::Units, q: crate::units::Quantity, range_si: std::ops::RangeInclusive<f64>) -> egui::Response {
+    let mut shown = units.to_display(q, *value_si);
+    let lo = units.to_display(q, *range_si.start());
+    let hi = units.to_display(q, *range_si.end());
+    let speed = ((hi - lo) / 1000.0).clamp(0.01, 10.0);
+    let r = ui.add(egui::DragValue::new(&mut shown).range(lo..=hi).speed(speed).max_decimals(2).suffix(format!(" {}", units.suffix(q))));
+    if r.changed() {
+        *value_si = units.from_display(q, shown);
+    }
+    r
+}
+
+/// `f32` flavour of [`unit_drag64`].
+pub fn unit_drag(ui: &mut Ui, value_si: &mut f32, units: &crate::units::Units, q: crate::units::Quantity, range_si: std::ops::RangeInclusive<f64>) -> egui::Response {
+    let mut v = *value_si as f64;
+    let r = unit_drag64(ui, &mut v, units, q, range_si);
+    if r.changed() {
+        *value_si = v as f32;
+    }
+    r
+}
+
 /// Run one headless egui frame (tests only). Texture deltas are discarded, as egui requires.
 #[cfg(test)]
 pub(crate) fn frame(ctx: &egui::Context, f: impl FnMut(&mut Ui)) -> egui::FullOutput {

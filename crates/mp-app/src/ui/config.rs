@@ -3,8 +3,8 @@
 
 use super::common::{self, BAD, FilePurpose, FileResult, MP_GREEN, MUTED, OK, Toasts, WARN};
 use crate::app::MpApp;
-use crate::backend::{Command, ParamEntry, ParamSet};
-use crate::units::{DistanceUnit, SpeedUnit};
+use crate::backend::{Command, ParamEntry, ParamSet, VehicleType};
+use crate::units::{DistanceUnit, Quantity, SpeedUnit, UnitSystem, Units};
 use egui::{Color32, Rect, RichText, Ui, vec2};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,16 +13,26 @@ pub enum ConfigPage {
     FullList,
     BasicTuning,
     ExtendedTuning,
+    PlaneTuning,
+    QuadPlaneTuning,
+    RoverTuning,
+    HeliTuning,
+    ServoOutput,
     Standard,
     Geofence,
     Planner,
 }
 
 impl ConfigPage {
-    pub const ALL: [ConfigPage; 6] = [
+    pub const ALL: [ConfigPage; 11] = [
         ConfigPage::FullList,
         ConfigPage::BasicTuning,
         ConfigPage::ExtendedTuning,
+        ConfigPage::PlaneTuning,
+        ConfigPage::QuadPlaneTuning,
+        ConfigPage::RoverTuning,
+        ConfigPage::HeliTuning,
+        ConfigPage::ServoOutput,
         ConfigPage::Standard,
         ConfigPage::Geofence,
         ConfigPage::Planner,
@@ -32,10 +42,70 @@ impl ConfigPage {
             ConfigPage::FullList => "Full Parameter List",
             ConfigPage::BasicTuning => "Basic Tuning",
             ConfigPage::ExtendedTuning => "Extended Tuning",
+            ConfigPage::PlaneTuning => "Plane Tuning (TECS / L1)",
+            ConfigPage::QuadPlaneTuning => "QuadPlane VTOL Tuning",
+            ConfigPage::RoverTuning => "Rover Tuning",
+            ConfigPage::HeliTuning => "Heli Tuning",
+            ConfigPage::ServoOutput => "Servo Output",
             ConfigPage::Standard => "Standard Params",
             ConfigPage::Geofence => "GeoFence",
             ConfigPage::Planner => "Planner",
         }
+    }
+    /// Pages shown for a vehicle type, in order.
+    pub fn pages_for(vt: VehicleType) -> Vec<ConfigPage> {
+        use ConfigPage::*;
+        let mut v = vec![FullList];
+        match vt {
+            VehicleType::Copter => v.extend([BasicTuning, ExtendedTuning]),
+            VehicleType::Heli => v.extend([BasicTuning, HeliTuning, ExtendedTuning]),
+            VehicleType::Plane => v.extend([PlaneTuning, ServoOutput]),
+            VehicleType::QuadPlane => v.extend([PlaneTuning, QuadPlaneTuning, ServoOutput]),
+            VehicleType::Rover => v.extend([RoverTuning, ServoOutput]),
+            VehicleType::Sub => v.push(ExtendedTuning),
+        }
+        v.extend([Standard, Geofence, Planner]);
+        v
+    }
+}
+
+/// Parameter groups (title, names) for the grouped tuning pages.
+pub fn tuning_groups(page: ConfigPage) -> Vec<(&'static str, Vec<&'static str>)> {
+    match page {
+        ConfigPage::ExtendedTuning => vec![
+            ("Stabilize Roll / Pitch / Yaw (angle P)", vec!["ATC_ANG_RLL_P", "ATC_ANG_PIT_P", "ATC_ANG_YAW_P"]),
+            ("Rate Roll", vec!["ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D", "ATC_RAT_RLL_IMAX", "ATC_RAT_RLL_FF", "ATC_RAT_RLL_FLTD", "ATC_RAT_RLL_FLTT"]),
+            ("Rate Pitch", vec!["ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D", "ATC_RAT_PIT_IMAX", "ATC_RAT_PIT_FF", "ATC_RAT_PIT_FLTD", "ATC_RAT_PIT_FLTT"]),
+            ("Rate Yaw", vec!["ATC_RAT_YAW_P", "ATC_RAT_YAW_I", "ATC_RAT_YAW_D", "ATC_RAT_YAW_IMAX", "ATC_RAT_YAW_FF", "ATC_RAT_YAW_FLTE"]),
+            ("Position XY / Velocity XY", vec!["PSC_POSXY_P", "PSC_VELXY_P", "PSC_VELXY_I", "PSC_VELXY_D"]),
+            ("Altitude hold / Throttle rate / accel", vec!["PSC_POSZ_P", "PSC_VELZ_P", "PSC_ACCZ_P", "PSC_ACCZ_I", "PSC_ACCZ_D"]),
+            ("WPNav", vec!["WPNAV_SPEED", "WPNAV_RADIUS", "WPNAV_SPEED_UP", "WPNAV_SPEED_DN", "WPNAV_ACCEL"]),
+            ("Loiter / Acceleration limits", vec!["LOIT_SPEED", "LOIT_ACC_MAX", "ATC_ACCEL_R_MAX", "ATC_ACCEL_P_MAX", "ATC_ACCEL_Y_MAX"]),
+        ],
+        ConfigPage::PlaneTuning => vec![
+            ("Roll rate", vec!["RLL_RATE_P", "RLL_RATE_I", "RLL_RATE_D", "RLL_RATE_FF", "RLL_RATE_IMAX", "RLL2SRV_TCONST"]),
+            ("Pitch rate", vec!["PTCH_RATE_P", "PTCH_RATE_I", "PTCH_RATE_D", "PTCH_RATE_FF", "PTCH_RATE_IMAX", "PTCH2SRV_TCONST"]),
+            ("Yaw / limits", vec!["YAW2SRV_DAMP", "LIM_ROLL_CD", "LIM_PITCH_MAX", "LIM_PITCH_MIN"]),
+            ("TECS (energy / altitude)", vec!["TECS_CLMB_MAX", "TECS_SINK_MIN", "TECS_SINK_MAX", "TECS_TIME_CONST", "TECS_THR_DAMP", "TECS_INTEG_GAIN", "TECS_PTCH_DAMP", "TECS_SPDWEIGHT", "TECS_PITCH_MAX", "TECS_PITCH_MIN"]),
+            ("L1 navigation", vec!["NAVL1_PERIOD", "NAVL1_DAMPING", "NAVL1_XTRACK_I", "WP_RADIUS", "WP_LOITER_RAD"]),
+            ("Airspeed & throttle", vec!["ARSPD_FBW_MIN", "ARSPD_FBW_MAX", "TRIM_ARSPD_CM", "TRIM_THROTTLE", "THR_MIN", "THR_MAX"]),
+        ],
+        ConfigPage::QuadPlaneTuning => vec![
+            ("VTOL", vec!["Q_ENABLE", "Q_FRAME_CLASS", "Q_FRAME_TYPE", "Q_M_SPIN_MIN", "Q_A_RAT_RLL_P", "Q_A_RAT_PIT_P"]),
+            ("Transition & assistance", vec!["Q_ASSIST_SPEED", "Q_TRANSITION_MS", "Q_RTL_MODE"]),
+        ],
+        ConfigPage::RoverTuning => vec![
+            ("Steering rate", vec!["ATC_STR_RAT_P", "ATC_STR_RAT_I", "ATC_STR_RAT_D", "ATC_STR_RAT_FF", "ATC_STR_RAT_MAX", "ATC_STR_ACC_MAX"]),
+            ("Speed / throttle", vec!["ATC_SPEED_P", "ATC_SPEED_I", "ATC_SPEED_D", "ATC_ACCEL_MAX", "CRUISE_SPEED", "CRUISE_THROTTLE", "MOT_THR_MIN", "MOT_THR_MAX", "MOT_SLEWRATE"]),
+            ("Navigation", vec!["WP_SPEED", "WP_RADIUS", "TURN_MAX_G", "PIVOT_TURN_ANGLE", "NAVL1_PERIOD"]),
+        ],
+        ConfigPage::HeliTuning => vec![
+            ("Collective & swash", vec!["H_COL_MIN", "H_COL_MAX", "H_COL_HOVER", "H_CYC_MAX"]),
+            ("Rotor speed", vec!["H_RSC_MODE", "H_RSC_SETPOINT", "H_RSC_RUNUP_TIME", "H_RSC_RAMP_TIME"]),
+            ("Rate Roll / Pitch", vec!["ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D", "ATC_RAT_RLL_FF", "ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D", "ATC_RAT_PIT_FF"]),
+            ("Tail", vec!["H_TAIL_TYPE", "H_GYR_GAIN", "ATC_RAT_YAW_P", "ATC_RAT_YAW_I"]),
+        ],
+        _ => Vec::new(),
     }
 }
 
@@ -339,9 +409,13 @@ pub fn param_row(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
 }
 
 pub fn show(ui: &mut Ui, app: &mut MpApp) {
+    let pages = ConfigPage::pages_for(app.snap.vehicle.vehicle_type);
+    if !pages.contains(&app.config.page) {
+        app.config.page = ConfigPage::FullList;
+    }
     egui::Panel::left("config_nav").resizable(false).exact_size(190.0).show(ui, |ui| {
         ui.add_space(6.0);
-        for p in ConfigPage::ALL {
+        for p in pages {
             if ui.add_sized([180.0, 28.0], egui::Button::selectable(app.config.page == p, p.label())).clicked() {
                 app.config.page = p;
             }
@@ -350,7 +424,8 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     egui::CentralPanel::default_margins().show(ui, |ui| match app.config.page {
         ConfigPage::FullList => full_list(ui, app),
         ConfigPage::BasicTuning => basic_tuning(ui, app),
-        ConfigPage::ExtendedTuning => extended_tuning(ui, app),
+        ConfigPage::ExtendedTuning | ConfigPage::PlaneTuning | ConfigPage::QuadPlaneTuning | ConfigPage::RoverTuning | ConfigPage::HeliTuning => grouped_tuning(ui, app),
+        ConfigPage::ServoOutput => servo_output(ui, app),
         ConfigPage::Standard => standard(ui, app),
         ConfigPage::Geofence => geofence(ui, app),
         ConfigPage::Planner => planner(ui, app),
@@ -495,19 +570,10 @@ fn basic_tuning(ui: &mut Ui, app: &mut MpApp) {
     slider_param(ui, app, "Yaw rate P", &["ATC_RAT_YAW_P"], 0.05, 1.0, "less", "more");
 }
 
-fn extended_tuning(ui: &mut Ui, app: &mut MpApp) {
+fn grouped_tuning(ui: &mut Ui, app: &mut MpApp) {
     write_bar(ui, app);
+    let groups = tuning_groups(app.config.page);
     egui::ScrollArea::vertical().show(ui, |ui| {
-        let groups: [(&str, &[&str]); 8] = [
-            ("Stabilize Roll / Pitch / Yaw (angle P)", &["ATC_ANG_RLL_P", "ATC_ANG_PIT_P", "ATC_ANG_YAW_P"]),
-            ("Rate Roll", &["ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D", "ATC_RAT_RLL_IMAX", "ATC_RAT_RLL_FF", "ATC_RAT_RLL_FLTD", "ATC_RAT_RLL_FLTT"]),
-            ("Rate Pitch", &["ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D", "ATC_RAT_PIT_IMAX", "ATC_RAT_PIT_FF", "ATC_RAT_PIT_FLTD", "ATC_RAT_PIT_FLTT"]),
-            ("Rate Yaw", &["ATC_RAT_YAW_P", "ATC_RAT_YAW_I", "ATC_RAT_YAW_D", "ATC_RAT_YAW_IMAX", "ATC_RAT_YAW_FF", "ATC_RAT_YAW_FLTE"]),
-            ("Position XY / Velocity XY", &["PSC_POSXY_P", "PSC_VELXY_P", "PSC_VELXY_I", "PSC_VELXY_D"]),
-            ("Altitude hold / Throttle rate / accel", &["PSC_POSZ_P", "PSC_VELZ_P", "PSC_ACCZ_P", "PSC_ACCZ_I", "PSC_ACCZ_D"]),
-            ("WPNav", &["WPNAV_SPEED", "WPNAV_RADIUS", "WPNAV_SPEED_UP", "WPNAV_SPEED_DN", "WPNAV_ACCEL"]),
-            ("Loiter / Acceleration limits", &["LOIT_SPEED", "LOIT_ACC_MAX", "ATC_ACCEL_R_MAX", "ATC_ACCEL_P_MAX", "ATC_ACCEL_Y_MAX"]),
-        ];
         ui.columns(2, |cols| {
             for (gi, (title, names)) in groups.iter().enumerate() {
                 let ui = &mut cols[gi % 2];
@@ -517,6 +583,33 @@ fn extended_tuning(ui: &mut Ui, app: &mut MpApp) {
                         param_row(ui, app, n, false);
                     }
                 });
+            }
+        });
+    });
+}
+
+fn servo_output(ui: &mut Ui, app: &mut MpApp) {
+    common::section(ui, "Servo Output (writes immediately)");
+    let out = app.snap.vehicle.servo_out;
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        egui::Grid::new("servo_out").num_columns(7).striped(true).spacing(vec2(10.0, 4.0)).show(ui, |ui| {
+            for h in ["#", "Position", "Reverse", "Function", "Min", "Trim", "Max"] {
+                ui.label(RichText::new(h).strong());
+            }
+            ui.end_row();
+            for n in 1..=16usize {
+                ui.label(n.to_string());
+                let pwm = out.get(n - 1).copied().unwrap_or(0);
+                let (rect, _) = ui.allocate_exact_size(vec2(140.0, 16.0), egui::Sense::hover());
+                let p = ui.painter_at(rect);
+                p.rect_filled(rect, 2.0, common::DARKER);
+                let f = ((pwm as f32 - 800.0) / 1400.0).clamp(0.0, 1.0);
+                p.rect_filled(Rect::from_min_max(rect.min, egui::pos2(rect.left() + rect.width() * f, rect.bottom())), 2.0, MP_GREEN);
+                p.text(rect.center(), egui::Align2::CENTER_CENTER, pwm.to_string(), egui::FontId::monospace(10.0), Color32::WHITE);
+                for f in ["REVERSED", "FUNCTION", "MIN", "TRIM", "MAX"] {
+                    param_widget(ui, app, &format!("SERVO{n}_{f}"), true);
+                }
+                ui.end_row();
             }
         });
     });
@@ -558,10 +651,31 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Planner settings");
     let s = &mut app.settings;
     egui::Grid::new("planner").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
+        ui.label("Unit system");
+        ui.horizontal(|ui| {
+            let sys = s.units.system();
+            if ui.selectable_label(sys == UnitSystem::Metric, "Metric").clicked() {
+                s.units = Units::metric();
+            }
+            if ui.selectable_label(sys == UnitSystem::Imperial, "Imperial").clicked() {
+                s.units = Units::imperial();
+            }
+            if sys == UnitSystem::Custom {
+                ui.label(RichText::new("custom").color(MUTED));
+            }
+        });
+        ui.end_row();
         ui.label("Distance units");
         egui::ComboBox::from_id_salt("dist_units").selected_text(s.units.distance.suffix()).show_ui(ui, |ui| {
             for d in DistanceUnit::ALL {
                 ui.selectable_value(&mut s.units.distance, d, d.suffix());
+            }
+        });
+        ui.end_row();
+        ui.label("Altitude units");
+        egui::ComboBox::from_id_salt("alt_units").selected_text(s.units.altitude.suffix()).show_ui(ui, |ui| {
+            for d in DistanceUnit::ALL {
+                ui.selectable_value(&mut s.units.altitude, d, d.suffix());
             }
         });
         ui.end_row();
@@ -573,7 +687,11 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         });
         ui.end_row();
         ui.label("Default waypoint altitude");
-        ui.add(egui::DragValue::new(&mut s.default_alt).suffix(" m"));
+        let u = s.units;
+        common::unit_drag(ui, &mut s.default_alt, &u, Quantity::Altitude, 0.0..=10_000.0);
+        ui.end_row();
+        ui.label("Show ADS-B traffic on maps");
+        ui.checkbox(&mut s.show_adsb, "");
         ui.end_row();
         ui.label("Online map tiles (OpenStreetMap)");
         ui.checkbox(&mut s.map_online, "");

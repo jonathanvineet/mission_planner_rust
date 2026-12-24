@@ -8,6 +8,7 @@ use crate::backend::{Command, GeoPoint, MissionKind, MissionRow};
 use crate::mavcmd::{self, CmdFamily};
 use crate::mission::{self, MissionEditor, SurveyPlan};
 use crate::settings::Settings;
+use crate::units::Quantity;
 use egui::{Align2, Color32, FontId, Id, Rect, RichText, Sense, Stroke, Ui, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,7 +285,8 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
         let s = &mut app.settings;
         ui.label("Default alt");
-        ui.add(egui::DragValue::new(&mut s.default_alt).range(0.0..=10000.0).suffix(" m"));
+        let u = s.units;
+        common::unit_drag(ui, &mut s.default_alt, &u, Quantity::Altitude, 0.0..=10_000.0);
         egui::ComboBox::from_id_salt("alt_frame").width(90.0).selected_text(frame_label(s.alt_frame)).show_ui(ui, |ui| {
             for (v, l) in FRAMES {
                 ui.selectable_value(&mut s.alt_frame, v, l);
@@ -295,9 +297,10 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
             app.plan.editor.set_all_alt(MissionKind::Mission, alt);
         }
         ui.label("WP radius");
-        ui.add(egui::DragValue::new(&mut app.settings.wp_radius).range(0.1..=500.0).suffix(" m"));
+        let u = app.settings.units;
+        common::unit_drag(ui, &mut app.settings.wp_radius, &u, Quantity::Distance, 0.1..=500.0);
         ui.label("Speed");
-        ui.add(egui::DragValue::new(&mut app.settings.planner_speed).range(0.5..=100.0).suffix(" m/s").speed(0.1));
+        common::unit_drag(ui, &mut app.settings.planner_speed, &u, Quantity::Speed, 0.5..=100.0);
         ui.separator();
         let e = &app.plan.editor;
         let stats = mission::mission_stats(e.rows(MissionKind::Mission), e.home(), app.settings.planner_speed as f64);
@@ -306,7 +309,7 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
         ui.label(RichText::new(format!("ETA {}", crate::units::format_duration(stats.eta_s))).strong());
         ui.label(format!("Max from home {}", u.long_dist(stats.max_from_home_m)));
         let h = e.home();
-        ui.label(RichText::new(format!("Home {:.6}, {:.6} @ {:.0} m", h.lat, h.lon, h.alt)).color(MUTED));
+        ui.label(RichText::new(format!("Home {:.6}, {:.6} @ {}", h.lat, h.lon, u.alt(h.alt))).color(MUTED));
         if e.dirty {
             ui.label(RichText::new("● unsaved changes").color(WARN));
         }
@@ -322,6 +325,7 @@ fn kind_color(k: MissionKind) -> Color32 {
 }
 
 fn plan_map(ui: &mut Ui, app: &mut MpApp) {
+    let units = app.settings.units;
     let snap = app.snap.clone();
     let v = &snap.vehicle;
     let home = app.plan.editor.home();
@@ -415,7 +419,7 @@ fn plan_map(ui: &mut Ui, app: &mut MpApp) {
         if let Some(pos) = resp.hover_pos() {
             let (la, lo) = map::to_latlon(proj, pos);
             let d = crate::geo::haversine_m(home.lat, home.lon, la, lo);
-            p.text(resp.rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, format!("{la:.7}, {lo:.7}   {:.0} m from home", d), FontId::monospace(11.0), Color32::WHITE);
+            p.text(resp.rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, format!("{la:.7}, {lo:.7}   {} from home", units.long_dist(d)), FontId::monospace(11.0), Color32::WHITE);
         }
         map::legend(ui, resp.rect.left_bottom() + vec2(8.0, -70.0), &[("Mission", kind_color(MissionKind::Mission)), ("Fence", kind_color(MissionKind::Fence)), ("Rally", kind_color(MissionKind::Rally)), ("Polygon", Color32::from_rgb(0x30, 0xA0, 0xFF))]);
     });
@@ -556,7 +560,8 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     }
     ui.separator();
     ui.horizontal(|ui| {
-        ui.add(egui::DragValue::new(&mut app.plan.fence_circle_radius).range(5.0..=10000.0).suffix(" m"));
+        let u = app.settings.units;
+        common::unit_drag(ui, &mut app.plan.fence_circle_radius, &u, Quantity::Distance, 5.0..=10_000.0);
         if ui.button("Circle fence here").clicked() {
             let mut r = MissionRow::waypoint(lat, lon, 0.0);
             r.command = 5003;
@@ -631,9 +636,9 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
                 }
                 ui.add(egui::DragValue::new(&mut row.lat).speed(0.00001).max_decimals(7).min_decimals(7));
                 ui.add(egui::DragValue::new(&mut row.lon).speed(0.00001).max_decimals(7).min_decimals(7));
-                let mut alt_disp = u.distance.from_m(row.alt as f64);
+                let mut alt_disp = u.altitude.from_m(row.alt as f64);
                 if ui.add(egui::DragValue::new(&mut alt_disp).speed(0.5).max_decimals(1).suffix(u.distance.suffix())).changed() {
-                    row.alt = u.distance.to_m(alt_disp) as f32;
+                    row.alt = u.altitude.to_m(alt_disp) as f32;
                 }
                 egui::ComboBox::from_id_salt(("frame", kind as u8, i)).width(80.0).selected_text(frame_label(row.frame)).show_ui(ui, |ui| {
                     for (fv, fl) in FRAMES {
@@ -727,7 +732,7 @@ fn terrain_profile(ui: &mut Ui, app: &mut MpApp) {
         .fold(f64::INFINITY, f64::min);
     if clearance.is_finite() {
         let col = if clearance < 10.0 { BAD } else if clearance < 30.0 { WARN } else { OK };
-        ui.label(RichText::new(format!("Minimum clearance at waypoints: {clearance:.0} m")).color(col));
+        ui.label(RichText::new(format!("Minimum clearance at waypoints: {}", app.settings.units.fmt(Quantity::Altitude, clearance, 0))).color(col));
     }
     egui_plot::Plot::new("terrain_plot")
         .legend(egui_plot::Legend::default())
@@ -743,13 +748,14 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
     let mut open = true;
     let poly = app.plan.polygon.clone();
     egui::Window::new("Survey (Grid)").open(&mut open).default_width(360.0).show(ctx, |ui| {
+        let u = app.settings.units;
         let c = &mut app.settings.survey;
         if poly.len() < 3 {
             ui.label(RichText::new("Draw a polygon first: choose “Draw polygon” and click at least 3 points on the map.").color(WARN));
         }
         egui::Grid::new("survey_cfg").num_columns(2).show(ui, |ui| {
             ui.label("Altitude");
-            ui.add(egui::DragValue::new(&mut c.alt_m).range(5.0..=1000.0).suffix(" m"));
+            common::unit_drag64(ui, &mut c.alt_m, &u, Quantity::Altitude, 5.0..=1000.0);
             ui.end_row();
             ui.label("Angle");
             ui.add(egui::DragValue::new(&mut c.angle_deg).range(0.0..=359.0).suffix("°"));
@@ -774,24 +780,23 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
             ui.horizontal(|ui| {
                 ui.checkbox(&mut ov, "");
                 let mut v = c.spacing_override_m.unwrap_or(30.0);
-                ui.add_enabled(ov, egui::DragValue::new(&mut v).range(0.5..=1000.0).suffix(" m"));
+                ui.add_enabled_ui(ov, |ui| common::unit_drag64(ui, &mut v, &u, Quantity::Distance, 0.5..=1000.0));
                 c.spacing_override_m = ov.then_some(v);
             });
             ui.end_row();
             ui.label("Overshoot");
-            ui.add(egui::DragValue::new(&mut c.overshoot_m).range(0.0..=200.0).suffix(" m"));
+            common::unit_drag64(ui, &mut c.overshoot_m, &u, Quantity::Distance, 0.0..=200.0);
             ui.end_row();
             ui.label("Camera trigger");
             ui.checkbox(&mut c.add_camera_trigger, "DO_SET_CAM_TRIGG_DIST");
             ui.end_row();
         });
         let res = mission::survey_grid(&poly, c);
-        let u = app.settings.units;
         match &res {
             Ok(p) => {
                 ui.separator();
-                ui.label(format!("Area {:.0} m²   Lines {}   Spacing {:.1} m", p.area_m2, p.lines, p.spacing_m));
-                ui.label(format!("Path {}   Photos ≈{}   Trigger every {:.1} m   GSD ≈{:.2} cm/px", u.long_dist(p.length_m), p.est_photos, p.trigger_dist_m, p.gsd_cm));
+                ui.label(format!("Area {}   Lines {}   Spacing {}", u.area(p.area_m2), p.lines, u.dist(p.spacing_m)));
+                ui.label(format!("Path {}   Photos ≈{}   Trigger every {}   GSD ≈{:.2} cm/px", u.long_dist(p.length_m), p.est_photos, u.dist(p.trigger_dist_m), p.gsd_cm));
                 ui.label(format!("Flight time ≈ {}", crate::units::format_duration(p.length_m / app.settings.planner_speed.max(0.1) as f64)));
             }
             Err(e) => {

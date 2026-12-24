@@ -341,7 +341,7 @@ fn source_panel(ui: &mut Ui, app: &mut MpApp) {
         super::config::param_row(ui, app, "EK3_SRC_OPTIONS", true);
         super::config::param_row(ui, app, "RC7_OPTION", true);
     });
-    ui.label(RichText::new(format!("GPS ⇄ VIO disagreement: {:.1} m", g.gps_vio_disagreement_m)).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
+    ui.label(RichText::new(format!("GPS ⇄ VIO disagreement: {}", app.settings.units.dist(g.gps_vio_disagreement_m as f64))).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
 }
 
 fn window(series: &[[f64; 2]], now: f64, win: f64) -> Vec<[f64; 2]> {
@@ -800,7 +800,7 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("GPS level: {}", g.gnss_level.label())).size(18.0).strong().color(grade_color(g.gnss_level)));
         ui.label(format!("{} — {} sats, HDOP {:.1}", v.gps[0].fix_label(), v.gps[0].satellites, v.gps[0].hdop));
-        ui.label(RichText::new(format!("GPS⇄VIO disagreement {:.1} m", g.gps_vio_disagreement_m)).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
+        ui.label(RichText::new(format!("GPS⇄VIO disagreement {}", app.settings.units.dist(g.gps_vio_disagreement_m as f64))).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
     });
     ui.horizontal_wrapped(|ui| {
         ui.label("Fallback policy");

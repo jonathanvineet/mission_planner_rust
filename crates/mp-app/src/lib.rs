@@ -11,5 +11,6 @@ pub mod mavcmd;
 pub mod mission;
 pub mod units;
 pub mod settings;
+pub mod speech;
 pub mod app;
 pub mod ui;

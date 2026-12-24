@@ -145,11 +145,11 @@ pub fn show(ui: &mut Ui, v: &VehicleSnapshot, units: &Units, badges: bool, now_s
     let tape_h = rect.height() * 0.62;
     let tape_w = 58.0f32.min(rect.width() * 0.14);
     let spd = units.speed.from_mps(v.groundspeed as f64) as f32;
-    let alt = units.distance.from_m(v.alt_rel as f64) as f32;
+    let alt = units.altitude.from_m(v.alt_rel as f64) as f32;
     let sl = Rect::from_center_size(pos2(rect.left() + tape_w / 2.0 + 4.0, c.y), vec2(tape_w, tape_h));
     let al = Rect::from_center_size(pos2(rect.right() - tape_w / 2.0 - 16.0, c.y), vec2(tape_w, tape_h));
     draw_tape(&painter, sl, spd, 20.0, 1.0, 5.0, true, &format!("GS {}", units.speed.suffix()));
-    draw_tape(&painter, al, alt, 50.0, 2.0, 10.0, false, &format!("Alt {}", units.distance.suffix()));
+    draw_tape(&painter, al, alt, 50.0, 2.0, 10.0, false, &format!("Alt {}", units.altitude.suffix()));
     // airspeed under speed tape
     painter.text(
         pos2(sl.center().x, sl.bottom() + 10.0),
