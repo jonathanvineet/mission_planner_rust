@@ -653,7 +653,7 @@ impl Inner {
             MavCmd::MAV_CMD_REQUEST_MESSAGE if p[0] as u32 == 148 => {
                 self.ack(cmd, MavResult::MAV_RESULT_ACCEPTED, 0);
                 self.send(MavMessage::AUTOPILOT_VERSION(AUTOPILOT_VERSION_DATA {
-                    flight_sw_version: (4 << 24) | (6 << 16) | (0 << 8) | 255,
+                    flight_sw_version: (4 << 24) | (6 << 16) | 255,
                     flight_custom_version: *b"deadbeef",
                     board_version: 0x0032_0000,
                     ..Default::default()

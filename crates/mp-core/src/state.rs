@@ -475,6 +475,11 @@ impl VehicleState {
         Some(haversine_m(h.lat, h.lon, p.lat, p.lon))
     }
 
+    /// JSON snapshot (instants omitted) — for telemetry export, scripting and debugging.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"))
+    }
+
     /// Does the vehicle have at least a 3D GPS fix on the first receiver?
     pub fn has_3d_fix(&self) -> bool {
         self.gps[0].fix_type >= 3
@@ -973,6 +978,10 @@ mod tests {
         assert_eq!(s.gps[1].satellites, 7);
         s.apply(1, &MavMessage::GPS_GLOBAL_ORIGIN(GPS_GLOBAL_ORIGIN_DATA { latitude: 10_000_000, ..Default::default() }), now);
         assert_eq!(s.gps_origin.unwrap().lat, 1.0);
+        let j = s.to_json();
+        assert!(j.contains("\"satellites\":12"));
+        let back: VehicleState = serde_json::from_str(&j).unwrap();
+        assert_eq!(back.gps[0].satellites, 12);
     }
 
     #[test]

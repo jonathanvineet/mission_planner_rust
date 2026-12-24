@@ -47,7 +47,7 @@ pub fn fence_to_items(shapes: &[FenceShape]) -> Result<Vec<MissionItem>> {
                 }
             }
             FenceShape::Circle { inclusion, lat, lon, radius } => {
-                if !(*radius > 0.0) {
+                if radius.is_nan() || *radius <= 0.0 {
                     return Err(CoreError::InvalidArgument("fence circle radius must be > 0".into()));
                 }
                 let cmd = if *inclusion { MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_INCLUSION } else { MavCmd::MAV_CMD_NAV_FENCE_CIRCLE_EXCLUSION };

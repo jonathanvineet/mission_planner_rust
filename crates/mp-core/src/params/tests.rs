@@ -67,7 +67,7 @@ fn fetch_all_ftp_and_fallback() {
     let t = pm2.fetch_all();
     let n2 = t.wait_timeout(T).unwrap().unwrap();
     assert_eq!(n2, fake2.state().params.len());
-    assert!(fake2.state().received.get("PARAM_REQUEST_LIST").is_some());
+    assert!(fake2.state().received.contains_key("PARAM_REQUEST_LIST"));
 
     // fetch_all with FTP working
     let (conn3, _f3) = conn_pair(FakeConfig::default());
