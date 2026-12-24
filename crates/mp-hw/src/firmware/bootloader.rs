@@ -168,11 +168,14 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     fn recv_u32(&mut self, timeout: Duration, what: &'static str) -> Result<u32, FirmwareError> {
+        // An unsupported request answers INSYNC INVALID instead of a value: check the first two bytes first.
         let mut b = [0u8; 4];
-        read_exact_timeout(&mut self.port, &mut b, timeout).map_err(|e| timeout_or(e, what))?;
-        if b[0] == code::INSYNC && b[1] == code::INVALID {
+        let (head, tail) = b.split_at_mut(2);
+        read_exact_timeout(&mut self.port, head, timeout).map_err(|e| timeout_or(e, what))?;
+        if head[0] == code::INSYNC && head[1] == code::INVALID {
             return Err(FirmwareError::Invalid(what));
         }
+        read_exact_timeout(&mut self.port, tail, timeout).map_err(|e| timeout_or(e, what))?;
         Ok(u32_le(b))
     }
 

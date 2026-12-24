@@ -174,7 +174,7 @@ impl TrackerForwarder {
                         Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
                         Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                     };
-                    if f.header.system_id != vehicle_sysid {
+                    if f.header.system_id != u32::from(vehicle_sysid) {
                         continue;
                     }
                     if let MavMessage::GLOBAL_POSITION_INT(_) = &f.msg {

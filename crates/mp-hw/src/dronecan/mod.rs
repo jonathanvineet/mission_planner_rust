@@ -12,7 +12,7 @@ pub use messages::{
     GET_NODE_INFO_ID, GET_NODE_INFO_SIGNATURE, GetNodeInfoResponse, HardwareVersion, NODE_STATUS_ID, NODE_STATUS_SIGNATURE,
     NodeHealth, NodeMode, NodeStatus, SoftwareVersion, signature_for,
 };
-pub use monitor::{CanNode, DroneCanMonitor, MonitorConfig, NodeTable};
+pub use monitor::{CanNode, DroneCanMonitor, MonitorConfig, NodeTable, get_node_info_request};
 pub use transfer::{Reassembler, Transfer, crc16_ccitt, encode_transfer, transfer_crc};
 
 /// Errors decoding DroneCAN data.

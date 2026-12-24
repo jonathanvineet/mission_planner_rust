@@ -201,7 +201,7 @@ impl CameraRegistry {
 
     /// Feed a frame; returns true if it updated the registry.
     pub fn handle_frame(&mut self, f: &Frame) -> bool {
-        let (s, c) = (f.header.system_id, f.header.component_id);
+        let (s, c) = (u8::try_from(f.header.system_id).unwrap_or(u8::MAX), f.header.component_id);
         match &f.msg {
             MavMessage::CAMERA_INFORMATION(d) => {
                 self.cameras.insert((s, c), CameraInfo::from_mavlink(d, s, c));

@@ -203,7 +203,7 @@ impl RadioStatusTracker {
     /// Feed a received frame; returns true if it was a RADIO_STATUS.
     pub fn handle_frame(&mut self, f: &Frame) -> bool {
         if let MavMessage::RADIO_STATUS(d) = &f.msg {
-            let rs = RadioStatus::from_mavlink(d, f.header.system_id);
+            let rs = RadioStatus::from_mavlink(d, u8::try_from(f.header.system_id).unwrap_or(u8::MAX));
             self.latest = Some(rs);
             self.last_update = Some(f.rx_time);
             self.history.push_back((f.rx_time, rs));
