@@ -8,6 +8,7 @@
 pub mod geodesy;
 pub mod geofence;
 pub mod polygon;
+pub mod survey;
 pub mod types;
 pub mod utm;
 pub mod waypoint_file;
