@@ -313,10 +313,6 @@ struct Inner {
 }
 
 impl Inner {
-    fn header(&self) -> MavHeader {
-        MavHeader { system_id: self.cfg.sysid as u32, component_id: self.cfg.compid, sequence: 0 }
-    }
-
     fn raw_send(&self, msg: &MavMsg) {
         self.raw_send_as(self.cfg.compid, msg);
     }
