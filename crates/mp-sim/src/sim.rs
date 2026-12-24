@@ -163,6 +163,11 @@ impl Sim {
         // sensors & estimator
         self.sensors.update(t, dt, &self.truth, &self.env, &self.params, &self.config.home, self.ctrl.throttle, &mut self.rng);
         self.est.update(t, dt, &self.truth, &self.sensors, &self.params);
+        if self.ap.home.is_none() && !self.ap.armed && self.est.position_ok() {
+            if let Some(g) = self.est.global() {
+                self.ap.set_home(g);
+            }
+        }
         for m in self.est.take_messages() {
             self.events.push(ApEvent::StatusText(severity::INFO, m));
         }
@@ -226,7 +231,10 @@ impl Sim {
                 }
             }
             Setpoint::Position { pos, speed_xy, .. } => {
-                self.plane_loiter_center = None;
+                let holding = self.plane_loiter_center.is_some_and(|c| (c - pos).norm() < 1.0);
+                if !holding {
+                    self.plane_loiter_center = None;
+                }
                 let speed = speed_xy.max(14.0);
                 if s.on_ground {
                     let rotate = v > self.plane.stall_speed * 1.3;
@@ -234,7 +242,9 @@ impl Sim {
                 } else if s.height() < 15.0 && (pos.z - nav.pos.z) < -5.0 {
                     // initial climb-out: wings level
                     PlaneCmd { bank: 0.0, gamma: 0.15, throttle: 1.0 }
-                } else if (pos - nav.pos).xy().norm() < 80.0 {
+                } else if holding || (pos - nav.pos).xy().norm() < 30.0 {
+                    // arrived: circle the point (hysteresis until the target changes)
+                    self.plane_loiter_center = Some(pos);
                     plane_loiter(s, nav, v, pos, 60.0, speed)
                 } else {
                     plane_guidance(s, nav, v, pos, speed)

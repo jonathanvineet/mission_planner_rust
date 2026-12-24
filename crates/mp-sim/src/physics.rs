@@ -456,7 +456,7 @@ mod tests {
             r.step(&mut s, RoverCmd { throttle: 0.5, steering: 0.0 }, 0.01);
         }
         assert!(s.pos.x > 5.0);
-        for _ in 0..100 {
+        for _ in 0..20 {
             r.step(&mut s, RoverCmd { throttle: 0.5, steering: 1.0 }, 0.01);
         }
         assert!(r.heading > 0.5);

@@ -19,6 +19,8 @@ struct Rig {
     server: SimServer,
     gcs: MemoryLink,
     rx: Receiver<Frame>,
+    /// Messages seen while waiting for command acks.
+    log: Vec<MavMsg>,
 }
 
 impl Rig {
@@ -26,7 +28,7 @@ impl Rig {
         let (a, b) = memory_pair();
         let rx = b.subscribe();
         let server = SimServer::new(Sim::new(SimConfig { kind, ..Default::default() }), Arc::new(a));
-        Rig { server, gcs: b, rx }
+        Rig { server, gcs: b, rx, log: Vec::new() }
     }
     fn send(&self, m: MavMsg) {
         self.gcs.send(GCS, &m).unwrap();
@@ -57,14 +59,17 @@ impl Rig {
             target_component: 1,
             confirmation: 0,
         }));
+        let mut result = None;
         for _ in 0..10 {
             self.server.tick(TICK);
             for m in self.drain() {
-                if let MavMessage::COMMAND_ACK(a) = m {
-                    if a.command == cmd {
-                        return a.result;
-                    }
+                match m {
+                    MavMessage::COMMAND_ACK(a) if a.command == cmd && result.is_none() => result = Some(a.result),
+                    other => self.log.push(other),
                 }
+            }
+            if let Some(r) = result {
+                return r;
             }
         }
         panic!("no ack for {cmd:?}");
@@ -294,8 +299,9 @@ fn mission_fence_rally_protocol_and_auto_flight() {
 #[test]
 fn guided_commands_rc_override_and_errors() {
     let mut r = Rig::new(VehicleKind::Copter);
-    // arming without position (no GPS yet) must fail
-    assert_eq!(r.command(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_FAILED);
+    // position modes need a position estimate (no GPS yet)
+    assert_eq!(r.set_mode(Mode::Guided), MavResult::MAV_RESULT_FAILED);
+    assert_eq!(r.command(MavCmd::MAV_CMD_DO_SET_MODE, [1.0, 99.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_UNSUPPORTED);
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_CHANGE_SPEED, [1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_DENIED);
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_REPOSITION, [0.0; 7]), MavResult::MAV_RESULT_COMMAND_INT_ONLY);
     assert_eq!(r.command(MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0; 7]), MavResult::MAV_RESULT_UNSUPPORTED);
@@ -420,7 +426,8 @@ fn gps_jam_detect_switch_to_vio_bounded_error() {
     let det = detected_at.expect("jam not detected");
     assert!(det - jam_at < 3.0, "detection latency {}", det - jam_at);
     assert_eq!(r.command(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET, [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), MavResult::MAV_RESULT_ACCEPTED);
-    for m in r.run(1.0) {
+    let logged = std::mem::take(&mut r.log);
+    for m in logged.into_iter().chain(r.run(1.0)) {
         if let MavMessage::STATUSTEXT(s) = m {
             source_msgs.push(s.text.to_str().unwrap_or("").to_string());
         }

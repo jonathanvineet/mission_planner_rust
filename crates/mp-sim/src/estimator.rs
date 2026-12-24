@@ -90,6 +90,8 @@ pub struct Estimator {
     hgt_ratio: f64,
     mag_ratio: f64,
     gps_glitch: bool,
+    /// Switched to a GPS source set without a fix: reset XY on the first fix.
+    gps_reset_pending: bool,
     gps_reject_since: Option<f64>,
     /// External-nav alignment: rotation (yaw) and offset mapping ext-nav frame → sim NED.
     ext_align: Option<(f64, V3)>,
@@ -118,6 +120,7 @@ impl Estimator {
             hgt_ratio: 0.0,
             mag_ratio: 0.0,
             gps_glitch: false,
+            gps_reset_pending: false,
             gps_reject_since: None,
             ext_align: None,
             ext_last: None,
@@ -142,6 +145,7 @@ impl Estimator {
             return false;
         }
         self.active_set = set;
+        self.gps_reset_pending = false;
         let s = SourceSet::from_params(params, set);
         if s.uses_extnav() {
             self.ext_align = None; // re-align to the current estimate on next reading
@@ -154,6 +158,8 @@ impl Estimator {
                 let p = self.sim_origin.ned_to(&g.lla);
                 self.pos.x = p.x;
                 self.pos.y = p.y;
+            } else {
+                self.gps_reset_pending = true;
             }
         }
         self.messages.push(format!("EKF3 IMU0 source set {set}"));
@@ -186,7 +192,8 @@ impl Estimator {
         // Attitude is assumed good (AHRS); predict with the IMU.
         let att = truth.att;
         let a = att.transform_vector(&sensors.imu.accel) + V3::new(0.0, 0.0, GRAVITY);
-        if !truth.on_ground || !self.initialised {
+        // zero-velocity update only while landed and stationary (land detector); ground rolls still integrate
+        if !(truth.on_ground && truth.vel.norm() < 0.2) || !self.initialised {
             self.vel += a * dt;
             self.pos += self.vel * dt;
         } else {
@@ -229,6 +236,12 @@ impl Estimator {
                 let sigma = params.f("EK3_POSNE_M_NSE", 0.5).max(g.hacc).max(0.1);
                 let gate = 5.0 * sigma.max(1.0);
                 if set.posxy == src::GPS {
+                    if self.gps_reset_pending {
+                        self.pos.x = gp.x;
+                        self.pos.y = gp.y;
+                        self.gps_reset_pending = false;
+                        self.messages.push("EKF3 IMU0 reset position to GPS".into());
+                    }
                     let innov = V3::new(gp.x - self.pos.x, gp.y - self.pos.y, 0.0);
                     let ratio = innov.norm() / gate;
                     self.pos_ratio = self.pos_ratio * 0.8 + 0.2 * ratio.min(2.0);
@@ -418,7 +431,7 @@ impl Estimator {
     /// True if horizontal position is usable (for position modes and arming).
     pub fn position_ok(&self) -> bool {
         let r = self.report();
-        r.flags & flags::POS_HORIZ_REL != 0 && r.flags & flags::CONST_POS_MODE == 0
+        self.origin.is_some() && r.flags & flags::POS_HORIZ_REL != 0 && r.flags & flags::CONST_POS_MODE == 0
     }
 
     /// Estimated position in the EKF-origin NED frame (LOCAL_POSITION_NED).
@@ -527,7 +540,11 @@ mod tests {
         let (p, s) = (r.params.clone(), r.sensors.clone());
         r.est.set_source(1, &p, &s);
         r.run(5.0, 2.0);
-        assert!(r.err() < 2.0);
+        // the estimate follows GPS again (GPS itself carries its own post-jam error)
+        let g = r.sensors.gps.unwrap();
+        let gps_err = (r.est.pos - r.origin.ned_to(&g.lla)).xy().norm();
+        assert!(gps_err < 1.5, "estimate vs GPS {gps_err}");
+        assert!(r.est.position_ok());
     }
 
     #[test]
