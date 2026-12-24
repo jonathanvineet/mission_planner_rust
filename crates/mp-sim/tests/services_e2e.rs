@@ -490,3 +490,91 @@ fn terrain_following_mission_keeps_height_above_ground() {
     let (lo, hi) = agl.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
     assert!(lo > 7.0 && hi < 13.0, "AGL range {lo:.1}..{hi:.1}");
 }
+
+fn mission_acks(g: &mut Gcs) -> Vec<MavMissionResult> {
+    g.take().into_iter().filter_map(|m| if let MavMessage::MISSION_ACK(a) = m { Some(a.mavtype) } else { None }).collect()
+}
+
+#[test]
+fn guided_fly_to_here_item_and_stray_items() {
+    let mut g = Gcs::new(SimConfig::default());
+    let home = g.server.sim.config.home;
+    let there = home.offset(&nalgebra::Vector3::new(20.0, 10.0, 0.0));
+    let item = |current: u8, alt: f32| {
+        MavMessage::MISSION_ITEM_INT(MISSION_ITEM_INT_DATA {
+            x: mp_sim::geo::deg_to_e7(there.lat),
+            y: mp_sim::geo::deg_to_e7(there.lon),
+            z: alt,
+            command: MavCmd::MAV_CMD_NAV_WAYPOINT,
+            frame: MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT_INT,
+            current,
+            target_system: 1,
+            target_component: 1,
+            ..Default::default()
+        })
+    };
+    // a stray item outside an upload gets MAV_MISSION_ERROR (ArduPilot GCS_Common.cpp)
+    g.send(item(0, 10.0));
+    g.tick(0.05);
+    assert_eq!(mission_acks(&mut g), vec![MavMissionResult::MAV_MISSION_ERROR]);
+    // fly-to-here needs GUIDED on a copter
+    g.run(3.0);
+    g.take();
+    g.send(item(2, 10.0));
+    g.tick(0.05);
+    assert_eq!(mission_acks(&mut g), vec![MavMissionResult::MAV_MISSION_ERROR]);
+    g.fly_and_land(); // establishes home/origin
+    assert!(g.server.sim.set_mode(Mode::Guided).is_ok());
+    assert!(g.server.sim.arm(false).is_ok());
+    assert!(g.server.sim.takeoff(5.0).is_ok());
+    g.run(8.0);
+    g.take();
+    g.send(item(2, 12.0));
+    g.tick(0.05);
+    assert_eq!(mission_acks(&mut g), vec![MavMissionResult::MAV_MISSION_ACCEPTED]);
+    g.run(20.0);
+    let p = g.server.sim.truth.pos;
+    assert!((p.x - 20.0).abs() < 2.0 && (p.y - 10.0).abs() < 2.0 && (-p.z - 12.0).abs() < 1.5, "{p:?}");
+    // alt change keeps the horizontal target
+    g.send(item(3, 18.0));
+    g.tick(0.05);
+    assert_eq!(mission_acks(&mut g), vec![MavMissionResult::MAV_MISSION_ACCEPTED]);
+    g.run(10.0);
+    let p = g.server.sim.truth.pos;
+    assert!((p.x - 20.0).abs() < 2.0 && (-p.z - 18.0).abs() < 1.5, "{p:?}");
+}
+
+#[test]
+fn auto_without_mission_per_vehicle() {
+    // Copter / Sub / Rover refuse AUTO without a mission; Plane enters and RTLs at once
+    for kind in [VehicleKind::Copter, VehicleKind::Rover, VehicleKind::Plane] {
+        let mut g = Gcs::new(SimConfig { kind, ..Default::default() });
+        g.run(3.0);
+        let r = g.server.sim.set_mode(Mode::Auto);
+        match kind {
+            VehicleKind::Rover => assert_eq!(r, Err("No Mission. Can't set AUTO.".to_string())),
+            VehicleKind::Copter => assert!(r.is_err()),
+            _ => {
+                assert!(r.is_ok(), "{r:?}");
+                g.run(0.5);
+                assert_eq!(g.server.sim.ap.mode, Mode::Rtl);
+                let texts: Vec<String> = g.take().into_iter().filter_map(|m| if let MavMessage::STATUSTEXT(t) = m { Some(t.text.to_str().unwrap_or("").to_string()) } else { None }).collect();
+                assert!(texts.iter().any(|t| t.contains("Mission complete, changing mode to RTL")), "{texts:?}");
+            }
+        }
+    }
+    // Copter armed on the ground with a mission that does not start with a takeoff
+    let mut g = Gcs::new(SimConfig::default());
+    let home = g.server.sim.config.home;
+    g.server.sim.missions.set(
+        MavMissionType::MAV_MISSION_TYPE_MISSION,
+        vec![
+            mp_sim::mission::MissionItem::nav(0, MavCmd::MAV_CMD_NAV_WAYPOINT, home.lat, home.lon, 0.0),
+            mp_sim::mission::MissionItem::nav(1, MavCmd::MAV_CMD_NAV_WAYPOINT, home.lat + 0.0001, home.lon, 10.0),
+        ],
+    );
+    g.run(3.0);
+    assert!(g.server.sim.set_mode(Mode::Guided).is_ok());
+    assert!(g.server.sim.arm(false).is_ok());
+    assert_eq!(g.server.sim.set_mode(Mode::Auto), Err("Auto: Missing Takeoff Cmd".to_string()));
+}

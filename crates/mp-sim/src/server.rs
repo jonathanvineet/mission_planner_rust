@@ -1057,6 +1057,15 @@ impl SimServer {
     }
 
     fn on_mission_item(&mut self, item: MissionItem, src: (u8, u8)) {
+        // GCS_MAVLINK::handle_mission_item_int: current = 2 is a guided "fly to here" target and
+        // current = 3 an altitude change; both are handled outside any upload.
+        if item.mission_type == MavMissionType::MAV_MISSION_TYPE_MISSION && (item.current == 2 || item.current == 3) {
+            let r = self.guided_mission_item(&item);
+            self.mission_ack(src, item.mission_type, r);
+            return;
+        }
+        // As ArduPilot (GCS_Common.cpp: `if (!prot->receiving) { send_mission_ack(msg, type,
+        // MAV_MISSION_ERROR); return; }`), an item outside an upload is answered with an ERROR ack.
         let Some(u) = self.upload.as_mut() else {
             self.mission_ack(src, item.mission_type, MavMissionResult::MAV_MISSION_ERROR);
             return;
@@ -1083,6 +1092,25 @@ impl SimServer {
         } else {
             self.request_item(have, mtype, partner);
         }
+    }
+
+    fn guided_mission_item(&mut self, item: &MissionItem) -> MavMissionResult {
+        let home = self.sim.ap.home.unwrap_or(self.sim.config.home);
+        let Some(loc) = item.location(&home) else { return MavMissionResult::MAV_MISSION_UNSUPPORTED_FRAME };
+        if item.current == 3 {
+            // handle_change_alt_request: keep the horizontal target, change altitude
+            let cur = self.sim.est.global().unwrap_or(home);
+            let target = self.sim.nav_target().map(|t| self.sim.config.home.offset(&t)).unwrap_or(cur);
+            if self.sim.ap.mode == Mode::Guided {
+                let _ = self.sim.guided_global(Lla::new(target.lat, target.lon, loc.alt), None);
+            }
+            return MavMissionResult::MAV_MISSION_ACCEPTED;
+        }
+        // handle_guided_request: Plane switches to GUIDED itself; the others need GUIDED already
+        if self.sim.ap.mode != Mode::Guided && (self.sim.config.kind != VehicleKind::Plane || self.sim.set_mode(Mode::Guided).is_err()) {
+            return MavMissionResult::MAV_MISSION_ERROR;
+        }
+        if self.sim.guided_global(loc, None).is_ok() { MavMissionResult::MAV_MISSION_ACCEPTED } else { MavMissionResult::MAV_MISSION_ERROR }
     }
 
     fn send_item(&mut self, seq: u16, mtype: MavMissionType, to: (u8, u8), int: bool) {

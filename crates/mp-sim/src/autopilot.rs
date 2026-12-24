@@ -343,13 +343,32 @@ impl Autopilot {
         if mode.requires_position() && !ctx.est.position_ok() {
             return Err(format!("Mode change to {} failed: requires position", mode.name()));
         }
+        // AP_Mission::present(): more than just home. Per ArduPilot: Plane enters AUTO anyway (the empty
+        // mission completes at once → RTL), Rover refuses with "No Mission. Can't set AUTO.", Copter and
+        // Sub refuse; Copter also refuses when armed on the ground without a leading takeoff.
         if mode == Mode::Auto && ctx.missions.mission.len() < 2 {
-            return Err("Mode change to AUTO failed: no mission".into());
+            match self.kind {
+                VehicleKind::Plane => {}
+                VehicleKind::Rover => return Err("No Mission. Can't set AUTO.".into()),
+                _ => return Err("Mode change to AUTO failed: no mission".into()),
+            }
+        }
+        if mode == Mode::Auto && self.kind == VehicleKind::Copter && self.armed && ctx.truth.on_ground {
+            let first = ctx.missions.mission.get(1).map(|it| it.command);
+            if !matches!(first, Some(MavCmd::MAV_CMD_NAV_TAKEOFF) | Some(MavCmd::MAV_CMD_NAV_VTOL_TAKEOFF)) {
+                return Err("Auto: Missing Takeoff Cmd".into());
+            }
         }
         if mode == Mode::SmartRtl && self.smart_rtl.is_empty() {
             return Err("SmartRTL unavailable: no path".into());
         }
         self.enter_mode(mode, ctx);
+        if mode == Mode::Auto && self.kind == VehicleKind::Plane && ctx.missions.mission.len() < 2 {
+            // AP_Mission::start() on an empty mission completes at once → Plane::exit_mission_callback
+            self.mission_done = true;
+            self.text(severity::INFO, "Mission complete, changing mode to RTL");
+            self.enter_mode(Mode::Rtl, ctx);
+        }
         Ok(())
     }
 
@@ -798,6 +817,12 @@ impl Autopilot {
             let Some(it) = ctx.missions.mission.get(usize::from(self.mission_index)).copied() else {
                 if !self.mission_done {
                     self.mission_done = true;
+                    if self.kind == VehicleKind::Plane {
+                        // Plane::exit_mission_callback
+                        self.text(severity::INFO, "Mission complete, changing mode to RTL");
+                        self.enter_mode(Mode::Rtl, ctx);
+                        return self.run_rtl(ctx);
+                    }
                     self.text(severity::INFO, "Mission complete");
                 }
                 let h = self.hold_pos.unwrap_or(ctx.est.pos);
