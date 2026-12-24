@@ -21,3 +21,4 @@ toml.workspace = true
 
 [dev-dependencies]
 approx.workspace = true
+mp-gnssdenied.workspace = true
