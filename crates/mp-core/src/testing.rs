@@ -149,6 +149,8 @@ pub struct FakeState {
     pub dirs: BTreeSet<String>,
     pub gps_origin: Option<(i32, i32, i32)>,
     pub position_targets: usize,
+    /// Last SET_POSITION_TARGET_GLOBAL_INT received.
+    pub last_global_target: Option<SET_POSITION_TARGET_GLOBAL_INT_DATA>,
     pub streams_requested: Vec<(u8, u16)>,
     /// Count of each received message by name.
     pub received: HashMap<&'static str, usize>,
@@ -641,7 +643,9 @@ impl Inner {
                 self.state.lock().custom_mode = d.custom_mode;
             }
             MavMessage::SET_POSITION_TARGET_GLOBAL_INT(d) if to_me(d.target_system, d.target_component) => {
-                self.state.lock().position_targets += 1;
+                let mut st = self.state.lock();
+                st.position_targets += 1;
+                st.last_global_target = Some(d.clone());
             }
             MavMessage::SET_POSITION_TARGET_LOCAL_NED(d) if to_me(d.target_system, d.target_component) => {
                 self.state.lock().position_targets += 1;

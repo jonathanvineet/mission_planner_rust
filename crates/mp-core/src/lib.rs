@@ -25,6 +25,7 @@ pub mod params;
 pub mod quick;
 pub mod state;
 pub mod statustext;
+pub mod swarm;
 pub mod task;
 pub mod terrain;
 pub mod testing;

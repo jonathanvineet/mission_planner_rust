@@ -247,6 +247,11 @@ impl Commands {
     }
 
     /// Current retry policy.
+    /// Underlying connection.
+    pub fn conn(&self) -> &Conn {
+        &self.conn
+    }
+
     pub fn config(&self) -> CommandConfig {
         self.cfg.read().clone()
     }
