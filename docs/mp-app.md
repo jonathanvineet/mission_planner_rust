@@ -1,6 +1,6 @@
 # mp-app — the desktop GUI
 
-`crates/mp-app` is the egui/eframe application (`missionplanner-rs` binary). It has **no
+`crates/mp-app` is the egui/eframe UI library plus the `missionplanner-demo` binary (DemoBackend); the real application lives in `crates/missionplanner`. It has **no
 dependency on the other workspace crates**: everything that does I/O sits behind one trait,
 `mp_app::backend::Backend`. The crate ships `DemoBackend`, an animated in-process fake, so every
 screen works with no hardware. The production backend is an adapter over `mp-core`,
@@ -67,6 +67,11 @@ them `PartialEq`). None of them refer to MAVLink types, so the adapter does the 
 | `scripts` | Lua scripts on the vehicle |
 | `messages` | STATUSTEXT history (`severity` uses MAV_SEVERITY numbers) |
 | `log_list`, `log_download` | onboard DataFlash log list (LOG_ENTRY), download progress |
+| `joystick: JoystickStatus` | `mp-hw` joystick: devices, selected, enabled, raw axes/buttons, PWM being sent, `JoystickMapping` (8 channels: axis, reverse, expo, deadzone; button actions; `manual_control` for Sub) |
+| `sik: SikStatus` | `mp-hw` SiK AT session: local/remote `SikRadio` (S-registers with options/range), RSSI/noise/errors, busy text, firmware upload progress |
+| `dronecan: DroneCanStatus` | MAVCAN/SLCAN node list (`CanNode`: id, name, health, mode, uptime, versions), selected node params, firmware update progress |
+| `adsb: Vec<AdsbTarget>` | ADSB_VEHICLE: icao, callsign, position, AMSL alt, track, speed, vertical speed, squawk, emitter, `ThreatLevel`, age |
+| `tracker: TrackerStatus` | second MAVLink link to AntennaTracker: connected, mode (`TrackerStatus::MODES`), yaw/pitch and targets, position, servo PWM, params |
 
 ## Commands (`Command`)
 
@@ -85,7 +90,9 @@ the PARAM_VALUE echo arrives, `ok=false` on timeout or mismatch), `ResetParamsTo
 
 Setup: `InstallFirmware`, `AccelCalStart/Next/LevelOnly`, `CompassCalStart/Accept/Cancel`,
 `RadioCalStart/Finish` (the adapter writes `RCn_MIN/MAX/TRIM` on finish), `EscCalStart`,
-`MotorTest{motor, throttle_pct, duration_s}`.
+`MotorTest{motor, throttle_pct, duration_s, count}` (MAV_CMD_DO_MOTOR_TEST: `motor` is the
+1-based **test order** (A = 1), not the output number; `count > 1` = sequence test),
+`MotorTestStopAll`.
 
 Simulation: `SimStart(VehicleType)`, `SimStop`, `SimScenario(name)` (names are in
 `backend::SCENARIOS`: `gps-jam-mid-mission`, `slow-spoof-drift`, `indoor-vio-only`,
@@ -101,6 +108,40 @@ Logs: `ListLogs`, `DownloadLog{id, dest}` → `LogDownloaded`, `OpenLog(path)` �
 `mp-mavlink` playback). Telemetry: `StartTlogRecording`, `StopTlogRecording`,
 `PlayTlog{path, speed}`, `PauseTlog`, `StopTlog`. Scripts: `RefreshScripts`, `RunScript`,
 `StopScript`.
+
+Peripherals (mp-hw): `JoystickRefresh`, `JoystickSelect(Option<id>)`, `JoystickEnable(bool)`,
+`JoystickSetMapping`; `SikLoad`, `SikSave{local, remote}`, `SikResetDefaults`,
+`SikUploadFirmware(path)`; `CanStartBus(bus)`, `CanRefreshNodes`, `CanRestartNode`,
+`CanReadNodeParams`, `CanSetNodeParam{node, name, value}`, `CanUpdateFirmware{node, path}`;
+`TrackerConnect(ConnectionKind)`, `TrackerDisconnect`, `TrackerSetMode`, `TrackerSetHomeHere`,
+`TrackerServoTest{yaw_pwm, pitch_pwm}`, `TrackerSetParam`.
+
+## Vehicle types, modes and frames
+
+* `VehicleSnapshot::vehicle_type` drives the UI. SETUP pages come from
+  `SetupPage::pages_for(vt)` (e.g. Heli Setup only for Heli, no ESC calibration on Plane/Rover/Sub,
+  Joystick is mandatory on Sub). CONFIG pages come from `ConfigPage::pages_for(vt)`: Copter gets
+  Basic/Extended, Plane gets TECS/L1 + Servo Output, Rover gets steering/speed + Servo Output,
+  QuadPlane adds VTOL, Heli adds Heli Tuning.
+* `VehicleType::mode_table()` gives `(custom_mode, name)` per vehicle. `mode_param_prefix()` gives
+  `FLTMODEn`/`FLTMODE_CH` (Copter/Plane) or `MODEn`/`MODE_CH` (Rover). Sub has no slots.
+* `frames.rs` holds every motor layout. Copter matrices are parsed from
+  `assets/APMotorLayout.json` (the AP_MotorsMatrix export that Mission Planner ships).
+  Single/coax/bicopter/heli/heli-dual/heliquad, Plane (single/twin), Rover/Boat/BalanceBot and
+  the Sub frames are hand-encoded. `frames::layout_for(vt, params)` picks the layout from
+  FRAME_CLASS/FRAME_TYPE, Q_FRAME_*, FRAME_CONFIG or SERVOn_FUNCTION. The frame page and the
+  motor test page both draw from it: the number of buttons, letters A..N in test order,
+  and spin direction.
+
+## Units and speech
+
+* All backend values are SI (m, m/s, m AMSL). The only conversion layer is `units::Units`:
+  distance, altitude and speed units, with `Units::metric()`/`imperial()` presets. Editable
+  numbers go through `ui::common::unit_drag`/`unit_drag64`, which keep the stored value in SI.
+* `speech::Speech` is a non-blocking TTS hook (`NoSpeech` by default). Install one with
+  `MpApp::set_speech`. `speech::Announcer` decides what to say: connect, mode, arm/disarm,
+  next waypoint, low battery, GPS lost/degraded/recovered, critical alerts, high-threat
+  traffic, and altitude call-outs. It only speaks when `Settings::speech` is on.
 
 ## Events (`BackendEvent`)
 
@@ -133,7 +174,7 @@ headless tests drive it.
 * `ui/`: one module per screen (`data`, `plan`, `setup`, `config`, `sim`, `gnss`, `logs`,
   `help`) plus `hud` (painter-drawn HUD), `map` (walkers OSM map with offline grid fallback)
   and `common` (theme, widgets, toasts, non-blocking `rfd` file dialogs).
-* Pure logic with unit tests: `mission.rs` (editor with undo/redo, stats, WPL 110 / .plan /
+* Pure logic with unit tests: `frames.rs` (motor layouts), `speech.rs`, `mission.rs` (editor with undo/redo, stats, WPL 110 / .plan /
   KML / .poly, survey grid, fence normalisation), `mavcmd.rs` (the embedded `mavcmd.xml` parameter
   labels per vehicle family), `gnss_logic.rs` (estimator grading, occupancy grid, A*, path
   simplification), `geo.rs`, `units.rs`, `settings.rs`.
