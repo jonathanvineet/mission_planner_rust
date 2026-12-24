@@ -190,6 +190,7 @@ impl FakeAutopilot {
             rng: XorShift::new(cfg.faults.seed),
             held: None,
             upload: None,
+            last_upload: None,
             ftp_sessions: HashMap::new(),
             ftp_last: None,
             log_stream: None,
@@ -273,6 +274,7 @@ struct Inner {
     rng: XorShift,
     held: Option<MavMsg>,
     upload: Option<Upload>,
+    last_upload: Option<(MissionType, u16)>,
     ftp_sessions: HashMap<u8, FtpSession>,
     ftp_last: Option<(u16, FtpPayload)>,
     log_stream: Option<LogStream>,
@@ -602,6 +604,11 @@ impl Inner {
     }
 
     fn receive_item(&mut self, it: MissionItem) {
+        if self.upload.is_none() && self.last_upload == Some((it.mission_type, it.seq)) {
+            // our final ACK was lost and the GCS re-sent the last item: acknowledge again
+            self.mission_ack(it.mission_type, MavMissionResult::MAV_MISSION_ACCEPTED);
+            return;
+        }
         let Some(u) = self.upload.as_mut() else { return };
         if it.mission_type != u.mt || it.seq != u.next {
             return; // duplicate or out of order: ignore, our timer re-requests
@@ -612,8 +619,9 @@ impl Inner {
         u.retries = 0;
         u.last_req = Instant::now();
         if u.next >= u.end {
-            let (mt, items) = (u.mt, std::mem::take(&mut u.items));
+            let (mt, items, last) = (u.mt, std::mem::take(&mut u.items), u.end);
             self.upload = None;
+            self.last_upload = Some((mt, last));
             self.state.lock().missions.insert(mt, items);
             self.mission_ack(mt, MavMissionResult::MAV_MISSION_ACCEPTED);
         } else {

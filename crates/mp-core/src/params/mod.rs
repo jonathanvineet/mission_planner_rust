@@ -116,6 +116,11 @@ impl ParamManager {
         ParamManager { conn, table: Arc::default(), cfg: Arc::new(RwLock::new(cfg)) }
     }
 
+    /// The connection this manager uses.
+    pub fn conn(&self) -> &Conn {
+        &self.conn
+    }
+
     /// Current configuration.
     pub fn config(&self) -> ParamConfig {
         self.cfg.read().clone()

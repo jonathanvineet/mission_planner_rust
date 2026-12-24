@@ -440,8 +440,9 @@ fn cdeg_to_rad(v: f32) -> f32 {
     (v / 100.0).to_radians()
 }
 
-fn opt_u16(v: u16, scale: f32) -> Option<f32> {
-    if v == u16::MAX { None } else { Some(v as f32 * scale) }
+/// `v / div`, or None for the UINT16_MAX "unknown" marker.
+fn opt_u16(v: u16, div: f32) -> Option<f32> {
+    if v == u16::MAX { None } else { Some(v as f32 / div) }
 }
 
 fn quat_to_euler(q: [f32; 4]) -> (f32, f32, f32) {
@@ -554,10 +555,10 @@ impl VehicleState {
                     lat: e7_to_deg(g.lat),
                     lon: e7_to_deg(g.lon),
                     alt_msl: g.alt as f32 / 1000.0,
-                    hdop: opt_u16(g.eph, 0.01),
-                    vdop: opt_u16(g.epv, 0.01),
-                    ground_speed: opt_u16(g.vel, 0.01).unwrap_or(0.0),
-                    course: opt_u16(g.cog, 0.01).unwrap_or(0.0).to_radians(),
+                    hdop: opt_u16(g.eph, 100.0),
+                    vdop: opt_u16(g.epv, 100.0),
+                    ground_speed: opt_u16(g.vel, 100.0).unwrap_or(0.0),
+                    course: opt_u16(g.cog, 100.0).unwrap_or(0.0).to_radians(),
                     h_acc: if g.h_acc == 0 { None } else { Some(g.h_acc as f32 / 1000.0) },
                     v_acc: if g.v_acc == 0 { None } else { Some(g.v_acc as f32 / 1000.0) },
                     yaw: if g.yaw == 0 || g.yaw == u16::MAX { None } else { Some(cdeg_to_rad(g.yaw as f32)) },
@@ -571,10 +572,10 @@ impl VehicleState {
                     lat: e7_to_deg(g.lat),
                     lon: e7_to_deg(g.lon),
                     alt_msl: g.alt as f32 / 1000.0,
-                    hdop: opt_u16(g.eph, 0.01),
-                    vdop: opt_u16(g.epv, 0.01),
-                    ground_speed: opt_u16(g.vel, 0.01).unwrap_or(0.0),
-                    course: opt_u16(g.cog, 0.01).unwrap_or(0.0).to_radians(),
+                    hdop: opt_u16(g.eph, 100.0),
+                    vdop: opt_u16(g.epv, 100.0),
+                    ground_speed: opt_u16(g.vel, 100.0).unwrap_or(0.0),
+                    course: opt_u16(g.cog, 100.0).unwrap_or(0.0).to_radians(),
                     h_acc: if g.h_acc == 0 { None } else { Some(g.h_acc as f32 / 1000.0) },
                     v_acc: if g.v_acc == 0 { None } else { Some(g.v_acc as f32 / 1000.0) },
                     yaw: if g.yaw == 0 || g.yaw == u16::MAX { None } else { Some(cdeg_to_rad(g.yaw as f32)) },

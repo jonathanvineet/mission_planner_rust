@@ -450,6 +450,95 @@ mod tests {
         assert!(p.contains(&("RC2_MAX".to_string(), 1900.0)));
     }
 
+    fn wait_until(mut f: impl FnMut() -> bool) {
+        let start = std::time::Instant::now();
+        while !f() {
+            assert!(start.elapsed() < Duration::from_secs(10), "condition not reached");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn accel_six_point_flow() {
+        let (conn, _fake) = crate::testing::conn_pair(crate::testing::FakeConfig::default());
+        let cal = AccelCalibration::start(conn);
+        assert!(cal.finished().is_none());
+        let mut seen = Vec::new();
+        let mut texts = 0;
+        loop {
+            match cal.events().recv_timeout(Duration::from_secs(5)).unwrap() {
+                AccelCalEvent::Place(p) => {
+                    seen.push(p);
+                    cal.confirm_position().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+                }
+                AccelCalEvent::StatusText(_) => texts += 1,
+                AccelCalEvent::Success => break,
+                AccelCalEvent::Failed(e) => panic!("{e}"),
+            }
+        }
+        assert_eq!(seen, vec![AccelPos::Level, AccelPos::Left, AccelPos::Right, AccelPos::NoseDown, AccelPos::NoseUp, AccelPos::Back]);
+        assert!(texts > 0);
+        assert_eq!(cal.finished(), Some(true));
+    }
+
+    #[test]
+    fn accel_start_rejected() {
+        let mut cfg = crate::testing::FakeConfig::default();
+        cfg.command_results.insert(MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION as u16, Some(mavlink::dialects::ardupilotmega::MavResult::MAV_RESULT_DENIED));
+        let (conn, _fake) = crate::testing::conn_pair(cfg);
+        let cal = AccelCalibration::start(conn);
+        assert!(matches!(cal.events().recv_timeout(Duration::from_secs(5)).unwrap(), AccelCalEvent::Failed(_)));
+        assert_eq!(cal.finished(), Some(false));
+        assert!(cal.confirm_position().wait_timeout(Duration::from_secs(1)).unwrap().is_err());
+    }
+
+    #[test]
+    fn mag_cal_flow() {
+        let (conn, fake) = crate::testing::conn_pair(crate::testing::FakeConfig::default());
+        let cal = MagCalibration::start(conn.clone(), 0);
+        wait_until(|| cal.start_result().is_some());
+        assert_eq!(cal.start_result(), Some(Ok(())));
+        wait_until(|| cal.status().iter().any(|c| c.completion > 0));
+        wait_until(|| cal.all_reported());
+        let st = cal.status();
+        assert!(st[0].succeeded());
+        assert_eq!(st[0].offsets, [10.0, -20.0, 30.0]);
+        cal.accept().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        let cal2 = MagCalibration::start(conn, 1);
+        wait_until(|| cal2.start_result().is_some());
+        cal2.cancel().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        let cmds: Vec<_> = fake.state().commands.iter().map(|c| c.command).collect();
+        assert!(cmds.contains(&MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL));
+        assert!(cmds.contains(&MavCmd::MAV_CMD_DO_CANCEL_MAG_CAL));
+    }
+
+    #[test]
+    fn radio_capture_and_write() {
+        let (conn, fake) = crate::testing::conn_pair(crate::testing::FakeConfig::default());
+        let params = ParamManager::new(conn.clone());
+        params.set_config(crate::params::ParamConfig { use_ftp: false, gap_timeout: Duration::from_millis(150), ack_timeout: Duration::from_millis(200), ..Default::default() });
+        params.fetch_all().wait_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        let rc = RadioCalibration::start(conn);
+        wait_until(|| rc.snapshot().len() >= 4);
+        // simulate the sticks moving
+        for v in [1000u16, 2000] {
+            fake.inject(&MavMessage::RC_CHANNELS(mavlink::dialects::ardupilotmega::RC_CHANNELS_DATA { chan1_raw: v, chan2_raw: v, chan3_raw: v, chan4_raw: v, chancount: 4, ..Default::default() }));
+        }
+        wait_until(|| rc.snapshot().first().is_some_and(|c| c.min == 1000 && c.max == 2000));
+        let cals = rc.finish();
+        let rep = RadioCalibration::write(&cals, &params).wait_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        assert!(rep.failed.is_empty(), "{:?}", rep.failed);
+        assert!(fake.state().params.iter().any(|(n, v)| n == "RC1_MIN" && *v == ParamValue::I16(1000)));
+        let v = start_esc_calibration(&params).wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        assert_eq!(v, ParamValue::I8(3));
+        let o = run_simple_calibration(params_conn(&params), PreflightCalibration::Gyro).wait_timeout(Duration::from_secs(5)).unwrap();
+        assert!(o.is_ok());
+    }
+
+    fn params_conn(p: &ParamManager) -> &Conn {
+        p.conn()
+    }
+
     #[test]
     fn compass_status_flags() {
         let mut c = CompassCalStatus::default();

@@ -252,6 +252,85 @@ impl LogManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{FakeConfig, Faults, conn_pair};
+
+    const T: Duration = Duration::from_secs(30);
+
+    fn logs() -> Vec<Vec<u8>> {
+        vec![(0..1000u32).map(|i| i as u8).collect(), (0..20_005u32).map(|i| (i * 7) as u8).collect(), Vec::new()]
+    }
+
+    fn fast(conn: Conn) -> LogManager {
+        LogManager::with_config(conn, LogConfig { timeout: Duration::from_millis(150), retries: 10, gap_blocks: 64 })
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("mpcore-log-{}-{name}", std::process::id()))
+    }
+
+    #[test]
+    fn list_and_download() {
+        let (conn, _fake) = conn_pair(FakeConfig { logs: logs(), ..Default::default() });
+        let lm = fast(conn);
+        let l = lm.list().wait_timeout(T).unwrap().unwrap();
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[1].size, 20_005);
+        let p = tmp("a.bin");
+        let n = lm.download(l[1], p.clone(), false).wait_timeout(T).unwrap().unwrap();
+        assert_eq!(n, 20_005);
+        assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
+        // empty log
+        assert_eq!(lm.download(l[2], p.clone(), false).wait_timeout(T).unwrap().unwrap(), 0);
+        assert!(std::fs::read(&p).unwrap().is_empty());
+        lm.request_end().unwrap();
+        lm.erase_all().unwrap();
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn lossy_download_and_list() {
+        let cfg = FakeConfig { logs: logs(), faults: Faults { drop: 0.2, duplicate: 0.1, reorder: 0.2, seed: 77, ..Default::default() }, ..Default::default() };
+        let (conn, _fake) = conn_pair(cfg);
+        let lm = fast(conn);
+        let l = lm.list().wait_timeout(T).unwrap().unwrap();
+        assert_eq!(l.len(), 3);
+        let p = tmp("b.bin");
+        lm.download(l[1], p.clone(), false).wait_timeout(T).unwrap().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn resume_partial_file() {
+        let (conn, fake) = conn_pair(FakeConfig { logs: logs(), ..Default::default() });
+        let lm = fast(conn);
+        let p = tmp("c.bin");
+        // a partial file with the first 1000 bytes (not a block multiple -> 990 kept)
+        std::fs::write(&p, &logs()[1][..1000]).unwrap();
+        let e = LogEntry { id: 2, size: 20_005, time_utc: 0 };
+        lm.download(e, p.clone(), true).wait_timeout(T).unwrap().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
+        let _ = fake.state();
+        // silent vehicle -> error, file truncated to the contiguous prefix (here: what was resumed)
+        std::fs::write(&p, &logs()[1][..900]).unwrap();
+        fake.set_silent(true);
+        let lm2 = LogManager::with_config(lm.conn.clone(), LogConfig { timeout: Duration::from_millis(30), retries: 1, gap_blocks: 8 });
+        assert!(lm2.download(e, p.clone(), true).wait_timeout(T).unwrap().is_err());
+        assert_eq!(std::fs::metadata(&p).unwrap().len(), 900);
+        assert!(matches!(lm2.list().wait_timeout(T).unwrap(), Err(CoreError::Timeout(_))));
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn no_logs_and_no_target() {
+        let (conn, _fake) = conn_pair(FakeConfig::default());
+        assert!(fast(conn).list().wait_timeout(T).unwrap().unwrap().is_empty());
+        let (a, _b) = mp_mavlink::memory_pair();
+        let lm = LogManager::new(Conn::new(std::sync::Arc::new(a), 255, 190, None));
+        assert!(lm.erase_all().is_err());
+        assert!(lm.request_end().is_err());
+        assert!(matches!(lm.list().wait_timeout(T).unwrap(), Err(CoreError::NoTarget)));
+    }
 
     #[test]
     fn file_names() {

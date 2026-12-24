@@ -59,6 +59,8 @@ pub struct Task<T> {
     progress_rx: Receiver<Progress>,
     cancel: Arc<AtomicBool>,
     finished: Mutex<Option<Result<T>>>,
+    /// The result has been received from the worker (it may already have been taken).
+    done: std::sync::atomic::AtomicBool,
     last_progress: Mutex<Option<Progress>>,
 }
 
@@ -81,6 +83,7 @@ impl<T: Send + 'static> Task<T> {
             progress_rx: prx,
             cancel,
             finished: Mutex::new(None),
+            done: std::sync::atomic::AtomicBool::new(false),
             last_progress: Mutex::new(None),
         };
         if let Err(e) = spawned {
@@ -98,6 +101,7 @@ impl<T: Send + 'static> Task<T> {
             progress_rx: prx,
             cancel: Arc::new(AtomicBool::new(false)),
             finished: Mutex::new(Some(r)),
+            done: std::sync::atomic::AtomicBool::new(true),
             last_progress: Mutex::new(None),
         }
     }
@@ -123,7 +127,7 @@ impl<T: Send + 'static> Task<T> {
 
     fn pull(&self, timeout: Option<Duration>) {
         let mut fin = self.finished.lock();
-        if fin.is_some() {
+        if fin.is_some() || self.done.load(Ordering::SeqCst) {
             return;
         }
         let r = match timeout {
@@ -138,13 +142,16 @@ impl<T: Send + 'static> Task<T> {
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => None,
             },
         };
+        if r.is_some() {
+            self.done.store(true, Ordering::SeqCst);
+        }
         *fin = r;
     }
 
-    /// Non-blocking: has the task finished?
+    /// Non-blocking: has the task finished (result available or already taken)?
     pub fn is_finished(&self) -> bool {
         self.pull(None);
-        self.finished.lock().is_some()
+        self.done.load(Ordering::SeqCst)
     }
 
     /// Non-blocking: take the result if finished.
@@ -153,9 +160,12 @@ impl<T: Send + 'static> Task<T> {
         self.finished.lock().take()
     }
 
-    /// Block until finished.
+    /// Block until finished. Returns `Err(TaskLost)` if the result was already taken.
     pub fn wait(self) -> Result<T> {
         loop {
+            if self.done.load(Ordering::SeqCst) && self.finished.lock().is_none() {
+                return Err(CoreError::TaskLost);
+            }
             if let Some(r) = self.wait_timeout(Duration::from_secs(3600)) {
                 return r;
             }
@@ -214,12 +224,15 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
             Ok("x")
         });
-        assert!(t.poll().is_none() || true);
+        let _ = t.is_finished();
         let start = Instant::now();
         while !t.is_finished() {
             assert!(start.elapsed() < Duration::from_secs(2));
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(t.poll().unwrap().unwrap(), "x");
+        assert!(t.is_finished());
+        assert!(t.poll().is_none());
+        assert!(matches!(t.wait(), Err(CoreError::TaskLost)));
     }
 }
