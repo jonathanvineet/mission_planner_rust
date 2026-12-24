@@ -45,7 +45,7 @@ pub(crate) fn deg_to_e7(d: f64) -> i32 {
 
 /// 1e7-scaled integer → degrees.
 pub(crate) fn e7_to_deg(v: i32) -> f64 {
-    v as f64 * 1e-7
+    v as f64 / 1e7
 }
 
 /// CRC-32 as used by ArduPilot's MAVLink FTP (`crc_crc32`, poly 0xEDB88320, initial value 0, no final xor).

@@ -308,6 +308,12 @@ mod tests {
         assert_eq!(srv.stats().blocks_sent, 56);
         let r = srv.check_blocking(&TaskCtx::detached(), -35.39, 149.11, Duration::from_secs(5)).unwrap();
         assert_eq!(r.terrain_height, 584.0);
+        // the server thread records the report independently of check_blocking's own subscription
+        let mut n = 0;
+        while srv.last_report().is_none() && n < 200 {
+            std::thread::sleep(Duration::from_millis(5));
+            n += 1;
+        }
         assert!(srv.last_report().is_some());
         srv.stop();
     }
