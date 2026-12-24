@@ -1,0 +1,155 @@
+# mp-app — the desktop GUI
+
+`crates/mp-app` is the egui/eframe application (`missionplanner-rs` binary). It has **no
+dependency on the other workspace crates**: everything that does I/O sits behind one trait,
+`mp_app::backend::Backend`. The crate ships `DemoBackend`, an animated in-process fake, so every
+screen works with no hardware. The production backend is an adapter over `mp-core`,
+`mp-mavlink`, `mp-sim`, `mp-gnssdenied` and `mp-logs` that implements the same trait. That
+adapter lives outside this crate (or behind a feature) and is passed to `MpApp::new`.
+
+```text
+┌──────────── UI thread (egui) ────────────┐        ┌──────── backend worker(s) ────────┐
+│ MpApp::ui()  every frame:                │  send  │                                    │
+│   snap   = backend.snapshot()   (Arc)    │ ─────▶ │ Command queue → link / sim / logs  │
+│   params = backend.params()     (Arc)    │        │                                    │
+│   events = backend.drain_events()        │ ◀───── │ publishes new Arc<BackendSnapshot> │
+│   draw screens, push Commands            │  read  │ pushes BackendEvent                │
+└──────────────────────────────────────────┘        └────────────────────────────────────┘
+```
+
+## The trait
+
+```rust
+pub trait Backend: Send {
+    fn name(&self) -> &str;                       // "Demo", "MAVLink" — shown in the status bar
+    fn send(&self, cmd: Command);                 // enqueue only, never blocks
+    fn snapshot(&self) -> Arc<BackendSnapshot>;   // latest periodic state
+    fn params(&self) -> Arc<ParamSet>;            // full param table + metadata
+    fn drain_events(&self) -> Vec<BackendEvent>;  // one-shot results since last call
+    fn terrain_height(&self, lat: f64, lon: f64) -> Option<f64>; // cached SRTM, None if missing
+}
+```
+
+What an implementor must guarantee:
+
+* **Every method returns in microseconds.** The UI calls them every frame (≥20 Hz). Never do I/O
+  and never wait on the vehicle. Return the cached value.
+* **`send` only enqueues.** Report the outcome through later snapshots and/or `BackendEvent`s.
+  A command the backend cannot carry out (for example a flight action while disconnected) should
+  produce a `BackendEvent::Toast`/`CommandResult` with `ok: false`. It must not panic.
+* **Snapshots are immutable `Arc`s.** Publish a new `Arc<BackendSnapshot>` about 10–20 times a
+  second. `EstimatorSeries` sits behind its own `Arc` so the big plot buffers are not copied on
+  every snapshot.
+* **`ParamSet::generation`** must change whenever any value or metadata changes. The CONFIG
+  screen caches filtered views by it. `entries` must be sorted by name (`get` uses binary search).
+  While a fetch runs, set `fetching = true` and `expected` to the vehicle's `param_count`.
+
+All types are plain data in `crates/mp-app/src/backend/types.rs` (`Clone`, `Debug`, most of
+them `PartialEq`). None of them refer to MAVLink types, so the adapter does the mapping.
+
+## Snapshot (`BackendSnapshot`)
+
+| field | filled from (production) |
+|---|---|
+| `time_s` | backend monotonic clock (s since start); the x axis for every time series |
+| `link: LinkStatus` | `mp-mavlink` link stats: state, description, rx/tx B/s, packets, loss %, `since_heartbeat_s`, `sysids_seen` |
+| `serial_ports` | `mp-mavlink::serial_ports` enumeration (refresh on `Command::RefreshPorts`) |
+| `vehicle: VehicleSnapshot` | `mp-core` vehicle state: attitude (rad), position, alt rel/AMSL, speeds, heading, battery, 2× GPS, EKF variances/flags, vibration, home, nav (wp index/dist, bearings, xtrack, alt error), RC in / servo out (16 ch), relays, RSSI, last STATUSTEXT, wind, `local_ned`, firmware/frame, sysid, `vehicle_type`, connected/armed/mode (mode spelled as in `VehicleType::modes()`, e.g. `"Auto"`, `"Guided"`; `SetMode` uses the same names) |
+| `gnss: GnssDeniedStatus` | `mp-gnssdenied`: 3 `SourceSet`s (decoded from `EK3_SRCn_*`), `active_set`, GNSS level, estimator grade + human reasons, VIO status, fallback/arm policy, fallback state text, `ekf_origin_set`, hand test, GPS⇄VIO disagreement |
+| `estimator: Arc<EstimatorSeries>` | rolling 120 s series (`[t, value]`): variances, GPS/VIO innovations, VIO quality/features/rate/latency, drift, satellites |
+| `alerts` | GPS degradation detector log (`Alert{id, level, source, text, acknowledged}`) |
+| `checklist` | GNSS-denied pre-arm checks (`CheckState` + detail + fix hint) |
+| `wizard` | setup-wizard steps with findings and `SuggestedFix{id, description, params}` |
+| `calibration` | accel (6-position), compass (per compass progress/fitness/offsets), radio min/max, ESC/level/motor-test messages |
+| `firmware` | board, installed version, available builds, install progress |
+| `sim` | `mp-sim` status: running, vehicle, scenario, speed, sim time, active injections |
+| `tlog` | recording/playback status |
+| `scripts` | Lua scripts on the vehicle |
+| `messages` | STATUSTEXT history (`severity` uses MAV_SEVERITY numbers) |
+| `log_list`, `log_download` | onboard DataFlash log list (LOG_ENTRY), download progress |
+
+## Commands (`Command`)
+
+Flight and link: `Connect(ConnectionRequest)`, `Disconnect`, `RefreshPorts`, `SelectSysid`,
+`SetMode(String)`, `Arm{arm, force}`, `Takeoff{alt}`, `ReturnToLaunch`, `Land`,
+`FlyTo{lat, lon, alt}` (Guided), `SetHome{..}`, `SetHomeHere`, `SetCurrentWaypoint`,
+`RestartMission`, `ChangeAltitude`, `ChangeSpeed`, `SetServo`, `SetRelay`, `Reboot`.
+
+Missions: `ReadMission(kind)` → `BackendEvent::MissionDownloaded{kind, rows, home}`.
+`WriteMission{kind, rows}` → `MissionUploaded`. `rows` **exclude** home (seq 0). The adapter
+inserts or strips home as the mission protocol needs. Fence rows use the
+`MAV_CMD_NAV_FENCE_*` ids with `p1` = vertex count / radius, as Mission Planner does.
+
+Parameters: `RefreshParams`, `SetParam{name, value}` → `ParamWritten{name, ok}` (send it once
+the PARAM_VALUE echo arrives, `ok=false` on timeout or mismatch), `ResetParamsToDefault`.
+
+Setup: `InstallFirmware`, `AccelCalStart/Next/LevelOnly`, `CompassCalStart/Accept/Cancel`,
+`RadioCalStart/Finish` (the adapter writes `RCn_MIN/MAX/TRIM` on finish), `EscCalStart`,
+`MotorTest{motor, throttle_pct, duration_s}`.
+
+Simulation: `SimStart(VehicleType)`, `SimStop`, `SimScenario(name)` (names are in
+`backend::SCENARIOS`: `gps-jam-mid-mission`, `slow-spoof-drift`, `indoor-vio-only`,
+`urban-canyon`), `SimInject(Injection)`, `SimSpeed`.
+
+GNSS-denied: `SetSourceSet(1..=3)` (MAV_CMD_SET_EKF_SOURCE_SET), `ApplyFix(SuggestedFix)`
+(write its params), `RerunChecklist`, `HandTestStart/Next`, `GuidedLocalTargets(Vec<[n, e, d]>)`
+(switch to GUIDED and stream SET_POSITION_TARGET_LOCAL_NED waypoints in order),
+`SetFallbackPolicy`, `SetArmPolicy`, `AcknowledgeAlert(id)`, `ClearAlerts`.
+
+Logs: `ListLogs`, `DownloadLog{id, dest}` → `LogDownloaded`, `OpenLog(path)` →
+`LogOpened(Arc<LogData>)` (parse on a worker; `.bin`/`.log` via `mp-logs`, `.tlog` via
+`mp-mavlink` playback). Telemetry: `StartTlogRecording`, `StopTlogRecording`,
+`PlayTlog{path, speed}`, `PauseTlog`, `StopTlog`. Scripts: `RefreshScripts`, `RunScript`,
+`StopScript`.
+
+## Events (`BackendEvent`)
+
+`Toast{level, text}`, `MissionDownloaded`, `MissionUploaded`, `ParamWritten`, `LogOpened`,
+`LogDownloaded`, `CommandResult{what, ok, text}` (COMMAND_ACK etc.). The UI turns these into
+toasts and state changes. The order of events is preserved.
+
+## Writing the production adapter
+
+1. Own an `mp-mavlink` link manager and an `mp-core` vehicle model on worker threads. Hold the
+   latest `Arc<BackendSnapshot>` in an `RwLock` (or `arc-swap`) and rebuild it at 10–20 Hz.
+2. Map `Command` to `mp-core` actions in a single command thread (crossbeam channel), so
+   commands from one frame keep their order.
+3. Build `ParamSet` from `mp-core`'s param store and the `apm.pdef.xml` metadata. Bump
+   `generation` on each change.
+4. Feed `mp-gnssdenied` outputs into `GnssDeniedStatus`, `EstimatorSeries`, `alerts`,
+   `checklist` and `wizard`.
+5. Start the GUI with `MpApp::new(Box::new(adapter), SettingsStore::default_location(), true)`
+   in place of the `DemoBackend` used in `src/main.rs`.
+
+`DemoBackend` (`backend/demo.rs`) is the reference for what values the screens expect. In
+manual mode (`DemoBackend::manual()` + `pump(dt)`) it is deterministic, which is how the
+headless tests drive it.
+
+## Inside the app
+
+* `app.rs`: `MpApp` (tabs, connection picker, status bar, shortcuts, confirmation modal,
+  toasts, settings persistence with 1.5 s debounce, per-tab `PanelGuard` that turns a panic into
+  an error box with Retry).
+* `ui/`: one module per screen (`data`, `plan`, `setup`, `config`, `sim`, `gnss`, `logs`,
+  `help`) plus `hud` (painter-drawn HUD), `map` (walkers OSM map with offline grid fallback)
+  and `common` (theme, widgets, toasts, non-blocking `rfd` file dialogs).
+* Pure logic with unit tests: `mission.rs` (editor with undo/redo, stats, WPL 110 / .plan /
+  KML / .poly, survey grid, fence normalisation), `mavcmd.rs` (the embedded `mavcmd.xml` parameter
+  labels per vehicle family), `gnss_logic.rs` (estimator grading, occupancy grid, A*, path
+  simplification), `geo.rs`, `units.rs`, `settings.rs`.
+* Settings are JSON in `directories::ProjectDirs("org", "ArduPilot", "MissionPlannerRS")`. The
+  map tile cache lives in the cache dir.
+
+## Keyboard shortcuts
+
+Ctrl/Cmd+1…8 switch tabs · F1 help · Ctrl/Cmd+D connect/disconnect · F5 refresh params ·
+Ctrl/Cmd+R read mission · PLAN: Ctrl/Cmd+S save, Ctrl/Cmd+O load, Ctrl/Cmd+Z / Y undo/redo,
+Delete removes the selected item.
+
+## Tests
+
+`cargo test -p mp-app` covers the logic modules and the DemoBackend flows, plus headless egui
+frame tests (`ui/tests.rs`). These render every tab and sub-page with `egui::Context::run_ui`
+while disconnected, connected and through a GPS-loss event. They drive file loads through
+`FileDialogs::inject`, press shortcuts with synthetic key events, and fail if any `PanelGuard`
+catches a panic.
