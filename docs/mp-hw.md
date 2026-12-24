@@ -29,6 +29,10 @@ Library code denies `unwrap/expect/panic`; all parsers are proptested against ra
 - `Bootloader<P>` — GET_SYNC, GET_DEVICE (BL rev, board id/rev, flash size, extf size), GET_CHIP/CHIP_DES/SN,
   CHIP_ERASE, PROG_MULTI (252-byte chunks), GET_CRC verify, EXTF_ERASE/PROG/GET_CRC, REBOOT,
   `is_same_firmware`, `check_compatible` (board 33 accepts fmuv2 images), `upload(..)` full flow with `FlashEvent`s.
+- Bootloader rev 2: `verify_v2` (CHIP_VERIFY + READ_MULTI read-back compare) is used automatically by `upload`
+  when `bl_rev == 2`; mismatches give `FirmwareError::VerifyMismatch { offset }`.
+- `set_baud(baud)` (SET_BAUD; reopen the port at the new rate and `sync()` after), `read_otp()` (512 bytes via GET_OTP)
+  and `OtpInfo::parse` (header, id type, VID/PID, certificate signature hex) — display only, not verified.
 - `spawn_upload(port, image, cfg, opts) -> FlashJob { events, cancel() }` — last event is always `Finished`.
 - Reboot to bootloader: `request_reboot_to_bootloader(transport, gcs, sys, comp)` (COMMAND_LONG
   PREFLIGHT_REBOOT_SHUTDOWN param1=3) or `reboot_to_bootloader_bytes()` (v1+v2 frames to write to a raw port).
@@ -37,6 +41,12 @@ Library code denies `unwrap/expect/panic`; all parsers are proptested against ra
 - `SikSession<P>`: `enter_command_mode` (guard / `+++` / guard / OK, falls back to an `AT` probe),
   `identify(Side)` (ATI/2/3/4), `read_params(Side)` (ATI5/RTI5), `set_param` (ATSn=v, validated), `apply(side, current, desired)`
   (+ AT&W), `copy_local_to_remote`, `save`, `factory_reset`, `reboot` (ATZ/RTZ), `rssi` (ATI7), `exit_command_mode`.
+- RFD AES: `get_aes_key(Side)` (AT&E? / RT&E?), `set_aes_key(Side, hex, AesKeyBits::{Aes128, Aes256})`
+  (validated, right-padded with `0`, like Mission Planner); `normalize_aes_key` for GUI validation.
+- Firmware upload: `SikSession::enter_bootloader()` (AT&UPDATE, returns the port; reopen at 115200), then
+  `SikImage::parse(ihx_text)` and `SikUploader::upload(&image, progress, cancel)` — GET_SYNC ×3, GET_DEVICE
+  (`SikBoard`, `frequency_mhz`), CHIP_ERASE, LOAD_ADDRESS (24-bit on banked boards, id bit 7), PROG_MULTI (32 B),
+  READ_MULTI verify, REBOOT. Banked images on non-banked boards → `NeedsBanking`. `spawn_sik_upload` runs it on a worker.
 - `SikParams` with `PARAM_META` (allowed values for NETID, AIR_SPEED, SERIAL_SPEED, TXPOWER, ECC, MAVLINK, OPPRESEND,
   MIN/MAX_FREQ, NUM_CHANNELS, DUTY_CYCLE, LBT_RSSI, MANCHESTER, RTSCTS, MAX_WINDOW, ENCRYPTION_LEVEL, GPIO, multipoint…),
   `changes_to`, `link_mismatches` (settings that must match both ends).
@@ -70,6 +80,19 @@ Library code denies `unwrap/expect/panic`; all parsers are proptested against ra
   signature; timeouts and size caps.
 - `NodeStatus`, `GetNodeInfoResponse` codecs; `NodeTable`; `DroneCanMonitor::spawn(transport, header, MonitorConfig)`
   keeps forwarding alive, requests GetNodeInfo from new nodes and exposes `nodes()`.
+- `bits` — canard-exact bit packing (`BitWriter` / `BitReader`) for non-byte-aligned DSDL layouts.
+- CAN FD: `Transfer::fd` is set from the frames; decoders take an `fd` flag and disable tail-array optimisation
+  (explicit array lengths), so the zero padding inserted before the tail byte to reach a valid FD DLC is ignored.
+- `param`: `GetSetRequest`/`GetSetResponse` (`ParamValue`, `NumericValue`), `ExecuteOpcodeRequest`/`Response`
+  (`Opcode::{Save, Erase}`).
+- `file`: `BeginFirmwareUpdateRequest`/`Response`, `ReadRequest`/`ReadResponse`, `FileServer` (256-byte chunks,
+  NOT_FOUND for unknown paths), `app_descriptor_crc`.
+- `service::ServiceClient` (blocking; call from a worker): `param_get_set`, `param_list`, `param_save`, `param_erase`,
+  generic `call`. `spawn_firmware_update(transport, header, cfg, node, image, "fw.bin", idle_timeout)` sends
+  BeginFirmwareUpdate (retried every second) and serves the node's file.Read requests; events `Accepted`,
+  `Progress { offset, size }`, `Finished`.
+- Data type ids/signatures checked against the generated C# in ExtLibs/DroneCAN: NodeStatus 341, GetNodeInfo 1,
+  param.ExecuteOpcode 10, param.GetSet 11, file.BeginFirmwareUpdate 40, file.Read 48.
 
 ### `camera`
 - `CameraInfo` / `VideoStream` from CAMERA_INFORMATION / VIDEO_STREAM_INFORMATION, `VideoStream::playback_url()`,
@@ -77,8 +100,8 @@ Library code denies `unwrap/expect/panic`; all parsers are proptested against ra
 
 ## Known gaps
 - No HTTP: the app implements `Fetcher`.
-- Bootloader rev 2 (READ_MULTI verify) is refused rather than supported; OTP / certificate checks and SET_BAUD are not implemented.
-- SiK firmware upload (the radio's own bootloader) and RFD900 multipoint/AES key commands (`AT&E`) are not implemented.
-- DroneCAN: only NodeStatus and GetNodeInfo are decoded (no parameter / firmware-update services); CAN FD multi-frame padding
-  is included in the reassembled payload.
+- OTP certificate is parsed and shown but not cryptographically verified (Mission Planner checks it against 3DR public keys).
+- SiK: RFD900 multipoint-specific commands, and the RFD900x/ux (non-SiK, XMODEM) firmware path, are not implemented.
+- DroneCAN: only the services above; node firmware is served from memory (no file browsing / GetDirectoryEntryInfo),
+  and the node's own offset is trusted.
 - Video: models and URLs only; no decoding/playback.
