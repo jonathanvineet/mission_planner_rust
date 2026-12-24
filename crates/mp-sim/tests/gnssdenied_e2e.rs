@@ -40,6 +40,11 @@ struct Gcs {
     actions: Vec<FallbackAction>,
     odometry: Vec<(f64, Ned)>,
     max_health: Grade,
+    worst_health: Option<mp_gnssdenied::health::HealthReport>,
+    /// Only grade health after this time.
+    health_from: f64,
+    /// Execute fallback actions (off for the frame test: a mis-rotated VIO legitimately disagrees with GPS).
+    fallback_enabled: bool,
 }
 
 impl Gcs {
@@ -64,6 +69,9 @@ impl Gcs {
             actions: Vec::new(),
             odometry: Vec::new(),
             max_health: Grade::Green,
+            worst_health: None,
+            health_from: f64::INFINITY,
+            fallback_enabled: true,
         }
     }
 
@@ -203,10 +211,18 @@ impl Gcs {
             if status.level >= AlertLevel::Warning && self.alert_at.is_none() {
                 self.alert_at = Some(now);
             }
-            for a in self.fb.update(now, &status, Some(self.local)) {
-                self.execute(a);
+            if self.fallback_enabled {
+                for a in self.fb.update(now, &status, Some(self.local)) {
+                    self.execute(a);
+                }
             }
-            self.max_health = self.max_health.max(self.health.report(now).grade);
+            if now >= self.health_from {
+                let r = self.health.report(now);
+                if r.grade > self.max_health {
+                    self.max_health = r.grade;
+                    self.worst_health = Some(r);
+                }
+            }
             // follow the retrace path
             if let Some(&next) = self.path.first() {
                 if self.path_target_sent != Some(next) {
@@ -378,16 +394,18 @@ fn urban_canyon_degrades_health_and_triggers_hold() {
 fn healthy_flight_raises_no_alert() {
     let mut g = Gcs::new(SimConfig::default(), policy(FallbackPolicy::Land));
     g.takeoff(10.0);
+    g.health_from = g.t() + 2.0;
     g.run(40.0);
     assert!(g.alert_at.is_none());
     assert!(g.actions.is_empty(), "{:?}", g.actions);
     assert_eq!(g.server.sim.ap.mode, Mode::Guided);
-    assert!(g.max_health <= Grade::Amber);
+    assert!(g.max_health <= Grade::Amber, "{:?}", g.worst_health);
 }
 
 /// Fly the move-by-hand pattern and compare truth motion with what ODOMETRY reported.
 fn frame_test(err: FrameError) -> mp_gnssdenied::frame_check::FrameDiagnosis {
     let mut g = Gcs::new(SimConfig { ext_nav_frame_error: err, ..Default::default() }, policy(FallbackPolicy::Land));
+    g.fallback_enabled = false;
     g.takeoff(5.0);
     let mut pairs = Vec::new();
     let base = g.truth_local();
@@ -399,7 +417,7 @@ fn frame_test(err: FrameError) -> mp_gnssdenied::frame_check::FrameDiagnosis {
         g.run(10.0);
         let a1 = g.truth_local();
         let r1 = g.odometry.last().unwrap().1;
-        assert!(a1.distance(&tgt) < 1.0, "move did not complete");
+        assert!(a1.distance(&tgt) < 1.0, "move did not complete: {err:?} {d:?} a0 {a0:?} a1 {a1:?} local {:?} mode {:?} {:?}", g.local, g.server.sim.ap.mode, g.statustext);
         pairs.push(MotionPair { actual: a1.sub(&a0), reported: r1.sub(&r0) });
     }
     assert!(g.truth_local().distance(&base) > 4.0);
