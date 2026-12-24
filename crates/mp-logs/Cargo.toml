@@ -8,6 +8,8 @@ rust-version.workspace = true
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+mavlink.workspace = true
 log.workspace = true
 
 [dev-dependencies]

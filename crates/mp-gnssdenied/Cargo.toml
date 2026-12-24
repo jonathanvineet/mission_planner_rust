@@ -10,6 +10,8 @@ mp-geo.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+image.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

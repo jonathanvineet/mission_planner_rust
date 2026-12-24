@@ -23,6 +23,10 @@ env_logger.workspace = true
 anyhow.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true
+rfd.workspace = true
+directories.workspace = true
+image.workspace = true
+quick-xml.workspace = true
 
 [[bin]]
 name = "missionplanner-rs"
