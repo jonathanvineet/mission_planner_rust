@@ -64,6 +64,9 @@ pub struct FakeConfig {
     pub burst_len: usize,
     /// On-board logs (id = index + 1).
     pub logs: Vec<Vec<u8>>,
+    /// Old firmware fence/rally: adds FENCE_TOTAL/FENCE_ACTION/RALLY_TOTAL params and reports ArduCopter 3.6
+    /// without capabilities in AUTOPILOT_VERSION. (FENCE_POINT/RALLY_POINT are always answered.)
+    pub legacy_geo: bool,
     /// Component id answering the PARAM_EXT protocol (a camera by default).
     pub ext_compid: u8,
     /// PARAM_EXT parameters of that component (`CAM_WBMODE` sets answer IN_PROGRESS first).
@@ -88,6 +91,7 @@ impl Default for FakeConfig {
             ftp_enabled: true,
             burst_len: 20,
             logs: Vec::new(),
+            legacy_geo: false,
             ext_compid: crate::params::ext::MAV_COMP_ID_CAMERA,
             ext_params: vec![
                 ("CAM_MODE".into(), ParamExtValue::U32(0)),
@@ -132,6 +136,9 @@ pub struct FakeState {
     pub custom_mode: u32,
     pub params: Vec<(String, ParamValue)>,
     pub ext_params: Vec<(String, ParamExtValue)>,
+    /// Legacy fence points (FENCE_POINT) and rally points (RALLY_POINT).
+    pub legacy_fence: Vec<(f32, f32)>,
+    pub legacy_rally: Vec<RALLY_POINT_DATA>,
     pub missions: HashMap<MissionType, Vec<MissionItem>>,
     pub current_seq: u16,
     pub commands: Vec<COMMAND_LONG_DATA>,
@@ -189,6 +196,11 @@ impl FakeAutopilot {
     pub fn spawn(link: Arc<dyn MavTransport>, cfg: FakeConfig) -> FakeAutopilot {
         let mut st = FakeState { custom_mode: cfg.custom_mode, params: cfg.params.clone(), ext_params: cfg.ext_params.clone(), ..Default::default() };
         st.missions.insert(MissionType::Mission, vec![home_item()]);
+        if cfg.legacy_geo {
+            for (n, v) in [("FENCE_TOTAL", ParamValue::I8(0)), ("FENCE_ACTION", ParamValue::I8(1)), ("RALLY_TOTAL", ParamValue::I8(0))] {
+                st.params.push((n.to_string(), v));
+            }
+        }
         st.dirs.insert("/".into());
         st.dirs.insert("/APM".into());
         let state = Arc::new(Mutex::new(st));
@@ -519,6 +531,41 @@ impl Inner {
                     self.send_as(ext, ack(ParamAck::PARAM_ACK_ACCEPTED));
                 }
             }
+            MavMessage::FENCE_POINT(d) if to_me(d.target_system, d.target_component) => {
+                let total = self.param_f64("FENCE_TOTAL") as usize;
+                let mut st = self.state.lock();
+                if (d.idx as usize) < total {
+                    st.legacy_fence.resize(total, (0.0, 0.0));
+                    st.legacy_fence[d.idx as usize] = (d.lat, d.lng);
+                }
+            }
+            MavMessage::FENCE_FETCH_POINT(d) if to_me(d.target_system, d.target_component) => {
+                let total = self.param_f64("FENCE_TOTAL") as usize;
+                if (d.idx as usize) < total {
+                    let (lat, lng) = self.state.lock().legacy_fence.get(d.idx as usize).copied().unwrap_or((0.0, 0.0));
+                    let (ts, tc) = (self.gcs.system_id as u8, self.gcs.component_id);
+                    self.send(MavMessage::FENCE_POINT(FENCE_POINT_DATA { lat, lng, target_system: ts, target_component: tc, idx: d.idx, count: total as u8 }));
+                }
+            }
+            MavMessage::RALLY_POINT(d) if to_me(d.target_system, d.target_component) => {
+                let total = self.param_f64("RALLY_TOTAL") as usize;
+                let mut st = self.state.lock();
+                if (d.idx as usize) < total {
+                    st.legacy_rally.resize(total, RALLY_POINT_DATA::default());
+                    st.legacy_rally[d.idx as usize] = d.clone();
+                }
+            }
+            MavMessage::RALLY_FETCH_POINT(d) if to_me(d.target_system, d.target_component) => {
+                let total = self.param_f64("RALLY_TOTAL") as usize;
+                if (d.idx as usize) < total {
+                    let mut p = self.state.lock().legacy_rally.get(d.idx as usize).cloned().unwrap_or_default();
+                    p.idx = d.idx;
+                    p.count = total as u8;
+                    p.target_system = self.gcs.system_id as u8;
+                    p.target_component = self.gcs.component_id;
+                    self.send(MavMessage::RALLY_POINT(p));
+                }
+            }
             MavMessage::MISSION_REQUEST_LIST(d) if to_me(d.target_system, d.target_component) => {
                 let Some(mt) = MissionType::from_mav(d.mission_type) else { return };
                 let count = self.state.lock().missions.get(&mt).map(|m| m.len()).unwrap_or(0) as u16;
@@ -637,6 +684,10 @@ impl Inner {
         self.send(MavMessage::PARAM_VALUE(PARAM_VALUE_DATA { param_value: w, param_count: count, param_index: index, param_id: string_to_chars(name), param_type: t }));
     }
 
+    fn param_f64(&self, name: &str) -> f64 {
+        self.state.lock().params.iter().find(|p| p.0 == name).map(|p| p.1.as_f64()).unwrap_or(0.0)
+    }
+
     fn send_ext_value(&mut self, name: &str, v: &ParamExtValue, index: u16, count: u16) {
         let ext = self.cfg.ext_compid;
         self.send_as(ext, MavMessage::PARAM_EXT_VALUE(PARAM_EXT_VALUE_DATA { param_count: count, param_index: index, param_id: string_to_chars(name), param_value: mavlink::types::CharArray::new(v.to_wire()), param_type: v.ext_type() }));
@@ -723,7 +774,18 @@ impl Inner {
             MavCmd::MAV_CMD_REQUEST_MESSAGE if p[0] as u32 == 148 => {
                 self.ack(cmd, MavResult::MAV_RESULT_ACCEPTED, 0);
                 self.send(MavMessage::AUTOPILOT_VERSION(AUTOPILOT_VERSION_DATA {
-                    flight_sw_version: (4 << 24) | (6 << 16) | 255,
+                    flight_sw_version: if self.cfg.legacy_geo { (3 << 24) | (6 << 16) | 255 } else { (4 << 24) | (6 << 16) | 255 },
+                    capabilities: if self.cfg.legacy_geo {
+                        MavProtocolCapability::empty()
+                    } else {
+                        MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_FENCE
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_RALLY
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_INT
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_COMMAND_INT
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_FTP
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_TERRAIN
+                            | MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MAVLINK2
+                    },
                     flight_custom_version: *b"deadbeef",
                     board_version: 0x0032_0000,
                     ..Default::default()

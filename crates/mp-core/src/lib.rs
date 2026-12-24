@@ -14,6 +14,7 @@ pub mod conn;
 pub mod error;
 pub mod fence;
 pub mod ftp;
+pub mod legacy_geo;
 pub mod logs;
 pub mod mission;
 pub mod modes;
