@@ -4,6 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod backend;
+pub mod frames;
 pub mod geo;
 pub mod gnss_logic;
 pub mod mavcmd;
