@@ -30,23 +30,23 @@ if [[ $UNIVERSAL == 1 ]]; then
     if [[ $BUILD == 1 ]]; then
         for t in "${TARGETS[@]}"; do
             log "cargo build --release --target $t"
-            MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked -p "$CRATE" --target "$t"
+            MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release -p "$CRATE" --target "$t"
         done
     fi
-    BIN="$ROOT/target/universal-apple-darwin/release/$BIN_NAME"
+    BIN="$TARGET_DIR/universal-apple-darwin/release/$BIN_NAME"
     mkdir -p "$(dirname "$BIN")"
     log "lipo -> universal binary"
     INPUTS=()
-    for t in "${TARGETS[@]}"; do INPUTS+=("$ROOT/target/$t/release/$BIN_NAME"); done
+    for t in "${TARGETS[@]}"; do INPUTS+=("$TARGET_DIR/$t/release/$BIN_NAME"); done
     lipo -create -output "$BIN" "${INPUTS[@]}"
     lipo -info "$BIN"
     ARCH="universal"
 else
     if [[ $BUILD == 1 ]]; then
         log "cargo build --release"
-        MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release --locked -p "$CRATE"
+        MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --release -p "$CRATE"
     fi
-    BIN="$ROOT/target/release/$BIN_NAME"
+    BIN="$TARGET_DIR/release/$BIN_NAME"
     ARCH="$(uname -m)"
 fi
 

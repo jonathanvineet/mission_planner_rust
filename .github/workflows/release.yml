@@ -1,0 +1,108 @@
+name: Release
+
+# Push a tag like v0.2.0 (or v0.2.0-rc1) to build installers for all three platforms and
+# attach them to a GitHub release. workflow_dispatch builds the same artifacts without
+# publishing a release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # oldest supported glibc for the .deb/AppImage
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev pkg-config libxkbcommon-dev libgtk-3-dev libwayland-dev dpkg-dev file desktop-file-utils appstream
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Validate desktop + metainfo
+        run: |
+          desktop-file-validate packaging/linux/missionplanner-rs.desktop
+          appstreamcli validate --no-net --explain packaging/linux/org.ardupilot.MissionPlannerRS.metainfo.xml || true
+      - name: Build packages
+        run: packaging/linux/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Build universal .app + .dmg
+        env:
+          # Optional: set this secret (and import the certificate beforehand) to sign properly.
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: packaging/macos/build-macos.sh --universal
+      - name: Zip the .app
+        run: cd dist && ditto -c -k --keepParent "Mission Planner RS.app" "MissionPlannerRS-${VERSION:-dev}-macos-universal.app.zip" && rm -rf "Mission Planner RS.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: '"VERSION=$($env:GITHUB_REF_NAME.TrimStart("v"))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8'
+      - name: Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build exe, portable zip and installer
+        shell: pwsh
+        run: packaging/windows/build-windows.ps1 -Version "$env:VERSION"
+      - name: Remove staging folder
+        shell: pwsh
+        run: Get-ChildItem dist -Directory | Remove-Item -Recurse -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: [linux, macos, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

@@ -35,10 +35,11 @@ Push-Location $Root
 try {
     if (-not $Bin) {
         if (-not $NoBuild) {
-            cargo build --release --locked -p missionplanner
+            cargo build --release -p missionplanner
             if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
         }
-        $Bin = Join-Path $Root "target\release\missionplanner-rs.exe"
+        $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root "target" }
+        $Bin = Join-Path $TargetDir "release\missionplanner-rs.exe"
     }
     $Stage = Join-Path $Dist "MissionPlannerRS-$Version-windows-x86_64"
     if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }

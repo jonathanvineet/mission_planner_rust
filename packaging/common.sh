@@ -10,6 +10,7 @@ CRATE="missionplanner"
 BUNDLE_ID="org.ardupilot.missionplanner-rs"
 APP_ID="org.ardupilot.MissionPlannerRS"
 DIST="${DIST:-$ROOT/dist}"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
 # VERSION: from the environment (CI passes the tag without the leading v), else from the
 # workspace Cargo.toml.

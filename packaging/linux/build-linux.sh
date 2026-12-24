@@ -31,9 +31,9 @@ esac
 cd "$ROOT"
 if [[ $BUILD == 1 && -z "${BIN_OVERRIDE:-}" ]]; then
     log "cargo build --release"
-    cargo build --release --locked -p "$CRATE"
+    cargo build --release -p "$CRATE"
 fi
-BIN="${BIN_OVERRIDE:-$ROOT/target/release/$BIN_NAME}"
+BIN="${BIN_OVERRIDE:-$TARGET_DIR/release/$BIN_NAME}"
 L="$PKG_DIR/linux"
 ICONS="$PKG_DIR/icon/out"
 
