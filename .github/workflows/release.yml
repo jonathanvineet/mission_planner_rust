@@ -30,8 +30,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
       - name: Validate desktop + metainfo
         run: |
-          desktop-file-validate packaging/linux/missionplanner-rs.desktop
-          appstreamcli validate --no-net --explain packaging/linux/org.ardupilot.MissionPlannerRS.metainfo.xml || true
+          desktop-file-validate packaging/linux/io.github.jonathanvineet.MissionPlannerRS.desktop
+          appstreamcli validate --no-net --explain packaging/linux/io.github.jonathanvineet.MissionPlannerRS.metainfo.xml || true
       - name: Build packages
         run: packaging/linux/build-linux.sh
       - uses: actions/upload-artifact@v4

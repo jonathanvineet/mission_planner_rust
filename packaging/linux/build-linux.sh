@@ -42,7 +42,7 @@ install_tree() {
     local root="$1" prefix="$2"
     local p="$root$prefix"
     install -Dm755 "$BIN" "$p/bin/$BIN_NAME"
-    install -Dm644 "$L/missionplanner-rs.desktop" "$p/share/applications/missionplanner-rs.desktop"
+    install -Dm644 "$L/io.github.jonathanvineet.MissionPlannerRS.desktop" "$p/share/applications/io.github.jonathanvineet.MissionPlannerRS.desktop"
     sed -e "s/@VERSION@/$VERSION/" -e "s/@DATE@/$(date -u +%Y-%m-%d)/" "$L/$APP_ID.metainfo.xml" \
         | install -Dm644 /dev/stdin "$p/share/metainfo/$APP_ID.metainfo.xml"
     install -Dm644 "$L/x-ardupilot-waypoints.xml" "$p/share/mime/packages/missionplanner-rs.xml"
@@ -80,7 +80,7 @@ build_appimage() {
     log "staging AppDir in $appdir"
     install_tree "$appdir" /usr
     install -m755 "$L/AppRun" "$appdir/AppRun"
-    cp "$L/missionplanner-rs.desktop" "$appdir/missionplanner-rs.desktop"
+    cp "$L/io.github.jonathanvineet.MissionPlannerRS.desktop" "$appdir/io.github.jonathanvineet.MissionPlannerRS.desktop"
     cp "$ICONS/icon-256.png" "$appdir/$APP_ID.png"
     ln -sf "$APP_ID.png" "$appdir/.DirIcon"
     tool="${APPIMAGETOOL:-$(command -v appimagetool || true)}"

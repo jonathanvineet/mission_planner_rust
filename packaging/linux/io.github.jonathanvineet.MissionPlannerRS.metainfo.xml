@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.ardupilot.MissionPlannerRS</id>
+  <id>io.github.jonathanvineet.MissionPlannerRS</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Mission Planner RS</name>
@@ -17,10 +17,10 @@
       source-set management, estimator health, setup checks and a local-frame planner.
     </p>
   </description>
-  <launchable type="desktop-id">missionplanner-rs.desktop</launchable>
+  <launchable type="desktop-id">io.github.jonathanvineet.MissionPlannerRS.desktop</launchable>
   <url type="homepage">https://github.com/jonathanvineet/mission_planner_rust</url>
   <url type="bugtracker">https://github.com/jonathanvineet/mission_planner_rust/issues</url>
-  <developer id="org.ardupilot.missionplanner-rs">
+  <developer id="io.github.jonathanvineet.MissionPlannerRS">
     <name>Mission Planner RS contributors</name>
   </developer>
   <categories>

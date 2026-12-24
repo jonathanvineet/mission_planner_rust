@@ -178,7 +178,7 @@ headless tests drive it.
   KML / .poly, survey grid, fence normalisation), `mavcmd.rs` (the embedded `mavcmd.xml` parameter
   labels per vehicle family), `gnss_logic.rs` (estimator grading, occupancy grid, A*, path
   simplification), `geo.rs`, `units.rs`, `settings.rs`.
-* Settings are JSON in `directories::ProjectDirs("org", "ArduPilot", "MissionPlannerRS")`. The
+* Settings are JSON in `directories::ProjectDirs("io.github", "jonathanvineet", "MissionPlannerRS")`. The
   map tile cache lives in the cache dir.
 
 ## Keyboard shortcuts

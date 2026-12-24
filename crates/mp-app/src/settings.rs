@@ -109,15 +109,15 @@ impl Default for Settings {
 
 /// Where settings and caches live.
 pub fn config_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("org", "ArduPilot", "MissionPlannerRS").map(|d| d.config_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.config_dir().to_path_buf())
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("org", "ArduPilot", "MissionPlannerRS").map(|d| d.cache_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.cache_dir().to_path_buf())
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("org", "ArduPilot", "MissionPlannerRS").map(|d| d.data_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.data_dir().to_path_buf())
 }
 
 /// Loads/saves `Settings` at a path. `path = None` makes it memory-only (tests).

@@ -18,7 +18,8 @@
 #endif
 
 [Setup]
-; Stable AppId: never change it, upgrades rely on it.
+; App identifier: io.github.jonathanvineet.MissionPlannerRS (publisher: Mission Planner RS contributors).
+; Stable AppId GUID: never change it, upgrades rely on it.
 AppId={{6E0B3C2A-5D7F-4F6B-9A8E-3C1D2B4A5F60}
 AppName=Mission Planner RS
 AppVersion={#AppVersion}

@@ -1,7 +1,7 @@
 Mission Planner RS for Windows
 ==============================
 
-Run missionplanner-rs.exe. Settings are stored in %APPDATA%\ArduPilot\MissionPlannerRS.
+Run missionplanner-rs.exe. Settings are stored in %APPDATA%\jonathanvineet\MissionPlannerRS.
 
 USB serial drivers
 ------------------

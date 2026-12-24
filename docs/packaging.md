@@ -15,8 +15,8 @@ packaging/
   windows/installer.iss         Inno Setup 6 script (per-user or per-machine, .waypoints association)
   windows/README-windows.txt    shipped README with USB driver notes
   linux/build-linux.sh          .deb (dpkg-deb), AppImage (appimagetool), .tar.gz
-  linux/missionplanner-rs.desktop
-  linux/org.ardupilot.MissionPlannerRS.metainfo.xml   AppStream
+  linux/io.github.jonathanvineet.MissionPlannerRS.desktop
+  linux/io.github.jonathanvineet.MissionPlannerRS.metainfo.xml   AppStream
   linux/x-ardupilot-waypoints.xml                      shared-mime-info type for .waypoints
   linux/99-ardupilot.rules      udev rule for ArduPilot boards, GPS and telemetry radios
   linux/install-udev-rules.sh   for AppImage/tarball users
@@ -38,8 +38,10 @@ Every script accepts the following environment variables:
 |---|---|
 | Display name | Mission Planner RS |
 | Executable | `missionplanner-rs` (`.exe` on Windows) |
-| macOS bundle id | `org.ardupilot.missionplanner-rs` |
-| AppStream / icon id | `org.ardupilot.MissionPlannerRS` |
+| macOS bundle id | `io.github.jonathanvineet.MissionPlannerRS` |
+| AppStream / icon / desktop-file id | `io.github.jonathanvineet.MissionPlannerRS` (reverse-DNS of the GitHub repo owner; the project is not published by ArduPilot, so no `org.ardupilot.*` ids) |
+| Publisher | Mission Planner RS contributors |
+| Settings dir | `ProjectDirs("io.github", "jonathanvineet", "MissionPlannerRS")` |
 | Inno Setup AppId | `{6E0B3C2A-5D7F-4F6B-9A8E-3C1D2B4A5F60}`. **Never change it**: upgrades rely on it. |
 
 ## Icon
