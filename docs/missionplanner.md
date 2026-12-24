@@ -203,6 +203,16 @@ Camera commands run one at a time and wait for an acknowledgement from the addre
 - hw: firmware install from a manifest onto `FakeBootloader`; SiK load/save against `FakeSikModem`; SiK firmware upload onto `FakeSikBootloader`.
 - tlog record and playback, connect failure, and `headless_gui_frames_with_live_backend` (egui frames over every screen must not panic).
 
+## ArduPilot SITL
+
+ArduCopter SITL interoperability is tested separately from the built-in simulator. The Linux CI job downloads the [ArduCopter 4.6.3 SITL binary](https://firmware.ardupilot.org/Copter/stable-4.6.3/SITL_x86_64_linux_gnu/). For a local run, set `ARDUPILOT_SITL_BIN` to the absolute path of a runnable ArduCopter SITL executable. On Windows, keep the Cygwin DLLs from the [official Windows SITL distribution](https://firmware.ardupilot.org/Tools/MissionPlanner/sitl/Stable/) beside the executable.
+
+```sh
+cargo test --locked -p missionplanner --test ardupilot_sitl -- --ignored --nocapture
+```
+
+The test launches a quad in an isolated temporary directory, connects the desktop backend over loopback TCP, verifies discovery and GPS position, downloads parameters and the mission, then stops SITL and checks that the backend reports the loss of the vehicle. The process is cleaned up on failure and the simulator log is kept at the printed path.
+
 ## Gaps
 
 - **Not checked against real devices.** Real hardware has not been exercised: boards in the bootloader, SiK radios, gamepads, SBS receivers, trackers, DroneCAN buses and cameras were only tested against mp-hw fakes or by building.

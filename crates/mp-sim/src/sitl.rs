@@ -156,31 +156,47 @@ impl SitlProcess {
     }
     pub fn kill(mut self) {
         let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 
 impl Drop for SitlProcess {
     fn drop(&mut self) {
         let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
 /// Start SITL with `cfg`.
 pub fn launch(cfg: &SitlConfig) -> Result<SitlProcess, SitlError> {
+    launch_inner(cfg, false)
+}
+
+/// Start SITL and capture its output in `sitl.log` inside the working directory.
+pub fn launch_with_log(cfg: &SitlConfig) -> Result<SitlProcess, SitlError> {
+    launch_inner(cfg, true)
+}
+
+fn launch_inner(cfg: &SitlConfig, log_output: bool) -> Result<SitlProcess, SitlError> {
     let binary = match &cfg.binary {
         Some(b) if b.is_file() => b.clone(),
         Some(b) => return Err(SitlError::NotFound(b.display().to_string())),
         None => find_binary(cfg.kind, &default_search_dirs())
             .ok_or_else(|| SitlError::NotFound(binary_name(cfg.kind)))?,
     };
+    let binary = binary.canonicalize()?;
     std::fs::create_dir_all(&cfg.workdir)?;
+    let (stdout, stderr) = if log_output {
+        let log = std::fs::File::create(cfg.workdir.join("sitl.log"))?;
+        (Stdio::from(log.try_clone()?), Stdio::from(log))
+    } else {
+        (Stdio::null(), Stdio::null())
+    };
     let child = Command::new(&binary)
         .args(build_args(cfg))
         .current_dir(&cfg.workdir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
         .spawn()?;
     Ok(SitlProcess {
         child,
