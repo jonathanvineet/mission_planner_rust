@@ -37,6 +37,9 @@ pub struct Transfer {
     /// False when the transfer was multi-frame and its data type signature was unknown, so the CRC could not
     /// be checked. Single-frame transfers carry no CRC and report true.
     pub crc_verified: bool,
+    /// Received over CAN FD: message decoders must not apply tail-array optimisation, and trailing frame padding
+    /// (zeros inserted before the tail byte to reach a valid DLC) may follow the real payload.
+    pub fd: bool,
 }
 
 fn fd_padded_len(n: usize) -> usize {
@@ -131,7 +134,7 @@ impl Reassembler {
                 self.errors += 1;
                 return None;
             }
-            return Some(Transfer { id, bus: f.bus, transfer_id: tail.transfer_id, payload: payload.to_vec(), crc_verified: true });
+            return Some(Transfer { id, bus: f.bus, transfer_id: tail.transfer_id, payload: payload.to_vec(), crc_verified: true, fd: f.fd });
         }
         if tail.start {
             if tail.toggle || payload.len() < 2 {
@@ -173,7 +176,7 @@ impl Reassembler {
             }
             None => false,
         };
-        Some(Transfer { id, bus: f.bus, transfer_id: s.transfer_id, payload: s.buf, crc_verified })
+        Some(Transfer { id, bus: f.bus, transfer_id: s.transfer_id, payload: s.buf, crc_verified, fd: f.fd })
     }
 }
 

@@ -83,7 +83,7 @@ proptest! {
         for (id, data) in frames {
             if let Some(t) = r.push(&CanFrame { id, data, bus: 0, fd: false }, now, &signature_for) {
                 let _ = NodeStatus::decode(&t.payload);
-                let _ = GetNodeInfoResponse::decode(&t.payload);
+                let _ = GetNodeInfoResponse::decode(&t.payload, t.fd);
             }
         }
     }
@@ -91,7 +91,8 @@ proptest! {
     #[test]
     fn dronecan_messages_random(data in proptest::collection::vec(any::<u8>(), 0..400)) {
         let _ = NodeStatus::decode(&data);
-        let _ = GetNodeInfoResponse::decode(&data);
+        let _ = GetNodeInfoResponse::decode(&data, false);
+        let _ = GetNodeInfoResponse::decode(&data, true);
     }
 
     #[test]

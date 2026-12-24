@@ -83,7 +83,7 @@ impl NodeTable {
                 true
             }
             CanId::Service { service_id: GET_NODE_INFO_ID, request: false, source, .. } => {
-                let Ok(info) = GetNodeInfoResponse::decode(&t.payload) else { return false };
+                let Ok(info) = GetNodeInfoResponse::decode(&t.payload, t.fd) else { return false };
                 let node = self.nodes.entry(source).or_insert_with(|| CanNode {
                     node_id: source,
                     bus: t.bus,
@@ -278,6 +278,7 @@ mod tests {
             transfer_id: 0,
             payload: status(u).encode().to_vec(),
             crc_verified: true,
+            fd: false,
         };
         assert!(t.handle_transfer(&ns(5), now));
         assert_eq!(t.needing_info(now, Duration::from_secs(1), 3), vec![10]);
@@ -289,7 +290,8 @@ mod tests {
             id: CanId::Service { priority: 30, service_id: 1, request: false, destination: 125, source: 10 },
             bus: 0,
             transfer_id: 0,
-            payload: info().encode(),
+            payload: info().encode(false),
+            fd: false,
             crc_verified: true,
         };
         assert!(t.handle_transfer(&resp, now));
@@ -365,7 +367,7 @@ mod tests {
                                     false,
                                     tail.transfer_id,
                                     GET_NODE_INFO_SIGNATURE,
-                                    &info().encode(),
+                                    &info().encode(false),
                                 );
                                 for r in resp {
                                     ap.send(h, &frame_to_mavlink(&r, 255, 190)).unwrap();
