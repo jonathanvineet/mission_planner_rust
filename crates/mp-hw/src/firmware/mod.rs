@@ -22,7 +22,7 @@ use mavlink::dialects::ardupilotmega::{COMMAND_LONG_DATA, MavCmd, MavMessage};
 use mp_mavlink::{LinkError, MavHeader, MavMsg, MavTransport};
 
 pub use bootloader::{
-    BoardInfo, Bootloader, BootloaderConfig, FlashEvent, FlashJob, FlashStage, UploadOptions, spawn_upload,
+    BoardInfo, Bootloader, BootloaderConfig, FlashEvent, OTP_SIZE, OtpInfo, FlashJob, FlashStage, UploadOptions, spawn_upload,
 };
 pub use image::{FirmwareImage, encode_apj, load_firmware_bytes, load_firmware_file, parse_apj};
 pub use manifest::{
@@ -63,6 +63,8 @@ pub enum FirmwareError {
     DoesNotFit { image: usize, flash: u32 },
     #[error("CRC mismatch: expected 0x{expected:08X}, board reports 0x{actual:08X}")]
     CrcMismatch { expected: u32, actual: u32 },
+    #[error("verify failed at offset {offset}")]
+    VerifyMismatch { offset: usize },
     #[error("cancelled")]
     Cancelled,
     #[error("link: {0}")]

@@ -29,6 +29,11 @@ pub struct FakeBootloader {
     pub rebooted: bool,
     /// Number of commands processed.
     pub commands: usize,
+    /// 512-byte OTP area returned by GET_OTP.
+    pub otp: Vec<u8>,
+    /// Last SET_BAUD value.
+    pub baud: Option<u32>,
+    read_addr: usize,
     prog_addr: usize,
     extf_addr: usize,
     input: Vec<u8>,
@@ -53,6 +58,9 @@ impl FakeBootloader {
             silent: false,
             rebooted: false,
             commands: 0,
+            otp: vec![0xff; 512],
+            baud: None,
+            read_addr: 0,
             prog_addr: 0,
             extf_addr: 0,
             input: Vec::new(),
@@ -77,7 +85,9 @@ impl FakeBootloader {
         let op = *self.input.first()?;
         Some(match op {
             code::GET_SYNC | code::CHIP_ERASE | code::GET_CRC | code::GET_CHIP | code::GET_CHIP_DES | code::REBOOT => 2,
-            code::GET_DEVICE => 3,
+            code::GET_DEVICE | code::READ_MULTI => 3,
+            code::CHIP_VERIFY => 2,
+            code::SET_BAUD | code::GET_OTP => 6,
             code::GET_SN | code::EXTF_ERASE | code::EXTF_GET_CRC => 6,
             code::PROG_MULTI | code::EXTF_PROG_MULTI => match self.input.get(1) {
                 Some(n) => usize::from(*n) + 3,
@@ -221,6 +231,27 @@ impl FakeBootloader {
                 self.ok();
             }
             code::REBOOT => self.rebooted = true,
+            code::CHIP_VERIFY => {
+                self.read_addr = 0;
+                self.ok();
+            }
+            code::READ_MULTI => {
+                let n = usize::from(cmd.get(1).copied().unwrap_or(0));
+                let data: Vec<u8> = (0..n).map(|i| self.flash.get(self.read_addr + i).copied().unwrap_or(0xff)).collect();
+                self.read_addr += n;
+                self.output.extend(data);
+                self.ok();
+            }
+            code::SET_BAUD => {
+                self.baud = Some(Self::le(cmd, 1));
+                self.ok();
+            }
+            code::GET_OTP => {
+                let addr = Self::le(cmd, 1) as usize;
+                let w: Vec<u8> = (0..4).map(|i| self.otp.get(addr + i).copied().unwrap_or(0xff)).collect();
+                self.output.extend(w);
+                self.ok();
+            }
             _ => self.invalid(),
         }
     }

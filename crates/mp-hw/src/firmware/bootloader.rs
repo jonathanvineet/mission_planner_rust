@@ -408,6 +408,54 @@ impl<P: Read + Write> Bootloader<P> {
         Ok(same)
     }
 
+    /// Bootloader rev 2 verification: CHIP_VERIFY then read the flash back in READ_MULTI chunks and compare.
+    pub fn verify_v2(&mut self, fw: &FirmwareImage, progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(), FirmwareError> {
+        self.send(&[code::CHIP_VERIFY, code::EOC])?;
+        self.get_sync(self.cfg.sync_timeout, "chip_verify")?;
+        let total = fw.image.chunks(READ_MULTI_MAX).count().max(1);
+        for (i, chunk) in fw.image.chunks(READ_MULTI_MAX).enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(FirmwareError::Cancelled);
+            }
+            self.send(&[code::READ_MULTI, chunk.len() as u8, code::EOC])?;
+            let mut got = vec![0u8; chunk.len()];
+            read_exact_timeout(&mut self.port, &mut got, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "read_multi"))?;
+            if got != chunk {
+                let pos = got.iter().zip(chunk).position(|(a, b)| a != b).unwrap_or(0);
+                return Err(FirmwareError::VerifyMismatch { offset: i * READ_MULTI_MAX + pos });
+            }
+            self.get_sync(self.cfg.sync_timeout, "read_multi")?;
+            progress((i + 1) as f32 / total as f32);
+        }
+        Ok(())
+    }
+
+    /// SET_BAUD: ask the bootloader to switch its UART baud rate. After `Ok`, reopen/reconfigure the port at
+    /// `baud` and call [`sync`](Self::sync). (USB CDC bootloaders ignore the rate.)
+    pub fn set_baud(&mut self, baud: u32) -> Result<(), FirmwareError> {
+        let mut cmd = vec![code::SET_BAUD];
+        cmd.extend_from_slice(&baud.to_le_bytes());
+        cmd.push(code::EOC);
+        self.send(&cmd)?;
+        self.get_sync(self.cfg.sync_timeout, "set_baud")
+    }
+
+    /// Read the 512-byte OTP area (GET_OTP, 4 bytes at a time). Display only — see [`OtpInfo`].
+    pub fn read_otp(&mut self) -> Result<Vec<u8>, FirmwareError> {
+        let mut out = Vec::with_capacity(OTP_SIZE);
+        for addr in (0..OTP_SIZE as u32).step_by(4) {
+            let mut cmd = vec![code::GET_OTP];
+            cmd.extend_from_slice(&addr.to_le_bytes());
+            cmd.push(code::EOC);
+            self.send(&cmd)?;
+            let mut b = [0u8; 4];
+            read_exact_timeout(&mut self.port, &mut b, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "get_otp"))?;
+            self.get_sync(self.cfg.sync_timeout, "get_otp")?;
+            out.extend_from_slice(&b);
+        }
+        Ok(out)
+    }
+
     /// REBOOT (no reply expected). Errors are ignored like the reference implementation.
     pub fn reboot(&mut self) {
         let _ = self.send(&[code::REBOOT, code::EOC]);
@@ -459,9 +507,6 @@ impl<P: Read + Write> Bootloader<P> {
             self.reboot();
             return Ok(());
         }
-        if bi.bl_rev < 3 {
-            return Err(FirmwareError::BootloaderRev(bi.bl_rev));
-        }
         if cancel.load(Ordering::Relaxed) {
             return Err(FirmwareError::Cancelled);
         }
@@ -487,11 +532,55 @@ impl<P: Read + Write> Bootloader<P> {
             events(FlashEvent::Stage(FlashStage::Program));
             self.program(&fw.image, &mut |f| events(FlashEvent::Progress { stage: FlashStage::Program, fraction: f }), cancel)?;
             events(FlashEvent::Stage(FlashStage::Verify));
-            self.verify(fw)?;
+            if bi.bl_rev == 2 {
+                self.verify_v2(fw, &mut |f| events(FlashEvent::Progress { stage: FlashStage::Verify, fraction: f }), cancel)?;
+            } else {
+                self.verify(fw)?;
+            }
         }
         events(FlashEvent::Stage(FlashStage::Reboot));
         self.reboot();
         Ok(())
+    }
+}
+
+/// Size of the OTP area read by [`Bootloader::read_otp`].
+pub const OTP_SIZE: usize = 512;
+
+/// Parsed OTP block (Pixhawk/3DR layout): 4-byte header, id type, USB VID/PID, 19 reserved bytes, then a
+/// 128-byte certificate-of-authenticity signature over the MCU serial. Shown to the user; not verified.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OtpInfo {
+    pub header: [u8; 4],
+    pub id_type: u8,
+    pub vid: u32,
+    pub pid: u32,
+    /// Hex of the 128-byte signature (empty when the area is blank).
+    pub signature_hex: String,
+    /// All bytes 0xFF (never programmed).
+    pub blank: bool,
+}
+
+impl OtpInfo {
+    /// Parse an OTP dump (at least 160 bytes).
+    pub fn parse(otp: &[u8]) -> Option<OtpInfo> {
+        let b = otp.get(..160)?;
+        let blank = otp.iter().all(|x| *x == 0xff);
+        let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let sig = &b[32..160];
+        Some(OtpInfo {
+            header: [b[0], b[1], b[2], b[3]],
+            id_type: b[4],
+            vid: u(5),
+            pid: u(9),
+            signature_hex: if blank { String::new() } else { sig.iter().map(|x| format!("{x:02x}")).collect() },
+            blank,
+        })
+    }
+
+    /// Header reads `PX4\0`.
+    pub fn has_px4_header(&self) -> bool {
+        &self.header == b"PX4\0"
     }
 }
 
@@ -659,11 +748,50 @@ mod tests {
         assert_eq!(bl.identify(), Err(FirmwareError::BootloaderRev(1)));
         let mut fake = FakeBootloader::new(140, 0x1000);
         fake.bl_rev = 2;
+        fake.corrupt_crc = true; // rev 2 must not rely on GET_CRC
         let mut bl = Bootloader::new(fake, cfg());
-        assert_eq!(
-            bl.upload(&image(8, 140), UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false)),
-            Err(FirmwareError::BootloaderRev(2))
-        );
+        let fw = image(600, 140);
+        let mut ev = Vec::new();
+        bl.upload(&fw, UploadOptions::default(), &mut |e| ev.push(e), &AtomicBool::new(false)).unwrap();
+        assert!(ev.contains(&FlashEvent::Progress { stage: FlashStage::Verify, fraction: 1.0 }));
+        assert_eq!(&bl.into_inner().flash[..600], &fw.image[..600]);
+    }
+
+    #[test]
+    fn verify_v2_detects_mismatch() {
+        let mut fake = FakeBootloader::new(140, 0x1000);
+        fake.bl_rev = 2;
+        let mut bl = Bootloader::new(fake, cfg());
+        bl.identify().unwrap();
+        // flash is erased, image is not → mismatch at offset 0
+        let r = bl.verify_v2(&image(300, 140), &mut |_| {}, &AtomicBool::new(false));
+        assert_eq!(r, Err(FirmwareError::VerifyMismatch { offset: 0 }));
+        bl.sync().unwrap();
+        assert_eq!(bl.verify_v2(&image(8, 140), &mut |_| {}, &AtomicBool::new(true)), Err(FirmwareError::Cancelled));
+    }
+
+    #[test]
+    fn set_baud_and_otp() {
+        let mut fake = FakeBootloader::new(140, 0x1000);
+        fake.otp[..4].copy_from_slice(b"PX4\0");
+        fake.otp[4] = 1;
+        fake.otp[5..9].copy_from_slice(&0x26acu32.to_le_bytes());
+        fake.otp[9..13].copy_from_slice(&0x11u32.to_le_bytes());
+        fake.otp[32] = 0xab;
+        let mut bl = Bootloader::new(fake, cfg());
+        bl.sync().unwrap();
+        bl.set_baud(921_600).unwrap();
+        let otp = bl.read_otp().unwrap();
+        assert_eq!(otp.len(), OTP_SIZE);
+        let info = OtpInfo::parse(&otp).unwrap();
+        assert!(info.has_px4_header());
+        assert_eq!((info.id_type, info.vid, info.pid), (1, 0x26ac, 0x11));
+        assert!(info.signature_hex.starts_with("ab"));
+        assert!(!info.blank);
+        assert_eq!(bl.into_inner().baud, Some(921_600));
+        let blank = OtpInfo::parse(&[0xff; 512]).unwrap();
+        assert!(blank.blank && blank.signature_hex.is_empty() && !blank.has_px4_header());
+        assert!(OtpInfo::parse(&[0; 10]).is_none());
     }
 
     #[test]
