@@ -153,6 +153,9 @@ impl LocalPlanner {
     }
 }
 
+/// Decoded floor plan: (file name, image, luma).
+type DecodeResult = Result<(String, egui::ColorImage, Vec<u8>), String>;
+
 pub struct GnssState {
     pub tab: GnssTab,
     pub planner: LocalPlanner,
@@ -162,7 +165,7 @@ pub struct GnssState {
     pub plot_window_s: f64,
     pub alert_min: AlertLevel,
     pub wizard_sel: usize,
-    decode_rx: Option<Receiver<Result<(String, egui::ColorImage, Vec<u8>), String>>>,
+    decode_rx: Option<Receiver<DecodeResult>>,
     pub local_trail: Vec<[f32; 2]>,
 }
 
@@ -376,6 +379,7 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
     let h = ((ui.available_height() - 20.0) / 4.0).clamp(110.0, 220.0);
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.columns(2, |cols| {
+            #[allow(clippy::type_complexity)]
             let plots: [(&str, Vec<(&str, &Vec<[f64; 2]>, Color32)>, Option<(f64, f64)>); 8] = [
                 ("EKF variances (normalised)", vec![("velocity", &s.vel_var, INFO), ("position", &s.pos_var, OK), ("height", &s.hgt_var, WARN), ("compass", &s.mag_var, Color32::from_rgb(200, 120, 255))], Some((0.5, 0.8))),
                 ("Innovations (m)", vec![("GPS", &s.gps_innov, WARN), ("VIO", &s.vio_innov, INFO)], None),
@@ -554,11 +558,9 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
         }
         ui.add_space(10.0);
         let v = &app.snap.vehicle;
-        if !v.armed {
-            if ui.add(egui::Button::new(RichText::new("ARM").strong().color(Color32::BLACK)).fill(if fails == 0 { OK } else { BAD })).clicked() {
-                let text = if fails == 0 { "All GNSS-denied checks pass. Arm?".to_owned() } else { format!("{fails} checks are failing. The arm policy may refuse. Arm anyway?") };
-                app.ask("Arm", text, vec![Command::Arm { arm: true, force: false }]);
-            }
+        if !v.armed && ui.add(egui::Button::new(RichText::new("ARM").strong().color(Color32::BLACK)).fill(if fails == 0 { OK } else { BAD })).clicked() {
+            let text = if fails == 0 { "All GNSS-denied checks pass. Arm?".to_owned() } else { format!("{fails} checks are failing. The arm policy may refuse. Arm anyway?") };
+            app.ask("Arm", text, vec![Command::Arm { arm: true, force: false }]);
         }
     });
 }
@@ -909,9 +911,7 @@ mod tests {
         let mut p = LocalPlanner { size_m: [4.0, 4.0], origin_ne: [0.0, 0.0], resolution_m: 1.0, ..Default::default() };
         // 4x4 image, top row (north) black
         let mut luma = vec![255u8; 16];
-        for x in 0..4 {
-            luma[x] = 0;
-        }
+        luma[..4].fill(0);
         p.floor = Some(FloorPlan { name: "t".into(), image: egui::ColorImage::filled([4, 4], Color32::WHITE), luma, texture: None });
         let g = p.grid();
         assert!(g.is_blocked(0, 3));

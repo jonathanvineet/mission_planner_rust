@@ -210,7 +210,7 @@ fn draw_quad(p: &egui::Painter, c: Pos2, frame_type: i32) {
         0 => [90.0, 270.0, 0.0, 180.0],
         _ => [45.0, 225.0, 315.0, 135.0],
     };
-    let squash = if frame_type == 2 { 0.6 } else if frame_type == 3 { 1.0 } else { 1.0 };
+    let squash = if frame_type == 2 { 0.6 } else { 1.0 };
     for (i, a) in angles.iter().enumerate() {
         let rad = (a - 90.0).to_radians();
         let m = c + vec2(rad.cos() * r, rad.sin() * r * squash);
@@ -393,7 +393,7 @@ fn flight_modes(ui: &mut Ui, app: &mut MpApp) {
     let simple = app.params.value("SIMPLE").unwrap_or(0.0) as u32;
     let ssimple = app.params.value("SUPER_SIMPLE").unwrap_or(0.0) as u32;
     egui::Grid::new("fm").num_columns(5).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        for i in 0..6 {
+        for (i, range) in ranges.iter().enumerate() {
             let active = i == slot;
             ui.label(RichText::new(format!("Flight Mode {}", i + 1)).strong().color(if active { MP_GREEN } else { Color32::WHITE }));
             super::config::param_widget(ui, app, &format!("FLTMODE{}", i + 1), true);
@@ -407,7 +407,7 @@ fn flight_modes(ui: &mut Ui, app: &mut MpApp) {
                 let v = if ss { ssimple | (1 << i) } else { ssimple & !(1 << i) };
                 app.send(Command::SetParam { name: "SUPER_SIMPLE".into(), value: v as f64 });
             }
-            ui.label(RichText::new(format!("PWM {}", ranges[i])).color(if active { MP_GREEN } else { MUTED }));
+            ui.label(RichText::new(format!("PWM {}", range)).color(if active { MP_GREEN } else { MUTED }));
             ui.end_row();
         }
     });

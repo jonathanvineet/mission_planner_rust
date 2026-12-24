@@ -25,7 +25,7 @@ pub fn rotate(p: Pos2, c: Pos2, ang: f32) -> Pos2 {
 
 /// Tick values visible on a linear tape centred on `value` with `span` total range.
 pub fn tape_ticks(value: f32, span: f32, step: f32) -> Vec<f32> {
-    if !(step > 0.0) || !value.is_finite() || !span.is_finite() {
+    if step.is_nan() || step <= 0.0 || !value.is_finite() || !span.is_finite() {
         return Vec::new();
     }
     let lo = ((value - span / 2.0) / step).floor() as i64;

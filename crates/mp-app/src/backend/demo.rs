@@ -860,7 +860,7 @@ impl DemoCore {
                 self.events.push(BackendEvent::LogOpened(Arc::new(data)));
             }
             Command::StartTlogRecording => {
-                let name = format!("{}.tlog", 20261224_000000u64 + self.t as u64);
+                let name = format!("{}.tlog", 20_261_224_000_000u64 + self.t as u64);
                 self.tlog.recording = Some(name.clone());
                 self.toast(ToastLevel::Info, format!("Recording telemetry to {name}"));
             }

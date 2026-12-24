@@ -260,8 +260,7 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
     };
     let cur = app.config.edits.get(name).copied().unwrap_or(e.value);
     let mut v = cur;
-    let commit;
-    if !e.meta.bitmask.is_empty() {
+    let commit = if !e.meta.bitmask.is_empty() {
         let mut bits = v.max(0.0) as u64;
         let set = bitmask_labels(v, &e.meta.bitmask);
         let summary = if set.is_empty() { "none".to_owned() } else { set.join(", ") };
@@ -283,7 +282,7 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
         .response
         .on_hover_text(summary);
         v = bits as f64;
-        commit = v != cur;
+        v != cur
     } else if !e.meta.values.is_empty() {
         let label = e.meta.values.iter().find(|(x, _)| (*x - v).abs() < 1e-6).map(|(x, l)| format!("{}: {l}", fmt_value(*x))).unwrap_or_else(|| fmt_value(v));
         egui::ComboBox::from_id_salt(("pv", name)).width(170.0).selected_text(label).show_ui(ui, |ui| {
@@ -291,7 +290,7 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
                 ui.selectable_value(&mut v, *x, format!("{}: {l}", fmt_value(*x)));
             }
         });
-        commit = v != cur;
+        v != cur
     } else {
         let speed = e.meta.increment.or(e.meta.range.map(|(a, b)| (b - a) / 200.0)).unwrap_or(0.01).max(1e-4);
         let range = e.meta.range.map(|(lo, hi)| lo.min(v)..=hi.max(v));
@@ -306,8 +305,8 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
         if r.changed() {
             app.config.edits.insert(name.to_owned(), v);
         }
-        commit = (r.drag_stopped() || r.lost_focus()) && app.config.edits.contains_key(name);
-    }
+        (r.drag_stopped() || r.lost_focus()) && app.config.edits.contains_key(name)
+    };
     if (v - e.value).abs() < 1e-12 {
         if !immediate || commit {
             app.config.edits.remove(name);
@@ -458,6 +457,7 @@ fn full_list(ui: &mut Ui, app: &mut MpApp) {
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn slider_param(ui: &mut Ui, app: &mut MpApp, label: &str, names: &[&str], lo: f64, hi: f64, left: &str, right: &str) {
     let params = app.params.clone();
     let Some(first) = names.first().and_then(|n| params.get(n)) else {

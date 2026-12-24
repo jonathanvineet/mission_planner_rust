@@ -614,8 +614,13 @@ pub fn normalize_fence_counts(rows: &mut [MissionRow]) {
     }
 }
 
+/// Polygon fence: (inclusion, vertices as (lat, lon)).
+pub type FencePolygon = (bool, Vec<(f64, f64)>);
+/// Circle fence: (inclusion, lat, lon, radius m).
+pub type FenceCircle = (bool, f64, f64, f32);
+
 /// Split fence rows into polygons (inclusion flag + vertices) and circles.
-pub fn fence_shapes(rows: &[MissionRow]) -> (Vec<(bool, Vec<(f64, f64)>)>, Vec<(bool, f64, f64, f32)>) {
+pub fn fence_shapes(rows: &[MissionRow]) -> (Vec<FencePolygon>, Vec<FenceCircle>) {
     let mut polys = Vec::new();
     let mut circles = Vec::new();
     let mut i = 0;

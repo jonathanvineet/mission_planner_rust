@@ -1,6 +1,6 @@
 //! Slippy-map helpers on top of `walkers` (OSM tiles, works offline with a plain background).
 
-use super::common::{DARKER, MP_GREEN};
+use super::common::DARKER;
 use egui::{Align2, Color32, FontId, Pos2, Response, Shape, Stroke, Ui, pos2, vec2};
 use walkers::{HttpTiles, Map, MapMemory, Projector, Tiles, lat_lon};
 
@@ -134,7 +134,7 @@ pub fn draw_vehicle(p: &egui::Painter, at: Pos2, heading_deg: f32, color: Color3
     let perp = vec2(-dir.y, dir.x);
     let tip = at + dir * 16.0;
     let back = at - dir * 10.0;
-    let pts = vec![tip, back + perp * 10.0, at - dir * 4.0, back - perp * 10.0];
+    let pts = [tip, back + perp * 10.0, at - dir * 4.0, back - perp * 10.0];
     p.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[2]], color, Stroke::new(1.0, Color32::BLACK)));
     p.add(Shape::convex_polygon(vec![pts[0], pts[2], pts[3]], color, Stroke::new(1.0, Color32::BLACK)));
     // heading line
@@ -182,5 +182,4 @@ pub fn legend(ui: &mut Ui, at: Pos2, lines: &[(&str, Color32)]) {
         p.circle_filled(pos2(at.x + 10.0, y), 4.0, *c);
         p.text(pos2(at.x + 20.0, y), Align2::LEFT_CENTER, *t, FontId::proportional(11.0), Color32::WHITE);
     }
-    let _ = MP_GREEN;
 }

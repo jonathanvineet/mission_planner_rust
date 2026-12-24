@@ -42,8 +42,7 @@ pub struct PlanState {
 
 impl PlanState {
     pub fn new(_s: &Settings) -> Self {
-        let mut m = map::MapView::default();
-        m.follow = false;
+        let m = map::MapView { follow: false, ..Default::default() };
         let mut editor = MissionEditor::new(GeoPoint {
             lat: crate::backend::demo::HOME_LAT,
             lon: crate::backend::demo::HOME_LON,
@@ -670,15 +669,11 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
         Some(("del", i)) => {
             app.plan.editor.delete(kind, i);
         }
-        Some(("up", i)) => {
-            if app.plan.editor.move_up(kind, i) {
-                app.plan.editor.selected = Some(i - 1);
-            }
+        Some(("up", i)) if app.plan.editor.move_up(kind, i) => {
+            app.plan.editor.selected = Some(i - 1);
         }
-        Some(("down", i)) => {
-            if app.plan.editor.move_down(kind, i) {
-                app.plan.editor.selected = Some(i + 1);
-            }
+        Some(("down", i)) if app.plan.editor.move_down(kind, i) => {
+            app.plan.editor.selected = Some(i + 1);
         }
         _ => {}
     }

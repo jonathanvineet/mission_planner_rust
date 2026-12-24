@@ -442,8 +442,7 @@ mod tests {
 
     #[test]
     fn dialogs_disabled_and_inject() {
-        let mut d = FileDialogs::default();
-        d.enabled = false;
+        let d = FileDialogs { enabled: false, ..Default::default() };
         d.open(FilePurpose::LoadMission, WP_FILTERS);
         assert!(d.poll().is_empty());
         d.inject(FileResult::Picked { purpose: FilePurpose::OpenLog, path: "x".into() });
