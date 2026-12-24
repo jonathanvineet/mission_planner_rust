@@ -2,9 +2,13 @@
 
 pub mod params;
 pub mod session;
+pub mod uploader;
 
 pub use params::{PARAM_META, ParamKind, ParamMeta, SikParam, SikParams, param_meta, parse_param_line, validate};
-pub use session::{RadioIdentity, SikConfig, SikSession};
+pub use session::{AesKeyBits, RadioIdentity, SikConfig, SikSession, normalize_aes_key};
+pub use uploader::{
+    SikBoard, SikImage, SikUploadConfig, SikUploadError, SikUploadEvent, SikUploader, frequency_mhz, spawn_sik_upload,
+};
 
 use mavlink::dialects::ardupilotmega::{MavMessage, RADIO_STATUS_DATA};
 use std::time::Instant;
@@ -28,6 +32,8 @@ pub enum SikError {
     UnknownParam(String),
     #[error("parameter {0} is read-only")]
     ReadOnly(String),
+    #[error("invalid AES key: {0}")]
+    InvalidKey(String),
     #[error("invalid value {value} for {name}")]
     InvalidValue { name: String, value: i64 },
 }

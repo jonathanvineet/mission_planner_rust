@@ -259,12 +259,73 @@ impl<P: Read + Write> SikSession<P> {
         parse_ati7(&lines.join(" ")).ok_or(SikError::CommandFailed(cmd))
     }
 
+    /// Read the RFD AES key (`AT&E?` / `RT&E?`). Returns the hex string the radio reports.
+    pub fn get_aes_key(&mut self, side: Side) -> Result<String, SikError> {
+        let cmd = format!("{}&E?", side.prefix());
+        let lines = self.command_lines(&cmd)?;
+        lines
+            .into_iter()
+            .map(|l| l.trim().to_string())
+            .find(|l| !l.is_empty() && l != "OK")
+            .filter(|l| l != "ERROR")
+            .ok_or(SikError::CommandFailed(cmd))
+    }
+
+    /// Set the RFD AES key (`AT&E=<hex>`); the key is validated and zero-padded to the key length. Enable
+    /// encryption with the `ENCRYPTION_LEVEL` parameter, then `save` + `reboot` (both radios need the same key).
+    pub fn set_aes_key(&mut self, side: Side, key: &str, bits: AesKeyBits) -> Result<(), SikError> {
+        let k = normalize_aes_key(key, bits)?;
+        self.command_ok(&format!("{}&E={k}", side.prefix()))
+    }
+
+    /// `AT&UPDATE`: reboot the local radio into its SiK bootloader. Reopen the port at 115200 baud and use
+    /// [`SikUploader`](super::uploader::SikUploader).
+    pub fn enter_bootloader(mut self) -> Result<P, SikError> {
+        let _ = drain_input(&mut self.port);
+        write_all_flush(&mut self.port, b"AT&UPDATE\r\n")?;
+        std::thread::sleep(self.cfg.guard_time);
+        let _ = drain_input(&mut self.port);
+        Ok(self.port)
+    }
+
     /// ATO: leave command mode and resume data.
     pub fn exit_command_mode(&mut self) -> Result<(), SikError> {
         write_all_flush(&mut self.port, b"ATO\r\n")?;
         self.command_mode = false;
         Ok(())
     }
+}
+
+/// RFD AES key length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AesKeyBits {
+    Aes128,
+    Aes256,
+}
+
+impl AesKeyBits {
+    pub fn hex_len(self) -> usize {
+        match self {
+            AesKeyBits::Aes128 => 32,
+            AesKeyBits::Aes256 => 64,
+        }
+    }
+}
+
+/// Validate a hex key and right-pad it with `0` to the full length (as Mission Planner does). Uppercased.
+pub fn normalize_aes_key(key: &str, bits: AesKeyBits) -> Result<String, SikError> {
+    let k = key.trim();
+    if k.is_empty() || !k.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(SikError::InvalidKey("key must be hexadecimal".into()));
+    }
+    if k.len() > bits.hex_len() {
+        return Err(SikError::InvalidKey(format!("key longer than {} hex digits", bits.hex_len())));
+    }
+    let mut s = k.to_ascii_uppercase();
+    while s.len() < bits.hex_len() {
+        s.push('0');
+    }
+    Ok(s)
 }
 
 #[cfg(test)]
@@ -373,5 +434,47 @@ mod tests {
         let rssi = s.rssi(Side::Local).unwrap();
         assert_eq!(rssi.local_rssi, 200);
         assert_eq!(s.rssi(Side::Remote).unwrap().remote_rssi, 154);
+    }
+
+    #[test]
+    fn aes_key_normalisation() {
+        assert_eq!(normalize_aes_key("abc", AesKeyBits::Aes128).unwrap(), format!("ABC{}", "0".repeat(29)));
+        assert_eq!(normalize_aes_key(&"f".repeat(64), AesKeyBits::Aes256).unwrap().len(), 64);
+        assert!(normalize_aes_key(&"f".repeat(33), AesKeyBits::Aes128).is_err());
+        assert!(normalize_aes_key("xyz", AesKeyBits::Aes128).is_err());
+        assert!(normalize_aes_key("", AesKeyBits::Aes128).is_err());
+        assert_eq!(AesKeyBits::Aes256.hex_len(), 64);
+    }
+
+    #[test]
+    fn aes_key_get_set() {
+        let mut m = FakeSikModem::new(true);
+        m.local.aes_key = Some("0".repeat(32));
+        if let Some(r) = m.remote.as_mut() {
+            r.aes_key = Some("0".repeat(32));
+        }
+        let mut s = SikSession::new(m, cfg());
+        s.enter_command_mode().unwrap();
+        assert_eq!(s.get_aes_key(Side::Local).unwrap(), "0".repeat(32));
+        s.set_aes_key(Side::Local, "deadbeef", AesKeyBits::Aes128).unwrap();
+        s.set_aes_key(Side::Remote, "deadbeef", AesKeyBits::Aes128).unwrap();
+        let want = format!("DEADBEEF{}", "0".repeat(24));
+        assert_eq!(s.get_aes_key(Side::Local).unwrap(), want);
+        assert_eq!(s.get_aes_key(Side::Remote).unwrap(), want);
+        assert!(matches!(s.set_aes_key(Side::Local, "zz", AesKeyBits::Aes128), Err(SikError::InvalidKey(_))));
+        // radio without AES support
+        let mut s = SikSession::new(FakeSikModem::new(false), cfg());
+        s.enter_command_mode().unwrap();
+        assert!(s.get_aes_key(Side::Local).is_err());
+        assert!(s.set_aes_key(Side::Local, "01", AesKeyBits::Aes128).is_err());
+    }
+
+    #[test]
+    fn enter_bootloader_sends_update() {
+        let mut s = SikSession::new(FakeSikModem::new(false), cfg());
+        s.enter_command_mode().unwrap();
+        let m = s.enter_bootloader().unwrap();
+        assert!(m.local.in_bootloader);
+        assert!(!m.command_mode);
     }
 }

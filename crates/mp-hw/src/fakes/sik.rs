@@ -15,6 +15,10 @@ pub struct FakeRadio {
     pub defaults: Vec<(u8, String, i64)>,
     pub reboots: usize,
     pub rssi_line: String,
+    /// RFD AES key (hex) set with AT&E=; `None` = firmware without encryption (AT&E answers ERROR).
+    pub aes_key: Option<String>,
+    /// AT&UPDATE received (radio is now in its bootloader).
+    pub in_bootloader: bool,
 }
 
 impl Default for FakeRadio {
@@ -49,6 +53,8 @@ impl Default for FakeRadio {
             defaults: p.clone(),
             params: p,
             reboots: 0,
+            aes_key: None,
+            in_bootloader: false,
             rssi_line: "L/R RSSI: 200/154  L/R noise: 62/62 pkts: 10  txe=0 rxe=0 stx=0 srx=0 ecc=0/0 temp=21 dco=0".into(),
         }
     }
@@ -76,6 +82,18 @@ impl FakeRadio {
                 ok()
             }
             "&T" | "&T=RSSI" | "O" => None,
+            "&UPDATE" => {
+                self.in_bootloader = true;
+                None
+            }
+            "&E?" => self.aes_key.clone().map(|k| vec![k]).or_else(err),
+            _ if body.starts_with("&E=") => match self.aes_key.as_mut() {
+                Some(k) => {
+                    *k = body.get(3..).unwrap_or("").to_string();
+                    ok()
+                }
+                None => err(),
+            },
             "Z" => {
                 self.params = self.eeprom.clone();
                 self.reboots += 1;
@@ -158,7 +176,7 @@ impl FakeSikModem {
             self.command_mode = false;
             return;
         }
-        if !target && body == "Z" {
+        if !target && (body == "Z" || body == "&UPDATE") {
             self.command_mode = false;
         }
         let resp = if target {
@@ -169,7 +187,7 @@ impl FakeSikModem {
         } else {
             match self.local.exec(&body) {
                 Some(r) => Some(r),
-                None if matches!(body.as_str(), "Z" | "&T" | "&T=RSSI") => None,
+                None if matches!(body.as_str(), "Z" | "&T" | "&T=RSSI" | "&UPDATE") => None,
                 None => Some(vec!["ERROR".to_string()]),
             }
         };

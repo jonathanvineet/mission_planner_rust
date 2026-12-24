@@ -2,6 +2,8 @@
 
 pub mod bootloader;
 pub mod sik;
+pub mod sik_bootloader;
 
 pub use bootloader::FakeBootloader;
 pub use sik::FakeSikModem;
+pub use sik_bootloader::FakeSikBootloader;

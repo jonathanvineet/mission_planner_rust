@@ -93,6 +93,19 @@ proptest! {
         let _ = NodeStatus::decode(&data);
         let _ = GetNodeInfoResponse::decode(&data, false);
         let _ = GetNodeInfoResponse::decode(&data, true);
+        for fd in [false, true] {
+            let _ = crate::dronecan::GetSetRequest::decode(&data, fd);
+            let _ = crate::dronecan::GetSetResponse::decode(&data, fd);
+            let _ = crate::dronecan::BeginFirmwareUpdateRequest::decode(&data, fd);
+            let _ = crate::dronecan::BeginFirmwareUpdateResponse::decode(&data, fd);
+            let _ = crate::dronecan::ReadRequest::decode(&data, fd);
+            let _ = crate::dronecan::ReadResponse::decode(&data, fd);
+        }
+        let _ = crate::dronecan::ExecuteOpcodeRequest::decode(&data);
+        let _ = crate::dronecan::ExecuteOpcodeResponse::decode(&data);
+        let _ = crate::dronecan::app_descriptor_crc(&data);
+        let mut r = crate::dronecan::bits::BitReader::new(&data);
+        while r.read(13).is_some() {}
     }
 
     #[test]
@@ -105,5 +118,24 @@ proptest! {
         let _ = m.write(b"+++");
         let _ = m.write(&data);
         let _ = m.read(&mut buf);
+    }
+
+    #[test]
+    fn param_roundtrip(name in "[A-Z_]{0,92}", v in any::<i64>(), idx in 0u16..8192, fd in any::<bool>()) {
+        use crate::dronecan::{GetSetRequest, GetSetResponse, ParamValue, NumericValue};
+        let q = GetSetRequest { index: idx, value: ParamValue::Integer(v), name: name.clone() };
+        prop_assert_eq!(GetSetRequest::decode(&q.encode(fd), fd).unwrap(), q);
+        let r = GetSetResponse { value: ParamValue::Integer(v), default_value: ParamValue::Empty, max_value: NumericValue::Integer(v), min_value: NumericValue::Empty, name };
+        prop_assert_eq!(GetSetResponse::decode(&r.encode(fd), fd).unwrap(), r);
+    }
+
+    #[test]
+    fn sik_bootloader_and_image_random(data in proptest::collection::vec(any::<u8>(), 0..300), text in ".{0,300}") {
+        let mut f = crate::fakes::FakeSikBootloader::new(0x83, 0x91);
+        let _ = f.write(&data);
+        let mut buf = [0u8; 512];
+        let _ = f.read(&mut buf);
+        let _ = crate::sik::SikImage::parse(&text);
+        let _ = crate::firmware::OtpInfo::parse(&data);
     }
 }
