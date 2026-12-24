@@ -10,6 +10,7 @@
 //! `mp-sim`, `mp-gnssdenied`, `mp-logs`) implements the same trait; see `docs/mp-app.md`.
 
 pub mod demo;
+mod demo_hw;
 mod demo_params;
 mod types;
 

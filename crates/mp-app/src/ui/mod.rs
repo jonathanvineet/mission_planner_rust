@@ -4,7 +4,9 @@
 pub mod common;
 pub mod config;
 pub mod data;
+pub mod frame_view;
 pub mod gnss;
+pub mod hardware;
 pub mod help;
 pub mod hud;
 pub mod logs;

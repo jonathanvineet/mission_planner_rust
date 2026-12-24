@@ -3,13 +3,16 @@
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, WARN, check_icon};
 use super::config::param_row;
 use crate::app::MpApp;
-use crate::backend::{AccelPosition, CheckState, Command, CompassCalStatus};
+use super::frame_view;
+use crate::backend::{AccelPosition, CheckState, Command, CompassCalStatus, VehicleType};
+use crate::frames::{self, FrameLayout};
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupPage {
     Firmware,
     Frame,
+    HeliSetup,
     Accel,
     Compass,
     Radio,
@@ -22,37 +25,44 @@ pub enum SetupPage {
     OpticalFlow,
     Gps,
     Serial,
-    Can,
+    DroneCan,
     Osd,
+    Joystick,
+    SikRadio,
+    AntennaTracker,
     MotorTest,
 }
 
 impl SetupPage {
-    pub const MANDATORY: [SetupPage; 8] = [
+    pub const ALL: [SetupPage; 21] = [
+        SetupPage::Firmware,
         SetupPage::Frame,
+        SetupPage::HeliSetup,
         SetupPage::Accel,
         SetupPage::Compass,
         SetupPage::Radio,
         SetupPage::Esc,
         SetupPage::FlightModes,
         SetupPage::Failsafe,
-        SetupPage::Firmware,
-    ];
-    pub const OPTIONAL: [SetupPage; 9] = [
         SetupPage::Battery,
         SetupPage::Rangefinder,
         SetupPage::Airspeed,
         SetupPage::OpticalFlow,
         SetupPage::Gps,
         SetupPage::Serial,
-        SetupPage::Can,
+        SetupPage::DroneCan,
         SetupPage::Osd,
+        SetupPage::Joystick,
+        SetupPage::SikRadio,
+        SetupPage::AntennaTracker,
         SetupPage::MotorTest,
     ];
+
     pub fn label(self) -> &'static str {
         match self {
             SetupPage::Firmware => "Install Firmware",
             SetupPage::Frame => "Frame Type",
+            SetupPage::HeliSetup => "Heli Setup",
             SetupPage::Accel => "Accel Calibration",
             SetupPage::Compass => "Compass",
             SetupPage::Radio => "Radio Calibration",
@@ -65,10 +75,44 @@ impl SetupPage {
             SetupPage::OpticalFlow => "Optical Flow",
             SetupPage::Gps => "GPS",
             SetupPage::Serial => "Serial Ports",
-            SetupPage::Can => "CAN / DroneCAN",
+            SetupPage::DroneCan => "DroneCAN / UAVCAN",
             SetupPage::Osd => "OSD",
+            SetupPage::Joystick => "Joystick",
+            SetupPage::SikRadio => "SiK Radio",
+            SetupPage::AntennaTracker => "Antenna Tracker",
             SetupPage::MotorTest => "Motor Test",
         }
+    }
+
+    /// (mandatory, optional) pages for a vehicle type, in display order.
+    pub fn pages_for(vt: VehicleType) -> (Vec<SetupPage>, Vec<SetupPage>) {
+        use SetupPage::*;
+        let mandatory = match vt {
+            VehicleType::Copter => vec![Frame, Accel, Compass, Radio, Esc, FlightModes, Failsafe, Firmware],
+            VehicleType::Heli => vec![Frame, HeliSetup, Accel, Compass, Radio, FlightModes, Failsafe, Firmware],
+            VehicleType::Plane => vec![Frame, Accel, Compass, Radio, Airspeed, FlightModes, Failsafe, Firmware],
+            VehicleType::QuadPlane => vec![Frame, Accel, Compass, Radio, Airspeed, Esc, FlightModes, Failsafe, Firmware],
+            VehicleType::Rover => vec![Frame, Accel, Compass, Radio, FlightModes, Failsafe, Firmware],
+            VehicleType::Sub => vec![Frame, Accel, Compass, Joystick, Failsafe, Firmware],
+        };
+        let mut optional = vec![Battery, Rangefinder];
+        if !matches!(vt, VehicleType::Plane | VehicleType::QuadPlane | VehicleType::Rover | VehicleType::Sub) {
+            optional.push(Airspeed);
+        }
+        if vt != VehicleType::Sub {
+            optional.push(OpticalFlow);
+        }
+        optional.extend([Gps, Serial, DroneCan, Osd, SikRadio]);
+        if vt != VehicleType::Sub {
+            optional.push(Joystick);
+        }
+        optional.extend([AntennaTracker, MotorTest]);
+        (mandatory, optional)
+    }
+
+    pub fn available_for(self, vt: VehicleType) -> bool {
+        let (m, o) = Self::pages_for(vt);
+        m.contains(&self) || o.contains(&self)
     }
 }
 
@@ -76,11 +120,14 @@ pub struct SetupState {
     pub page: SetupPage,
     pub motor_throttle: f32,
     pub motor_duration: f32,
+    /// Output number hovered on the motor test page.
+    pub motor_hover: Option<u8>,
+    pub hw: super::hardware::HwState,
 }
 
 impl Default for SetupState {
     fn default() -> Self {
-        SetupState { page: SetupPage::Frame, motor_throttle: 5.0, motor_duration: 2.0 }
+        SetupState { page: SetupPage::Frame, motor_throttle: 5.0, motor_duration: 2.0, motor_hover: None, hw: Default::default() }
     }
 }
 
@@ -97,17 +144,22 @@ pub fn flight_mode_slot(pwm: u16) -> usize {
 }
 
 pub fn show(ui: &mut Ui, app: &mut MpApp) {
+    let vt = app.snap.vehicle.vehicle_type;
+    if !app.setup.page.available_for(vt) {
+        app.setup.page = SetupPage::Frame;
+    }
+    let (mandatory, optional) = SetupPage::pages_for(vt);
     egui::Panel::left("setup_nav").resizable(false).exact_size(200.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(RichText::new("Mandatory Hardware").strong().color(MP_GREEN));
-            for p in SetupPage::MANDATORY {
+            ui.label(RichText::new(format!("{} — Mandatory", vt.label())).strong().color(MP_GREEN));
+            for p in mandatory {
                 if ui.add_sized([190.0, 26.0], egui::Button::selectable(app.setup.page == p, p.label())).clicked() {
                     app.setup.page = p;
                 }
             }
             ui.add_space(8.0);
             ui.label(RichText::new("Optional Hardware").strong().color(MP_GREEN));
-            for p in SetupPage::OPTIONAL {
+            for p in optional {
                 if ui.add_sized([190.0, 26.0], egui::Button::selectable(app.setup.page == p, p.label())).clicked() {
                     app.setup.page = p;
                 }
@@ -116,13 +168,15 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     });
     egui::CentralPanel::default_margins().show(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("setup_page").show(ui, |ui| {
-            if !app.connected() && app.setup.page != SetupPage::Firmware {
+            let local_device = matches!(app.setup.page, SetupPage::Firmware | SetupPage::Joystick | SetupPage::SikRadio | SetupPage::AntennaTracker);
+            if !app.connected() && !local_device {
                 ui.label(RichText::new("Not connected — values below are not live. Connect to configure the vehicle.").color(WARN));
                 ui.separator();
             }
             match app.setup.page {
                 SetupPage::Firmware => firmware(ui, app),
                 SetupPage::Frame => frame(ui, app),
+                SetupPage::HeliSetup => heli_setup(ui, app),
                 SetupPage::Accel => accel(ui, app),
                 SetupPage::Compass => compass(ui, app),
                 SetupPage::Radio => radio(ui, app),
@@ -131,12 +185,15 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                 SetupPage::Failsafe => failsafe(ui, app),
                 SetupPage::Battery => param_page(ui, app, "Battery Monitor", &["BATT_MONITOR", "BATT_CAPACITY", "BATT_VOLT_PIN", "BATT_CURR_PIN", "BATT_VOLT_MULT", "BATT_AMP_PERVLT", "BATT_ARM_VOLT"], Live::Battery),
                 SetupPage::Rangefinder => param_page(ui, app, "Rangefinder", &["RNGFND1_TYPE", "RNGFND1_MIN_CM", "RNGFND1_MAX_CM", "RNGFND1_ORIENT", "RNGFND1_GNDCLEAR"], Live::Rangefinder),
-                SetupPage::Airspeed => param_page(ui, app, "Airspeed", &["ARSPD_TYPE", "ARSPD_USE", "ARSPD_RATIO"], Live::Airspeed),
+                SetupPage::Airspeed => param_page(ui, app, "Airspeed", &["ARSPD_TYPE", "ARSPD_USE", "ARSPD_RATIO", "ARSPD_FBW_MIN", "ARSPD_FBW_MAX"], Live::Airspeed),
                 SetupPage::OpticalFlow => param_page(ui, app, "Optical Flow", &["FLOW_TYPE", "FLOW_FXSCALER", "FLOW_FYSCALER", "FLOW_ORIENT_YAW", "EK3_FLOW_DELAY"], Live::None),
                 SetupPage::Gps => param_page(ui, app, "GPS", &["GPS_TYPE", "GPS_TYPE2", "GPS_AUTO_SWITCH", "GPS_GNSS_MODE", "GPS_RATE_MS", "GPS_HDOP_GOOD", "GPS_MIN_ELEV"], Live::Gps),
                 SetupPage::Serial => serial(ui, app),
-                SetupPage::Can => param_page(ui, app, "CAN / DroneCAN", &["CAN_P1_DRIVER", "CAN_P1_BITRATE", "CAN_D1_PROTOCOL", "CAN_D1_UC_NODE"], Live::None),
+                SetupPage::DroneCan => super::hardware::dronecan(ui, app),
                 SetupPage::Osd => param_page(ui, app, "OSD", &["OSD_TYPE", "OSD_CHAN", "OSD_UNITS"], Live::None),
+                SetupPage::Joystick => super::hardware::joystick(ui, app),
+                SetupPage::SikRadio => super::hardware::sik(ui, app),
+                SetupPage::AntennaTracker => super::hardware::tracker(ui, app),
                 SetupPage::MotorTest => motor_test(ui, app),
             }
         });
@@ -181,45 +238,133 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
     ui.label(RichText::new("Firmware is downloaded from firmware.ardupilot.org by the backend; the UI never blocks during download or flashing.").color(MUTED));
 }
 
+/// Current layout of the connected vehicle (falls back to Quad X).
+pub fn current_layout(app: &MpApp) -> &'static FrameLayout {
+    let params = app.params.clone();
+    frames::layout_for(app.snap.vehicle.vehicle_type, |n| params.value(n))
+        .or_else(|| frames::copter_layout(1, 1))
+        .unwrap_or(&frames::all_layouts()[0])
+}
+
 fn frame(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Frame Class / Type");
-    egui::Grid::new("frame").num_columns(3).show(ui, |ui| {
-        param_row(ui, app, "FRAME_CLASS", true);
-        param_row(ui, app, "FRAME_TYPE", true);
+    let vt = app.snap.vehicle.vehicle_type;
+    let cur = current_layout(app);
+    common::section(ui, &format!("Frame — {}", cur.title()));
+    let (class_p, type_p) = match vt {
+        VehicleType::QuadPlane => (Some("Q_FRAME_CLASS"), Some("Q_FRAME_TYPE")),
+        VehicleType::Copter | VehicleType::Heli => (Some("FRAME_CLASS"), Some("FRAME_TYPE")),
+        VehicleType::Rover => (Some("FRAME_CLASS"), None),
+        VehicleType::Sub => (Some("FRAME_CONFIG"), None),
+        VehicleType::Plane => (None, None),
+    };
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            egui::Grid::new("frame_params").num_columns(3).show(ui, |ui| {
+                for n in [class_p, type_p].into_iter().flatten() {
+                    param_row(ui, app, n, true);
+                }
+                if vt == VehicleType::QuadPlane {
+                    param_row(ui, app, "Q_ENABLE", true);
+                }
+            });
+            if vt == VehicleType::Plane {
+                ui.label("Plane outputs are set with SERVOn_FUNCTION (CONFIG → Servo Output).");
+            }
+            if !cur.note.is_empty() {
+                ui.label(RichText::new(cur.note).color(MUTED));
+            }
+            frame_view::legend(ui);
+            if cur.motors.iter().any(|m| m.role == frames::MotorRole::Motor) {
+                ui.label(RichText::new("Check every motor spins the way shown before the first flight (Motor Test page).").color(MUTED));
+            }
+        });
+        let (rect, _) = ui.allocate_exact_size(vec2(300.0, 300.0), Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 8.0, common::DARKER);
+        frame_view::draw_layout(&p, rect.shrink(10.0), cur, None);
     });
-    let ft = app.params.value("FRAME_TYPE").unwrap_or(1.0) as i32;
-    ui.add_space(10.0);
-    ui.horizontal_wrapped(|ui| {
-        for (v, name) in [(0, "Plus"), (1, "X"), (2, "V"), (3, "H")] {
-            let (rect, resp) = ui.allocate_exact_size(vec2(120.0, 140.0), Sense::click());
-            let p = ui.painter_at(rect);
-            p.rect_filled(rect, 6.0, if ft == v { common::MP_GREEN_DARK } else { common::DARKER });
-            draw_quad(&p, rect.center() - vec2(0.0, 10.0), v);
-            p.text(pos2(rect.center().x, rect.bottom() - 12.0), Align2::CENTER_CENTER, name, FontId::proportional(14.0), Color32::WHITE);
-            if resp.clicked() {
-                app.send(Command::SetParam { name: "FRAME_TYPE".into(), value: v as f64 });
+    ui.add_space(8.0);
+    // choices
+    match vt {
+        VehicleType::Copter | VehicleType::Heli | VehicleType::QuadPlane => {
+            let (cp, tp) = if vt == VehicleType::QuadPlane { ("Q_FRAME_CLASS", "Q_FRAME_TYPE") } else { ("FRAME_CLASS", "FRAME_TYPE") };
+            let class = app.params.value(cp).unwrap_or(1.0) as u8;
+            common::section(ui, "Frame class");
+            ui.horizontal_wrapped(|ui| {
+                let classes: Vec<u8> = frames::layouts_for_vehicle(vt).iter().map(|l| l.class).fold(Vec::new(), |mut v, c| {
+                    if !v.contains(&c) {
+                        v.push(c);
+                    }
+                    v
+                });
+                for c in classes {
+                    let rep = frames::copter_layout(c, if frames::class_uses_type(c) { 1 } else { 0 }).or_else(|| frames::copter_layout(c, 0));
+                    if let Some(l) = rep {
+                        let mut shown = l.clone();
+                        shown.type_name = String::new();
+                        if frame_view::layout_card(ui, &shown, c == class, 96.0).clicked() && c != class {
+                            app.ask("Change frame class", format!("Set {cp} = {c} ({})? A reboot is required.", l.class_name), vec![Command::SetParam { name: cp.into(), value: c as f64 }]);
+                        }
+                    }
+                }
+            });
+            if frames::class_uses_type(class) {
+                common::section(ui, "Frame type");
+                let ft = app.params.value(tp).unwrap_or(1.0) as u8;
+                ui.horizontal_wrapped(|ui| {
+                    for (t, _) in frames::types_for_class(class) {
+                        if let Some(l) = frames::copter_layout(class, t) {
+                            if frame_view::layout_card(ui, l, t == ft, 120.0).clicked() && t != ft {
+                                app.send(Command::SetParam { name: tp.into(), value: t as f64 });
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        VehicleType::Rover | VehicleType::Sub => {
+            common::section(ui, "Available layouts");
+            let pname = if vt == VehicleType::Sub { "FRAME_CONFIG" } else { "FRAME_CLASS" };
+            ui.horizontal_wrapped(|ui| {
+                for l in frames::layouts_for_vehicle(vt) {
+                    let value = if vt == VehicleType::Sub { l.frame_type } else { l.class };
+                    if frame_view::layout_card(ui, l, std::ptr::eq(l, cur), 120.0).clicked() {
+                        app.send(Command::SetParam { name: pname.into(), value: value as f64 });
+                    }
+                }
+            });
+        }
+        VehicleType::Plane => {
+            ui.horizontal_wrapped(|ui| {
+                for l in frames::layouts_for_vehicle(vt) {
+                    frame_view::layout_card(ui, l, std::ptr::eq(l, cur), 120.0);
+                }
+            });
+        }
+    }
+}
+
+fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
+    common::section(ui, "Swashplate");
+    egui::Grid::new("heli_swash").num_columns(3).show(ui, |ui| {
+        for n in ["H_SW_TYPE", "H_COL_MIN", "H_COL_MAX", "H_COL_HOVER", "H_CYC_MAX", "H_SV_MAN"] {
+            param_row(ui, app, n, true);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Manual servo:");
+        for (v, l) in [(0.0, "Off"), (2.0, "Max collective"), (3.0, "Mid collective"), (4.0, "Min collective")] {
+            if ui.button(l).clicked() {
+                app.send(Command::SetParam { name: "H_SV_MAN".into(), value: v });
             }
         }
     });
-}
-
-/// Simple quad diagram with motor numbers and spin direction.
-fn draw_quad(p: &egui::Painter, c: Pos2, frame_type: i32) {
-    let r = 38.0;
-    let angles: [f32; 4] = match frame_type {
-        0 => [90.0, 270.0, 0.0, 180.0],
-        _ => [45.0, 225.0, 315.0, 135.0],
-    };
-    let squash = if frame_type == 2 { 0.6 } else { 1.0 };
-    for (i, a) in angles.iter().enumerate() {
-        let rad = (a - 90.0).to_radians();
-        let m = c + vec2(rad.cos() * r, rad.sin() * r * squash);
-        p.line_segment([c, m], Stroke::new(3.0, Color32::GRAY));
-        let ccw = i < 2;
-        p.circle_stroke(m, 13.0, Stroke::new(2.0, if ccw { OK } else { Color32::from_rgb(0x50, 0x9A, 0xE6) }));
-        p.text(m, Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(12.0), Color32::WHITE);
-    }
-    p.add(egui::Shape::convex_polygon(vec![c + vec2(0.0, -10.0), c + vec2(6.0, 6.0), c + vec2(-6.0, 6.0)], MP_GREEN, Stroke::NONE));
+    common::section(ui, "Rotor speed control & tail");
+    egui::Grid::new("heli_rsc").num_columns(3).show(ui, |ui| {
+        for n in ["H_RSC_MODE", "H_RSC_SETPOINT", "H_RSC_RUNUP_TIME", "H_RSC_RAMP_TIME", "H_TAIL_TYPE", "H_GYR_GAIN"] {
+            param_row(ui, app, n, true);
+        }
+    });
 }
 
 fn accel(ui: &mut Ui, app: &mut MpApp) {
@@ -384,33 +529,49 @@ fn esc(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn flight_modes(ui: &mut Ui, app: &mut MpApp) {
+    let vt = app.snap.vehicle.vehicle_type;
     common::section(ui, "Flight Modes");
-    let ch = app.params.value("FLTMODE_CH").unwrap_or(5.0) as usize;
+    let Some((prefix, ch_param)) = vt.mode_param_prefix() else {
+        ui.label("ArduSub selects modes with joystick buttons (BTNn_FUNCTION). See Joystick.");
+        if ui.button("Open Joystick setup").clicked() {
+            app.setup.page = SetupPage::Joystick;
+        }
+        return;
+    };
+    let ch = app.params.value(ch_param).unwrap_or(if vt == VehicleType::Copter { 5.0 } else { 8.0 }) as usize;
     let pwm = app.snap.vehicle.rc_in.get(ch.saturating_sub(1)).copied().unwrap_or(0);
     let slot = flight_mode_slot(pwm);
     ui.label(format!("Current mode: {}    Mode channel {} PWM: {}", app.snap.vehicle.mode, ch, pwm));
+    egui::Grid::new("fm_ch").num_columns(3).show(ui, |ui| param_row(ui, app, ch_param, true));
     let ranges = ["0–1230", "1231–1360", "1361–1490", "1491–1620", "1621–1749", "1750+"];
+    let simple_modes = vt.is_copter_like();
     let simple = app.params.value("SIMPLE").unwrap_or(0.0) as u32;
     let ssimple = app.params.value("SUPER_SIMPLE").unwrap_or(0.0) as u32;
     egui::Grid::new("fm").num_columns(5).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
         for (i, range) in ranges.iter().enumerate() {
             let active = i == slot;
             ui.label(RichText::new(format!("Flight Mode {}", i + 1)).strong().color(if active { MP_GREEN } else { Color32::WHITE }));
-            super::config::param_widget(ui, app, &format!("FLTMODE{}", i + 1), true);
-            let mut s = simple & (1 << i) != 0;
-            if ui.checkbox(&mut s, "Simple").changed() {
-                let v = if s { simple | (1 << i) } else { simple & !(1 << i) };
-                app.send(Command::SetParam { name: "SIMPLE".into(), value: v as f64 });
-            }
-            let mut ss = ssimple & (1 << i) != 0;
-            if ui.checkbox(&mut ss, "Super Simple").changed() {
-                let v = if ss { ssimple | (1 << i) } else { ssimple & !(1 << i) };
-                app.send(Command::SetParam { name: "SUPER_SIMPLE".into(), value: v as f64 });
+            super::config::param_widget(ui, app, &format!("{prefix}{}", i + 1), true);
+            if simple_modes {
+                let mut s = simple & (1 << i) != 0;
+                if ui.checkbox(&mut s, "Simple").changed() {
+                    let v = if s { simple | (1 << i) } else { simple & !(1 << i) };
+                    app.send(Command::SetParam { name: "SIMPLE".into(), value: v as f64 });
+                }
+                let mut ss = ssimple & (1 << i) != 0;
+                if ui.checkbox(&mut ss, "Super Simple").changed() {
+                    let v = if ss { ssimple | (1 << i) } else { ssimple & !(1 << i) };
+                    app.send(Command::SetParam { name: "SUPER_SIMPLE".into(), value: v as f64 });
+                }
+            } else {
+                ui.label("");
+                ui.label("");
             }
             ui.label(RichText::new(format!("PWM {}", range)).color(if active { MP_GREEN } else { MUTED }));
             ui.end_row();
         }
     });
+    ui.label(RichText::new(format!("Available {} modes: {}", vt.label(), vt.modes().join(", "))).color(MUTED));
 }
 
 fn failsafe(ui: &mut Ui, app: &mut MpApp) {
@@ -496,8 +657,10 @@ fn serial(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn motor_test(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Motor Test");
-    ui.label(RichText::new("⚠ Remove propellers before testing motors.").color(BAD).strong());
+    let layout = current_layout(app);
+    let seq = layout.test_sequence();
+    common::section(ui, &format!("Motor Test — {} ({} outputs)", layout.title(), seq.len()));
+    ui.label(RichText::new("⚠ Remove propellers before testing motors. The vehicle must be disarmed.").color(BAD).strong());
     ui.horizontal(|ui| {
         ui.label("Throttle");
         ui.add(egui::Slider::new(&mut app.setup.motor_throttle, 0.0..=100.0).suffix(" %"));
@@ -505,18 +668,44 @@ fn motor_test(ui: &mut Ui, app: &mut MpApp) {
         ui.add(egui::DragValue::new(&mut app.setup.motor_duration).range(0.5..=10.0).suffix(" s"));
     });
     let (t, d) = (app.setup.motor_throttle, app.setup.motor_duration);
-    ui.horizontal(|ui| {
-        for m in 1..=4u8 {
-            if common::action_button(ui, &format!("Test motor {}", (b'A' + m - 1) as char)).clicked() {
-                app.send(Command::MotorTest { motor: m, throttle_pct: t, duration_s: d });
+    let mut hover = None;
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            for m in &seq {
+                let label = format!("Test motor {}  (output {}{})", m.letter(), m.number, match m.rotation {
+                    frames::Rotation::Cw => ", CW",
+                    frames::Rotation::Ccw => ", CCW",
+                    frames::Rotation::None => "",
+                });
+                let r = ui.add_sized([230.0, 26.0], egui::Button::new(label));
+                if r.hovered() {
+                    hover = Some(m.number);
+                }
+                if r.clicked() {
+                    app.send(Command::MotorTest { motor: m.test_order, throttle_pct: t, duration_s: d, count: 1 });
+                }
             }
-        }
-        if ui.button("Test all in sequence").clicked() {
-            for m in 1..=4u8 {
-                app.send(Command::MotorTest { motor: m, throttle_pct: t, duration_s: d });
+            ui.add_space(6.0);
+            let n = seq.len() as u8;
+            if common::action_button(ui, "Test all motors").clicked() {
+                for m in &seq {
+                    app.send(Command::MotorTest { motor: m.test_order, throttle_pct: t, duration_s: d, count: 1 });
+                }
             }
-        }
+            if common::action_button(ui, "Test all in sequence").clicked() {
+                app.send(Command::MotorTest { motor: 1, throttle_pct: t, duration_s: d, count: n });
+            }
+            if ui.add_sized([230.0, 30.0], egui::Button::new(RichText::new("■ Stop all motors").strong().color(Color32::WHITE)).fill(BAD)).clicked() {
+                app.send(Command::MotorTestStopAll);
+            }
+        });
+        let (rect, _) = ui.allocate_exact_size(vec2(300.0, 300.0), Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 8.0, common::DARKER);
+        frame_view::draw_layout(&p, rect.shrink(10.0), layout, hover.or(app.setup.motor_hover));
     });
+    app.setup.motor_hover = hover;
+    frame_view::legend(ui);
     let msg = app.snap.calibration.motor_test_message.clone();
     if !msg.is_empty() {
         ui.label(RichText::new(format!("{} {msg}", check_icon(CheckState::Running))).color(common::INFO));
@@ -540,8 +729,21 @@ mod tests {
     }
 
     #[test]
-    fn page_lists_cover_everything() {
-        assert_eq!(SetupPage::MANDATORY.len() + SetupPage::OPTIONAL.len(), 17);
-        assert_eq!(SetupPage::MotorTest.label(), "Motor Test");
+    fn pages_per_vehicle() {
+        for vt in VehicleType::ALL {
+            let (m, o) = SetupPage::pages_for(vt);
+            assert!(m.contains(&SetupPage::Frame) && o.contains(&SetupPage::MotorTest), "{vt:?}");
+            let mut all: Vec<_> = m.iter().chain(o.iter()).collect();
+            let n = all.len();
+            all.dedup();
+            assert_eq!(all.len(), n, "duplicate page for {vt:?}");
+        }
+        assert!(SetupPage::Esc.available_for(VehicleType::Copter));
+        assert!(!SetupPage::Esc.available_for(VehicleType::Plane));
+        assert!(SetupPage::HeliSetup.available_for(VehicleType::Heli));
+        assert!(!SetupPage::HeliSetup.available_for(VehicleType::Copter));
+        assert!(!SetupPage::FlightModes.available_for(VehicleType::Sub));
+        assert!(SetupPage::Joystick.available_for(VehicleType::Sub));
+        assert!(SetupPage::ALL.iter().all(|p| VehicleType::ALL.iter().any(|vt| p.available_for(*vt))));
     }
 }

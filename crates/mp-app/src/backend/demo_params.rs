@@ -1,7 +1,7 @@
 //! A realistic ArduCopter parameter table with metadata for the demo backend. Values and
 //! descriptions follow ArduPilot's parameter documentation (apm.pdef.xml).
 
-use super::{ParamEntry, ParamMeta};
+use super::{ParamEntry, ParamMeta, VehicleType};
 
 struct P {
     name: String,
@@ -81,30 +81,6 @@ const SRC_YAW: &[(f64, &str)] = &[
     (8.0, "GSF"),
 ];
 
-pub const COPTER_MODES: &[(f64, &str)] = &[
-    (0.0, "Stabilize"),
-    (1.0, "Acro"),
-    (2.0, "AltHold"),
-    (3.0, "Auto"),
-    (4.0, "Guided"),
-    (5.0, "Loiter"),
-    (6.0, "RTL"),
-    (7.0, "Circle"),
-    (9.0, "Land"),
-    (11.0, "Drift"),
-    (13.0, "Sport"),
-    (14.0, "Flip"),
-    (15.0, "AutoTune"),
-    (16.0, "PosHold"),
-    (17.0, "Brake"),
-    (18.0, "Throw"),
-    (19.0, "Avoid_ADSB"),
-    (20.0, "Guided_NoGPS"),
-    (21.0, "Smart_RTL"),
-    (22.0, "FlowHold"),
-    (23.0, "Follow"),
-    (24.0, "ZigZag"),
-];
 
 const SERIAL_PROTOCOLS: &[(f64, &str)] = &[
     (-1.0, "None"),
@@ -163,6 +139,13 @@ const SERVO_FUNCTIONS: &[(f64, &str)] = &[
     (38.0, "Motor6"),
     (39.0, "Motor7"),
     (40.0, "Motor8"),
+    (4.0, "Aileron"),
+    (19.0, "Elevator"),
+    (21.0, "Rudder"),
+    (26.0, "GroundSteering"),
+    (70.0, "Throttle"),
+    (73.0, "ThrottleLeft"),
+    (74.0, "ThrottleRight"),
     (51.0, "RCIN1"),
     (52.0, "RCIN2"),
     (53.0, "RCIN3"),
@@ -311,7 +294,7 @@ fn build() -> Vec<P> {
     // --- Flight modes
     for i in 1..=6usize {
         let def = [0.0, 2.0, 5.0, 3.0, 6.0, 9.0][i - 1];
-        v.push(p(&format!("FLTMODE{i}"), def, &format!("Flight Mode {i}"), &format!("Flight mode when pwm of Flightmode channel (FLTMODE_CH) is in slot {i}")).values(COPTER_MODES));
+        v.push(p(&format!("FLTMODE{i}"), def, &format!("Flight Mode {i}"), &format!("Flight mode when pwm of Flightmode channel (FLTMODE_CH) is in slot {i}")).values(&modes(VehicleType::Copter)));
     }
     v.push(p("FLTMODE_CH", 5.0, "Flightmode channel", "RC Channel to use for flight mode control").values(&[(0.0, "Disabled"), (5.0, "Channel5"), (6.0, "Channel6"), (7.0, "Channel7"), (8.0, "Channel8"), (9.0, "Channel9"), (10.0, "Channel 10")]).adv());
     v.push(p("SIMPLE", 0.0, "Simple mode bitmask", "Bitmask which holds which flight modes use simple heading mode (eg bit 0 = 1 means Flight Mode 0 uses simple mode)").bits(&[(0, "Mode1"), (1, "Mode2"), (2, "Mode3"), (3, "Mode4"), (4, "Mode5"), (5, "Mode6")]));
@@ -560,9 +543,206 @@ fn build() -> Vec<P> {
     v
 }
 
-/// Build the full demo parameter table, sorted by name, duplicates removed.
+fn modes(vt: VehicleType) -> Vec<(f64, &'static str)> {
+    vt.mode_table().iter().map(|(n, s)| (*n as f64, *s)).collect()
+}
+
+/// Parameter groups that only exist on multicopters.
+const COPTER_ONLY: [&str; 16] = ["ATC_", "PSC_", "MOT_", "WPNAV_", "LOIT_", "PILOT_", "FRAME_", "LAND_", "ACRO_", "CIRCLE_", "RTL_", "FLTMODE", "SIMPLE", "SUPER_SIMPLE", "TUNE", "FS_"];
+
+fn set(v: &mut [P], name: &str, value: f64) {
+    for x in v.iter_mut().filter(|x| x.name == name) {
+        x.value = value;
+        x.meta.default = Some(value);
+    }
+}
+
+fn mode_slots(v: &mut Vec<P>, vt: VehicleType, prefix: &str, ch_name: &str, ch: f64, defaults: [f64; 6]) {
+    let mv = modes(vt);
+    for (i, def) in defaults.iter().enumerate() {
+        let n = i + 1;
+        v.push(p(&format!("{prefix}{n}"), *def, &format!("Mode {n}"), &format!("Flight mode for switch position {n} of {ch_name}")).values(&mv));
+    }
+    v.push(p(ch_name, ch, "Mode channel", "RC Channel to use for driving mode control").values(&[(0.0, "Disabled"), (5.0, "Channel5"), (6.0, "Channel6"), (7.0, "Channel7"), (8.0, "Channel8")]).adv());
+}
+
+fn heli(v: &mut Vec<P>) {
+    set(v, "FRAME_CLASS", 6.0);
+    v.push(p("H_SW_TYPE", 3.0, "Swashplate Type", "H3 is generic, three-servo only. H3_120/H3_140 plates have Motor1 left side, Motor2 right side, Motor3 elevator in rear.").values(&[(0.0, "H3 Generic"), (1.0, "H1 non-CCPM"), (2.0, "H3_140"), (3.0, "H3_120"), (4.0, "H4_90"), (5.0, "H4_45")]));
+    v.push(p("H_COL_MIN", 1250.0, "Minimum Collective Pitch", "Lowest possible servo position in PWM microseconds for the swashplate").units("PWM").range(1000.0, 2000.0));
+    v.push(p("H_COL_MAX", 1750.0, "Maximum Collective Pitch", "Highest possible servo position in PWM microseconds for the swashplate").units("PWM").range(1000.0, 2000.0));
+    v.push(p("H_COL_HOVER", 0.5, "Collective Hover Value", "Collective needed to hover expressed as a number from 0 to 1").range(0.3, 0.8));
+    v.push(p("H_CYC_MAX", 2500.0, "Maximum Cyclic Pitch Angle", "Maximum cyclic pitch angle of the swash plate").units("cdeg").range(0.0, 4500.0));
+    v.push(p("H_RSC_MODE", 2.0, "Rotor Speed Control Mode", "Selects the type of rotor speed control used").values(&[(1.0, "RC Passthrough"), (2.0, "External Gov SetPoint"), (3.0, "Throttle Curve"), (4.0, "Governor")]));
+    v.push(p("H_RSC_SETPOINT", 70.0, "External Motor Governor Setpoint", "Throttle (HeliRSC Servo) output in percent to the external motor governor").units("%").range(0.0, 100.0));
+    v.push(p("H_RSC_RUNUP_TIME", 10.0, "Rotor Runup Time", "Actual time in seconds for the main rotor to reach full speed").units("s").range(0.0, 60.0));
+    v.push(p("H_RSC_RAMP_TIME", 1.0, "Throttle Ramp Time", "Time in seconds for throttle to ramp from ground idle to flight idle throttle setting").units("s").range(0.0, 60.0));
+    v.push(p("H_TAIL_TYPE", 0.0, "Tail Type", "Tail type selection").values(&[(0.0, "Servo only"), (1.0, "Servo with ExtGyro"), (2.0, "DirectDrive VarPitch"), (3.0, "DirectDrive FixedPitch CW"), (4.0, "DirectDrive FixedPitch CCW")]));
+    v.push(p("H_SV_MAN", 0.0, "Manual Servo Mode", "Manual servo override for swash set-up").values(&[(0.0, "Disabled"), (1.0, "Passthrough"), (2.0, "Max collective"), (3.0, "Mid collective"), (4.0, "Min collective")]));
+    v.push(p("H_GYR_GAIN", 350.0, "External Gyro Gain", "PWM in microseconds sent to external gyro on ch7 when tail type is Servo w/ ExtGyro").units("PWM").range(0.0, 1000.0));
+}
+
+fn plane(v: &mut Vec<P>, quad: bool) {
+    let vt = if quad { VehicleType::QuadPlane } else { VehicleType::Plane };
+    mode_slots(v, vt, "FLTMODE", "FLTMODE_CH", 8.0, [10.0, 11.0, 12.0, 5.0, 2.0, 0.0]);
+    let tecs: [(&str, f64, &str, &str, &str, f64, f64); 10] = [
+        ("TECS_CLMB_MAX", 5.0, "Maximum Climb Rate", "Maximum demanded climb rate. Do not set higher than the climb speed at THR_MAX at TRIM_ARSPD_CM.", "m/s", 0.1, 20.0),
+        ("TECS_SINK_MIN", 2.0, "Minimum Sink Rate", "Minimum sink rate when at THR_MIN and TRIM_ARSPD_CM.", "m/s", 0.1, 10.0),
+        ("TECS_SINK_MAX", 5.0, "Maximum Descent Rate", "Maximum demanded descent rate.", "m/s", 0.0, 20.0),
+        ("TECS_TIME_CONST", 5.0, "Controller time constant", "Time constant of the TECS control algorithm. Smaller values make it faster to respond.", "s", 3.0, 10.0),
+        ("TECS_THR_DAMP", 0.5, "Controller throttle damping", "Damping gain for throttle demand loop.", "", 0.1, 1.0),
+        ("TECS_INTEG_GAIN", 0.1, "Controller integrator", "Integrator gain to trim out long-term speed and height errors.", "", 0.0, 0.5),
+        ("TECS_PTCH_DAMP", 0.3, "Controller pitch damping", "Damping gain for pitch control from TECS control.", "", 0.1, 1.0),
+        ("TECS_SPDWEIGHT", 1.0, "Weighting applied to speed control", "Mixing of pitch and throttle correction for height and airspeed errors.", "", 0.0, 2.0),
+        ("TECS_PITCH_MAX", 15.0, "Maximum pitch in auto flight", "Overrides LIM_PITCH_MAX in automatic throttle modes.", "deg", 0.0, 45.0),
+        ("TECS_PITCH_MIN", -15.0, "Minimum pitch in auto flight", "Overrides LIM_PITCH_MIN in automatic throttle modes.", "deg", -45.0, 0.0),
+    ];
+    for (n, val, d, desc, u, lo, hi) in tecs {
+        v.push(p(n, val, d, desc).units(u).range(lo, hi));
+    }
+    v.push(p("NAVL1_PERIOD", 17.0, "L1 control period", "Period in seconds of L1 tracking loop. Must be increased for slower aircraft.", ).units("s").range(1.0, 60.0).inc(1.0));
+    v.push(p("NAVL1_DAMPING", 0.75, "L1 control damping ratio", "Damping ratio for L1 control.").range(0.6, 1.0).inc(0.05));
+    v.push(p("NAVL1_XTRACK_I", 0.02, "L1 control crosstrack integrator gain", "Crosstrack error integrator gain.").range(0.0, 0.1));
+    for (axis, pre) in [("Roll", "RLL_RATE"), ("Pitch", "PTCH_RATE")] {
+        v.push(p(&format!("{pre}_P"), 0.08, &format!("{axis} axis rate controller P gain"), "Converts the difference between desired and actual rate into a motor speed output").range(0.0, 0.35));
+        v.push(p(&format!("{pre}_I"), 0.15, &format!("{axis} axis rate controller I gain"), "Corrects long-term difference in desired and actual rate").range(0.0, 0.6));
+        v.push(p(&format!("{pre}_D"), 0.003, &format!("{axis} axis rate controller D gain"), "Compensates for short-term change in desired and actual rate").range(0.0, 0.03));
+        v.push(p(&format!("{pre}_FF"), 0.35, &format!("{axis} axis rate controller feed forward"), "Feed forward from desired rate to output").range(0.0, 3.0));
+        v.push(p(&format!("{pre}_IMAX"), 0.666, &format!("{axis} axis rate controller I gain maximum"), "Constrains the maximum output of the I term").range(0.0, 1.0));
+    }
+    v.push(p("RLL2SRV_TCONST", 0.5, "Roll Time Constant", "Time constant in seconds from demanded to achieved roll angle.").units("s").range(0.4, 1.0));
+    v.push(p("PTCH2SRV_TCONST", 0.5, "Pitch Time Constant", "Time constant in seconds from demanded to achieved pitch angle.").units("s").range(0.4, 1.0));
+    v.push(p("YAW2SRV_DAMP", 0.0, "Yaw damping", "Gain from yaw rate to rudder.").range(0.0, 2.0));
+    v.push(p("ARSPD_FBW_MIN", 9.0, "Minimum Airspeed", "Minimum airspeed demanded in automatic throttle modes.").units("m/s").range(5.0, 100.0));
+    v.push(p("ARSPD_FBW_MAX", 22.0, "Maximum Airspeed", "Maximum airspeed demanded in automatic throttle modes.").units("m/s").range(5.0, 100.0));
+    v.push(p("TRIM_ARSPD_CM", 1200.0, "Target airspeed", "Target airspeed in cm/s in automatic throttle modes.").units("cm/s"));
+    v.push(p("TRIM_THROTTLE", 45.0, "Throttle cruise percentage", "Target percentage of throttle to apply for normal flight").units("%").range(0.0, 100.0));
+    v.push(p("THR_MAX", 100.0, "Maximum Throttle", "Maximum throttle percentage used in all modes except manual").units("%").range(0.0, 100.0));
+    v.push(p("THR_MIN", 0.0, "Minimum Throttle", "Minimum throttle percentage used in all modes except manual").units("%").range(-100.0, 100.0));
+    v.push(p("LIM_ROLL_CD", 4500.0, "Maximum Bank Angle", "Maximum bank angle commanded in modes with stabilized limits.").units("cdeg").range(0.0, 9000.0));
+    v.push(p("LIM_PITCH_MAX", 2000.0, "Maximum Pitch Angle", "Maximum pitch up angle commanded in modes with stabilized limits.").units("cdeg").range(0.0, 9000.0));
+    v.push(p("LIM_PITCH_MIN", -2500.0, "Minimum Pitch Angle", "Maximum pitch down angle commanded in modes with stabilized limits").units("cdeg").range(-9000.0, 0.0));
+    v.push(p("THR_FAILSAFE", 1.0, "Throttle and RC Failsafe Enable", "Enables failsafe on throttle PWM below THR_FS_VALUE").values(&[(0.0, "Disabled"), (1.0, "Enabled"), (2.0, "EnabledNoFailsafe")]));
+    v.push(p("THR_FS_VALUE", 950.0, "Throttle Failsafe Value", "PWM level on the throttle channel below which failsafe triggers").units("PWM").range(925.0, 2200.0));
+    v.push(p("FS_SHORT_ACTN", 0.0, "Short failsafe action", "Action on short (1.5 s) failsafe").values(&[(0.0, "CIRCLE/no change"), (1.0, "CIRCLE"), (2.0, "FBWA at zero throttle"), (3.0, "Disable"), (4.0, "FBWB")]));
+    v.push(p("FS_LONG_ACTN", 1.0, "Long failsafe action", "Action on long failsafe").values(&[(0.0, "Continue"), (1.0, "ReturnToLaunch"), (2.0, "Glide"), (3.0, "Deploy Parachute"), (4.0, "Auto")]));
+    v.push(p("FS_LONG_TIMEOUT", 5.0, "Long failsafe timeout", "Seconds of lost RC/GCS before long failsafe").units("s").range(1.0, 300.0));
+    v.push(p("ALT_HOLD_RTL", 10000.0, "RTL altitude", "Target altitude above home for RTL mode").units("cm"));
+    v.push(p("WP_RADIUS", 90.0, "Waypoint Radius", "Distance from a waypoint at which it is considered reached").units("m").range(1.0, 32767.0));
+    v.push(p("WP_LOITER_RAD", 60.0, "Waypoint Loiter Radius", "Radius used for loiter waypoints and Loiter mode").units("m").range(-32767.0, 32767.0));
+    for (n, f) in [(1, 4.0), (2, 19.0), (3, 70.0), (4, 21.0)] {
+        set(v, &format!("SERVO{n}_FUNCTION"), f);
+    }
+    if quad {
+        v.push(p("Q_ENABLE", 1.0, "Enable QuadPlane", "Enables QuadPlane functionality").values(&[(0.0, "Disable"), (1.0, "Enable"), (2.0, "Enable VTOL AUTO")]).reboot());
+        v.push(p("Q_FRAME_CLASS", 1.0, "Frame Class", "Controls major frame class for multicopter component").values(&[(1.0, "Quad"), (2.0, "Hexa"), (3.0, "Octa"), (4.0, "OctaQuad"), (5.0, "Y6"), (7.0, "Tri"), (10.0, "Tailsitter"), (12.0, "DodecaHexa"), (14.0, "Deca")]).reboot());
+        v.push(p("Q_FRAME_TYPE", 1.0, "Frame Type (+, X or V)", "Controls motor mixing for multicopter component").values(&[(0.0, "Plus"), (1.0, "X"), (2.0, "V"), (3.0, "H"), (10.0, "Y6B"), (11.0, "Y6F"), (12.0, "BetaFlightX"), (13.0, "DJIX"), (14.0, "ClockwiseX")]).reboot());
+        v.push(p("Q_ASSIST_SPEED", 12.0, "Quadplane assistance speed", "Airspeed below which the VTOL motors assist").units("m/s").range(0.0, 100.0));
+        v.push(p("Q_TRANSITION_MS", 5000.0, "Transition time", "Transition time from VTOL to forward flight").units("ms").range(500.0, 30000.0));
+        v.push(p("Q_RTL_MODE", 0.0, "VTOL RTL mode", "Use QRTL instead of RTL").values(&[(0.0, "Disabled"), (1.0, "Enabled"), (2.0, "VTOL approach"), (3.0, "QRTL Always")]));
+        v.push(p("Q_M_SPIN_MIN", 0.15, "Motor Spin minimum", "Point at which the thrust starts expressed as a number from 0 to 1").range(0.0, 0.3));
+        v.push(p("Q_A_RAT_RLL_P", 0.25, "Q Roll axis rate controller P gain", "VTOL roll rate P").range(0.01, 0.5));
+        v.push(p("Q_A_RAT_PIT_P", 0.25, "Q Pitch axis rate controller P gain", "VTOL pitch rate P").range(0.01, 0.5));
+        for n in 5..=8 {
+            set(v, &format!("SERVO{n}_FUNCTION"), 28.0 + n as f64);
+        }
+    }
+}
+
+fn rover(v: &mut Vec<P>) {
+    mode_slots(v, VehicleType::Rover, "MODE", "MODE_CH", 8.0, [0.0, 10.0, 11.0, 4.0, 3.0, 15.0]);
+    v.push(p("FRAME_CLASS", 1.0, "Frame Class", "Frame Class").values(&[(0.0, "Undefined"), (1.0, "Rover"), (2.0, "Boat"), (3.0, "BalanceBot")]).reboot());
+    for (n, val, d, desc, lo, hi) in [
+        ("ATC_STR_RAT_P", 0.2, "Steering control rate P gain", "Converts the turn rate error (in radians/sec) to a steering control output", 0.0, 2.0),
+        ("ATC_STR_RAT_I", 0.2, "Steering control I gain", "Corrects long term error between the desired turn rate and actual", 0.0, 2.0),
+        ("ATC_STR_RAT_D", 0.0, "Steering control D gain", "Compensates for short-term change in desired turn rate vs actual", 0.0, 0.4),
+        ("ATC_STR_RAT_FF", 0.2, "Steering control feed forward", "Steering control feed forward", 0.0, 3.0),
+        ("ATC_STR_RAT_MAX", 120.0, "Steering control rotation rate maximum", "Rotation rate maximum in deg/s", 0.0, 1000.0),
+        ("ATC_STR_ACC_MAX", 120.0, "Steering control angular acceleration maximum", "Angular acceleration maximum in deg/s/s", 0.0, 1000.0),
+        ("ATC_SPEED_P", 0.2, "Speed control P gain", "Converts the error between the desired speed (in m/s) and actual speed to a motor output", 0.01, 2.0),
+        ("ATC_SPEED_I", 0.2, "Speed control I gain", "Corrects long-term error between the desired speed and actual speed", 0.0, 2.0),
+        ("ATC_SPEED_D", 0.0, "Speed control D gain", "Compensates for short-term change in desired speed vs actual", 0.0, 0.4),
+        ("ATC_ACCEL_MAX", 1.0, "Speed control acceleration maximum", "Speed control acceleration (and deceleration) maximum in m/s/s", 0.0, 10.0),
+        ("CRUISE_SPEED", 2.0, "Target cruise speed in auto modes", "The target speed in auto missions", 0.0, 100.0),
+        ("CRUISE_THROTTLE", 50.0, "Base throttle percentage in auto", "The base throttle percentage to use in auto mode", 0.0, 100.0),
+        ("WP_SPEED", 2.0, "Waypoint speed default", "Default waypoint speed (0 = use CRUISE_SPEED)", 0.0, 100.0),
+        ("WP_RADIUS", 2.0, "Waypoint radius", "The distance in meters from a waypoint when we consider the waypoint has been reached", 0.0, 100.0),
+        ("TURN_MAX_G", 0.6, "Turning maximum G force", "The maximum turning acceleration (in units of gravities)", 0.1, 10.0),
+        ("PIVOT_TURN_ANGLE", 60.0, "Pivot turn angle", "Navigation angle threshold in degrees to switch to pivot steering", 0.0, 360.0),
+        ("MOT_THR_MIN", 0.0, "Throttle minimum", "Throttle minimum percentage the autopilot will apply", 0.0, 20.0),
+        ("MOT_THR_MAX", 100.0, "Throttle maximum", "Throttle maximum percentage the autopilot will apply", 30.0, 100.0),
+        ("MOT_SLEWRATE", 100.0, "Throttle slew rate", "Throttle slew rate as a percentage of total range per second", 0.0, 1000.0),
+        ("FS_TIMEOUT", 1.5, "Failsafe timeout", "How long a failsafe event needs to persist before triggering", 1.0, 100.0),
+    ] {
+        v.push(p(n, val, d, desc).range(lo, hi));
+    }
+    v.push(p("FS_ACTION", 2.0, "Failsafe Action", "What to do on a failsafe event").values(&[(0.0, "Nothing"), (1.0, "RTL"), (2.0, "Hold"), (3.0, "SmartRTL or RTL"), (4.0, "SmartRTL or Hold")]));
+    v.push(p("FS_THR_ENABLE", 1.0, "Throttle Failsafe Enable", "Throttle failsafe").values(&[(0.0, "Disabled"), (1.0, "Enabled"), (2.0, "Enabled Continue with Mission in Auto")]));
+    v.push(p("NAVL1_PERIOD", 8.0, "L1 control period", "Period in seconds of L1 tracking loop").units("s").range(1.0, 60.0));
+    set(v, "SERVO1_FUNCTION", 26.0);
+    set(v, "SERVO3_FUNCTION", 70.0);
+    set(v, "SERVO2_FUNCTION", 0.0);
+    set(v, "SERVO4_FUNCTION", 0.0);
+}
+
+const SUB_BTN: &[(f64, &str)] = &[
+    (0.0, "Disabled"), (1.0, "shift"), (2.0, "arm_toggle"), (3.0, "arm"), (4.0, "disarm"), (5.0, "mode_manual"), (6.0, "mode_stabilize"),
+    (7.0, "mode_depth_hold"), (8.0, "mode_poshold"), (9.0, "mode_auto"), (10.0, "mode_circle"), (11.0, "mode_guided"), (12.0, "mode_acro"),
+    (21.0, "mount_center"), (22.0, "mount_tilt_up"), (23.0, "mount_tilt_down"), (31.0, "lights1_cycle"), (32.0, "lights1_brighter"),
+    (33.0, "lights1_dimmer"), (42.0, "gain_toggle"), (43.0, "gain_inc"), (44.0, "gain_dec"), (48.0, "input_hold_toggle"), (51.0, "relay_1_on"), (52.0, "relay_1_off"),
+];
+
+fn sub(v: &mut Vec<P>) {
+    v.push(p("FRAME_CONFIG", 1.0, "Frame configuration", "Set this parameter according to your vehicle/motor configuration").values(&[(0.0, "BlueROV1"), (1.0, "Vectored"), (2.0, "Vectored_6DOF"), (3.0, "Vectored_6DOF_90"), (4.0, "SimpleROV-3"), (5.0, "SimpleROV-4"), (6.0, "SimpleROV-5"), (7.0, "Custom")]).reboot());
+    v.push(p("JS_GAIN_DEFAULT", 0.5, "Default gain at boot", "Default gain at boot, must be in range [JS_GAIN_MIN , JS_GAIN_MAX]").range(0.1, 1.0));
+    v.push(p("JS_GAIN_MAX", 1.0, "Maximum joystick gain", "Maximum joystick gain").range(0.2, 1.0));
+    v.push(p("JS_GAIN_MIN", 0.25, "Minimum joystick gain", "Minimum joystick gain").range(0.1, 0.8));
+    v.push(p("JS_GAIN_STEPS", 4.0, "Gain steps", "Controls the number of steps between minimum and maximum joystick gain").range(1.0, 10.0));
+    v.push(p("JS_LIGHTS_STEPS", 8.0, "Lights brightness steps", "Number of steps in brightness between minimum and maximum brightness").range(1.0, 10.0));
+    v.push(p("JS_THR_GAIN", 1.0, "Throttle gain scalar", "Scalar for gain on the throttle channel").range(0.5, 4.0));
+    v.push(p("JS_CAM_TILT_STEP", 50.0, "Camera tilt step size", "Size of PWM increment on camera tilt servo").units("PWM").range(30.0, 400.0));
+    v.push(p("SURFACE_DEPTH", -10.0, "Depth reading at surface", "The depth the external pressure sensor will read when the vehicle is considered at the surface").units("cm").range(-100.0, 0.0));
+    v.push(p("FS_LEAK_ENABLE", 1.0, "Leak Failsafe Enable", "Controls what action to take if a leak is detected.").values(&[(0.0, "Disabled"), (1.0, "Warn only"), (2.0, "Enter SURFACE mode")]));
+    v.push(p("FS_PRESS_ENABLE", 0.0, "Internal Pressure Failsafe Enable", "Controls what action to take if internal pressure exceeds FS_PRESS_MAX").values(&[(0.0, "Disabled"), (1.0, "Warn only")]));
+    v.push(p("FS_PILOT_INPUT", 1.0, "Pilot input failsafe action", "Action to take on loss of pilot input").values(&[(0.0, "Disabled"), (1.0, "Warn Only"), (2.0, "Disarm")]));
+    let defaults = [0.0, 6.0, 8.0, 7.0, 0.0, 0.0, 0.0, 0.0, 0.0, 22.0, 23.0, 21.0, 42.0, 43.0, 44.0, 31.0];
+    for (i, d) in defaults.iter().enumerate() {
+        v.push(p(&format!("BTN{i}_FUNCTION"), *d, &format!("Function for button {i}"), "Set to 0 to disable or choose a function").values(SUB_BTN));
+        v.push(p(&format!("BTN{i}_SFUNCTION"), 0.0, &format!("Function for button {i} when shift is pressed"), "Set to 0 to disable or choose a function").values(SUB_BTN).adv());
+    }
+    for n in 1..=8 {
+        set(v, &format!("SERVO{n}_FUNCTION"), 32.0 + n as f64);
+    }
+}
+
+/// Parameter table for a vehicle type (sorted, unique).
+pub fn demo_params_for(vt: VehicleType) -> Vec<ParamEntry> {
+    let mut v = build();
+    match vt {
+        VehicleType::Copter => {}
+        VehicleType::Heli => heli(&mut v),
+        VehicleType::Plane | VehicleType::QuadPlane | VehicleType::Rover => {
+            v.retain(|p| !COPTER_ONLY.iter().any(|pre| p.name.starts_with(pre)));
+            match vt {
+                VehicleType::Rover => rover(&mut v),
+                _ => plane(&mut v, vt == VehicleType::QuadPlane),
+            }
+        }
+        VehicleType::Sub => {
+            v.retain(|p| !["FRAME_", "FLTMODE", "SIMPLE", "SUPER_SIMPLE", "LAND_", "TUNE", "ACRO_"].iter().any(|pre| p.name.starts_with(pre)));
+            sub(&mut v);
+        }
+    }
+    finish(v)
+}
+
+/// Build the full demo parameter table (ArduCopter), sorted by name, duplicates removed.
 pub fn demo_params() -> Vec<ParamEntry> {
-    let mut out: Vec<ParamEntry> = build()
+    demo_params_for(VehicleType::Copter)
+}
+
+fn finish(v: Vec<P>) -> Vec<ParamEntry> {
+    let mut out: Vec<ParamEntry> = v
         .into_iter()
         .map(|p| ParamEntry { name: p.name, value: p.value, meta: p.meta })
         .collect();
@@ -591,6 +771,29 @@ mod tests {
                 let e = p.iter().find(|e| e.name == name).unwrap();
                 assert!(!e.meta.values.is_empty(), "{name}");
             }
+        }
+    }
+
+    #[test]
+    fn per_vehicle_tables() {
+        let names = |vt| demo_params_for(vt).into_iter().map(|e| e.name).collect::<Vec<_>>();
+        let plane = names(VehicleType::Plane);
+        assert!(plane.iter().any(|n| n == "TECS_CLMB_MAX"));
+        assert!(!plane.iter().any(|n| n.starts_with("ATC_RAT")));
+        assert!(plane.iter().any(|n| n == "FLTMODE6"));
+        let qp = names(VehicleType::QuadPlane);
+        assert!(qp.iter().any(|n| n == "Q_FRAME_CLASS"));
+        let rover = names(VehicleType::Rover);
+        assert!(rover.iter().any(|n| n == "ATC_STR_RAT_P") && rover.iter().any(|n| n == "MODE1"));
+        assert!(!rover.iter().any(|n| n == "FLTMODE1"));
+        let sub = names(VehicleType::Sub);
+        assert!(sub.iter().any(|n| n == "BTN15_FUNCTION") && sub.iter().any(|n| n == "FRAME_CONFIG"));
+        assert!(!sub.iter().any(|n| n == "FRAME_CLASS"));
+        let heli = demo_params_for(VehicleType::Heli);
+        assert_eq!(heli.iter().find(|e| e.name == "FRAME_CLASS").map(|e| e.value), Some(6.0));
+        for vt in VehicleType::ALL {
+            let t = demo_params_for(vt);
+            assert!(t.windows(2).all(|w| w[0].name < w[1].name));
         }
     }
 

@@ -113,7 +113,8 @@ fn data_lower_tabs_render() {
 fn setup_pages_render() {
     let mut h = Harness::connected();
     h.app.tab = Tab::Setup;
-    for p in setup::SetupPage::MANDATORY.into_iter().chain(setup::SetupPage::OPTIONAL) {
+    let (m, o) = setup::SetupPage::pages_for(h.app.snap.vehicle.vehicle_type);
+    for p in m.into_iter().chain(o) {
         h.app.setup.page = p;
         h.frames(2);
     }

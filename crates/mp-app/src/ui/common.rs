@@ -283,6 +283,8 @@ pub enum FilePurpose {
     FloorPlan,
     LoadFence,
     SaveFence,
+    SikFirmware,
+    CanFirmware(u8),
 }
 
 #[derive(Debug)]
@@ -381,6 +383,7 @@ pub const PARAM_FILTERS: &[(&str, &[&str])] = &[("Parameter files", &["param", "
 pub const LOG_FILTERS: &[(&str, &[&str])] = &[("Logs", &["bin", "BIN", "log", "LOG", "tlog"]), ("All files", &["*"])];
 pub const TLOG_FILTERS: &[(&str, &[&str])] = &[("Telemetry logs", &["tlog"])];
 pub const IMAGE_FILTERS: &[(&str, &[&str])] = &[("Images", &["png", "jpg", "jpeg"])];
+pub const FIRMWARE_FILTERS: &[(&str, &[&str])] = &[("Firmware", &["bin", "ihx", "hex", "apj"]), ("All files", &["*"])];
 
 /// Run one headless egui frame (tests only). Texture deltas are discarded, as egui requires.
 #[cfg(test)]

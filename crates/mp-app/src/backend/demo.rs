@@ -3,7 +3,8 @@
 //! parameter table, runs calibration flows, and periodically loses GPS so the GNSS-denied
 //! tooling has something to show.
 
-use super::demo_params::demo_params;
+use super::demo_hw::DemoHw;
+use super::demo_params::{demo_params, demo_params_for};
 use super::*;
 use crate::gnss_logic::{EstimatorInputs, grade_estimator, grade_gnss};
 use crate::{geo, mission};
@@ -248,6 +249,19 @@ struct DemoCore {
     tlog: TelemetryLogStatus,
     scripts: Vec<ScriptInfo>,
     rng: u64,
+    hw: DemoHw,
+}
+
+/// Firmware banner and frame string the demo reports for a vehicle type.
+fn firmware_for(vt: VehicleType) -> (&'static str, &'static str) {
+    match vt {
+        VehicleType::Copter => ("ArduCopter V4.6.2 (a1b2c3d4)", "QUAD/X"),
+        VehicleType::Heli => ("ArduCopter V4.6.2 heli (a1b2c3d4)", "HELI"),
+        VehicleType::Plane => ("ArduPlane V4.6.1 (5e6f7a8b)", "PLANE"),
+        VehicleType::QuadPlane => ("ArduPlane V4.6.1 (5e6f7a8b)", "QUADPLANE QUAD/X"),
+        VehicleType::Rover => ("ArduRover V4.6.0 (9c0d1e2f)", "ROVER"),
+        VehicleType::Sub => ("ArduSub V4.5.3 (3a4b5c6d)", "VECTORED"),
+    }
 }
 
 impl DemoCore {
@@ -328,6 +342,7 @@ impl DemoCore {
                 ScriptInfo { name: "battery_report.py".into(), description: "Speaks battery voltage every minute".into(), running: false },
             ],
             rng: 0x9E37_79B9_7F4A_7C15,
+            hw: DemoHw::new(),
         };
         c.calib.compass = (0..3)
             .map(|i| CompassCal {
@@ -488,7 +503,30 @@ impl DemoCore {
         geo::from_offset_ne(self.home.lat, self.home.lon, self.pos_ne.0, self.pos_ne.1)
     }
 
+    /// Switch the simulated vehicle to another type: new parameter table, mode list, firmware.
+    fn set_vehicle_type(&mut self, v: VehicleType) {
+        if v == self.vtype {
+            return;
+        }
+        self.vtype = v;
+        self.params = demo_params_for(v);
+        self.params_original = self.params.iter().map(|p| p.value).collect();
+        self.params_gen += 1;
+        self.params_dirty = true;
+        if self.connected {
+            self.fetching_until = Some(self.t + 2.0);
+        }
+        if !v.modes().iter().any(|m| m.eq_ignore_ascii_case(&self.mode)) {
+            self.mode = if v.modes().contains(&"Auto") { "Auto".into() } else { v.modes().first().map(|m| (*m).to_owned()).unwrap_or_default() };
+        }
+        self.msg(6, firmware_for(v).0);
+    }
+
     fn handle(&mut self, cmd: Command) {
+        if let Some(ev) = self.hw.handle(&cmd, self.t, self.home) {
+            self.events.extend(ev);
+            return;
+        }
         match cmd {
             Command::Connect(req) => {
                 self.link_desc = req.kind.describe();
@@ -732,14 +770,27 @@ impl DemoCore {
             Command::EscCalStart => {
                 self.esc_t0 = Some(self.t);
             }
-            Command::MotorTest { motor, throttle_pct, duration_s } => {
-                self.motor_test_until = self.t + duration_s as f64;
-                self.calib.motor_test_message = format!("Motor {} spinning at {throttle_pct:.0}% for {duration_s:.1}s", (b'A' + motor.saturating_sub(1)) as char);
+            Command::MotorTest { motor, throttle_pct, duration_s, count } => {
+                if self.armed {
+                    return self.toast(ToastLevel::Error, "Motor test refused: vehicle is armed");
+                }
+                let n = count.max(1);
+                self.motor_test_until = self.t + duration_s as f64 * n as f64;
+                let first = crate::frames::test_letter(motor);
+                self.calib.motor_test_message = if n > 1 {
+                    format!("Motors {first}..{} in sequence at {throttle_pct:.0}%, {duration_s:.1}s each", crate::frames::test_letter(motor + n - 1))
+                } else {
+                    format!("Motor {first} spinning at {throttle_pct:.0}% for {duration_s:.1}s")
+                };
+            }
+            Command::MotorTestStopAll => {
+                self.motor_test_until = self.t;
+                self.calib.motor_test_message = "All motors stopped".into();
             }
             Command::SimStart(v) => {
                 self.sim.running = true;
                 self.sim.vehicle_type = v;
-                self.vtype = v;
+                self.set_vehicle_type(v);
                 self.sim.sim_time_s = 0.0;
                 if !self.connected {
                     self.link_desc = "SIM (built-in)".into();
@@ -886,6 +937,8 @@ impl DemoCore {
                     s.running = false;
                 }
             }
+            // peripheral commands are consumed by DemoHw::handle above
+            other => log::debug!("demo: unhandled {other:?}"),
         }
     }
 
@@ -914,16 +967,23 @@ impl DemoCore {
         if self.sim.running {
             self.sim.sim_time_s += dt;
         }
+        {
+            let (lat, lon) = self.latlon();
+            let pos = (lat, lon, self.home.alt + self.alt);
+            let mut ev = Vec::new();
+            self.hw.tick(self.t, dt, pos, self.home, &mut ev);
+            self.events.extend(ev);
+        }
         if let Some(u) = self.connecting_until {
             if self.t >= u {
                 self.connecting_until = None;
                 self.connected = true;
                 self.fetching_until = Some(self.t + 2.0);
                 self.params_dirty = true;
-                self.msg(6, "ArduCopter V4.6.2 (a1b2c3d4)");
+                self.msg(6, firmware_for(self.vtype).0);
                 self.msg(6, "ChibiOS: 1c3ba8d2");
                 self.msg(6, "CubeOrange 003A0028 3138510E 37363839");
-                self.msg(6, "Frame: QUAD/X");
+                self.msg(6, format!("Frame: {}", firmware_for(self.vtype).1));
                 self.msg(6, "EKF3 IMU0 is using GPS");
                 self.toast(ToastLevel::Success, format!("Connected: {}", self.link_desc));
                 // start flying the demo mission like a vehicle someone else launched
@@ -1498,8 +1558,8 @@ impl DemoCore {
             connected: self.connected,
             sysid: self.sysid,
             vehicle_type: self.vtype,
-            firmware: "ArduCopter V4.6.2 (a1b2c3d4)".into(),
-            frame_class: "QUAD/X".into(),
+            firmware: firmware_for(self.vtype).0.into(),
+            frame_class: firmware_for(self.vtype).1.into(),
             armed: self.armed,
             mode: self.mode.clone(),
             roll: self.roll as f32,
@@ -1656,6 +1716,11 @@ impl DemoCore {
                 vec![]
             },
             log_download: self.log_download.as_ref().map(|(id, t0, _)| (*id, ((self.t - t0) / 3.0).clamp(0.0, 1.0) as f32)),
+            joystick: self.hw.joystick.clone(),
+            sik: self.hw.sik.clone(),
+            dronecan: self.hw.can.clone(),
+            adsb: if self.connected { self.hw.adsb.clone() } else { Vec::new() },
+            tracker: self.hw.tracker.clone(),
         }
     }
 }

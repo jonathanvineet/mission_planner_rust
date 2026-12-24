@@ -219,6 +219,7 @@ impl MpApp {
             P::OpenLog | P::DownloadLogTo(_) => logs::on_file(self, r),
             P::PlayTlog => data::on_file(self, r),
             P::FloorPlan => gnss::on_file(self, r),
+            P::SikFirmware | P::CanFirmware(_) => crate::ui::hardware::on_file(self, r),
             _ => {}
         }
     }

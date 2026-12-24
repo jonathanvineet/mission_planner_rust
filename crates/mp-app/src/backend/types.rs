@@ -111,29 +111,51 @@ impl VehicleType {
             VehicleType::QuadPlane => "QuadPlane",
         }
     }
-    /// Flight modes in ArduPilot order (subset that matters for a GCS).
-    pub fn modes(self) -> &'static [&'static str] {
+    /// Flight mode names in ArduPilot order.
+    pub fn modes(self) -> Vec<&'static str> {
+        self.mode_table().iter().map(|(_, n)| *n).collect()
+    }
+
+    /// (custom_mode number, name) as used by HEARTBEAT and the FLTMODEn / MODEn parameters.
+    pub fn mode_table(self) -> &'static [(u32, &'static str)] {
         match self {
             VehicleType::Copter | VehicleType::Heli => &[
-                "Stabilize", "Acro", "AltHold", "Auto", "Guided", "Loiter", "RTL", "Circle",
-                "Land", "Drift", "Sport", "Flip", "AutoTune", "PosHold", "Brake", "Throw",
-                "Avoid_ADSB", "Guided_NoGPS", "Smart_RTL", "FlowHold", "Follow", "ZigZag",
-                "SystemID", "Heli_Autorotate", "Auto RTL",
+                (0, "Stabilize"), (1, "Acro"), (2, "AltHold"), (3, "Auto"), (4, "Guided"), (5, "Loiter"),
+                (6, "RTL"), (7, "Circle"), (9, "Land"), (11, "Drift"), (13, "Sport"), (14, "Flip"),
+                (15, "AutoTune"), (16, "PosHold"), (17, "Brake"), (18, "Throw"), (19, "Avoid_ADSB"),
+                (20, "Guided_NoGPS"), (21, "Smart_RTL"), (22, "FlowHold"), (23, "Follow"), (24, "ZigZag"),
+                (25, "SystemID"), (26, "Heli_Autorotate"), (27, "Auto RTL"),
             ],
             VehicleType::Plane | VehicleType::QuadPlane => &[
-                "Manual", "Circle", "Stabilize", "Training", "Acro", "FBWA", "FBWB", "Cruise",
-                "Autotune", "Auto", "RTL", "Loiter", "Takeoff", "Avoid_ADSB", "Guided", "QStabilize",
-                "QHover", "QLoiter", "QLand", "QRTL", "QAutotune", "QAcro", "Thermal",
+                (0, "Manual"), (1, "Circle"), (2, "Stabilize"), (3, "Training"), (4, "Acro"), (5, "FBWA"),
+                (6, "FBWB"), (7, "Cruise"), (8, "Autotune"), (10, "Auto"), (11, "RTL"), (12, "Loiter"),
+                (13, "Takeoff"), (14, "Avoid_ADSB"), (15, "Guided"), (17, "QStabilize"), (18, "QHover"),
+                (19, "QLoiter"), (20, "QLand"), (21, "QRTL"), (22, "QAutotune"), (23, "QAcro"), (24, "Thermal"),
+                (25, "Loiter to QLand"),
             ],
             VehicleType::Rover => &[
-                "Manual", "Acro", "Steering", "Hold", "Loiter", "Follow", "Simple", "Dock",
-                "Circle", "Auto", "RTL", "SmartRTL", "Guided",
+                (0, "Manual"), (1, "Acro"), (3, "Steering"), (4, "Hold"), (5, "Loiter"), (6, "Follow"),
+                (7, "Simple"), (8, "Dock"), (9, "Circle"), (10, "Auto"), (11, "RTL"), (12, "SmartRTL"), (15, "Guided"),
             ],
             VehicleType::Sub => &[
-                "Stabilize", "Acro", "Depth Hold", "Auto", "Guided", "Circle", "Surface",
-                "Position Hold", "Manual", "Motor Detect", "Surftrak",
+                (0, "Stabilize"), (1, "Acro"), (2, "Depth Hold"), (3, "Auto"), (4, "Guided"), (7, "Circle"),
+                (9, "Surface"), (16, "Position Hold"), (19, "Manual"), (20, "Motor Detect"), (21, "Surftrak"),
             ],
         }
+    }
+
+    /// Prefix of the flight-mode slot parameters (`FLTMODE1..6` / `MODE1..6`); Sub has none
+    /// (modes come from joystick buttons).
+    pub fn mode_param_prefix(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            VehicleType::Copter | VehicleType::Heli | VehicleType::Plane | VehicleType::QuadPlane => Some(("FLTMODE", "FLTMODE_CH")),
+            VehicleType::Rover => Some(("MODE", "MODE_CH")),
+            VehicleType::Sub => None,
+        }
+    }
+
+    pub fn is_copter_like(self) -> bool {
+        matches!(self, VehicleType::Copter | VehicleType::Heli)
     }
 }
 
@@ -971,6 +993,11 @@ pub struct BackendSnapshot {
     pub log_list: Vec<LogFile>,
     /// Some(fraction) while a log download runs.
     pub log_download: Option<(u16, f32)>,
+    pub joystick: JoystickStatus,
+    pub sik: SikStatus,
+    pub dronecan: DroneCanStatus,
+    pub adsb: Vec<AdsbTarget>,
+    pub tracker: TrackerStatus,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1014,7 +1041,11 @@ pub enum Command {
     RadioCalStart,
     RadioCalFinish,
     EscCalStart,
-    MotorTest { motor: u8, throttle_pct: f32, duration_s: f32 },
+    /// MAV_CMD_DO_MOTOR_TEST: `motor` is the 1-based test-order number (A = 1). `count > 1` runs
+    /// that many motors in sequence starting at `motor`.
+    MotorTest { motor: u8, throttle_pct: f32, duration_s: f32, count: u8 },
+    /// Stop every motor test immediately (throttle 0 to all outputs).
+    MotorTestStopAll,
     // simulation
     SimStart(VehicleType),
     SimStop,
@@ -1041,6 +1072,30 @@ pub enum Command {
     PlayTlog { path: String, speed: f32 },
     PauseTlog(bool),
     StopTlog,
+    // joystick
+    JoystickRefresh,
+    JoystickSelect(Option<u32>),
+    JoystickEnable(bool),
+    JoystickSetMapping(JoystickMapping),
+    // SiK radio
+    SikLoad,
+    SikSave { local: SikRadio, remote: Option<SikRadio> },
+    SikResetDefaults,
+    SikUploadFirmware(String),
+    // DroneCAN
+    CanStartBus(u8),
+    CanRefreshNodes,
+    CanRestartNode(u8),
+    CanReadNodeParams(u8),
+    CanSetNodeParam { node: u8, name: String, value: f64 },
+    CanUpdateFirmware { node: u8, path: String },
+    // antenna tracker
+    TrackerConnect(ConnectionKind),
+    TrackerDisconnect,
+    TrackerSetMode(String),
+    TrackerSetHomeHere,
+    TrackerServoTest { yaw_pwm: u16, pitch_pwm: u16 },
+    TrackerSetParam { name: String, value: f64 },
     // scripts
     RefreshScripts,
     RunScript(String),
@@ -1064,4 +1119,224 @@ pub enum BackendEvent {
     LogOpened(Arc<LogData>),
     LogDownloaded { id: u16, path: String },
     CommandResult { what: String, ok: bool, text: String },
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hardware peripherals (logic lives in mp-hw; these are the UI-facing views)
+// ---------------------------------------------------------------------------------------------
+
+/// What a joystick button does when pressed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum JoyButtonAction {
+    #[default]
+    None,
+    Arm,
+    Disarm,
+    ChangeMode(String),
+    DoSetServo { channel: u8, pwm: u16 },
+    DoSetRelay { relay: u8, on: bool },
+    DigicamControl,
+    MountMode,
+    /// Sub: one of ArduSub's BTNn_FUNCTION values, forwarded via MANUAL_CONTROL buttons.
+    SubFunction(u16),
+}
+
+impl JoyButtonAction {
+    pub fn label(&self) -> String {
+        match self {
+            JoyButtonAction::None => "—".into(),
+            JoyButtonAction::Arm => "Arm".into(),
+            JoyButtonAction::Disarm => "Disarm".into(),
+            JoyButtonAction::ChangeMode(m) => format!("Mode {m}"),
+            JoyButtonAction::DoSetServo { channel, pwm } => format!("Servo {channel} → {pwm}"),
+            JoyButtonAction::DoSetRelay { relay, on } => format!("Relay {relay} {}", if *on { "on" } else { "off" }),
+            JoyButtonAction::DigicamControl => "Camera trigger".into(),
+            JoyButtonAction::MountMode => "Mount mode".into(),
+            JoyButtonAction::SubFunction(f) => format!("Sub function {f}"),
+        }
+    }
+}
+
+/// Mapping of one joystick axis to an RC channel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JoyAxisMap {
+    /// Joystick axis index, None = channel not driven.
+    pub axis: Option<u8>,
+    pub reverse: bool,
+    /// 0..1, applied as `x*(1-e) + x^3*e`.
+    pub expo: f32,
+    pub deadzone: f32,
+}
+
+impl Default for JoyAxisMap {
+    fn default() -> Self {
+        JoyAxisMap { axis: None, reverse: false, expo: 0.0, deadzone: 0.05 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct JoystickMapping {
+    /// RC channels 1..=8.
+    pub channels: [JoyAxisMap; 8],
+    pub buttons: Vec<JoyButtonAction>,
+    /// Send MANUAL_CONTROL (Sub) instead of RC_CHANNELS_OVERRIDE.
+    pub manual_control: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoystickDevice {
+    pub id: u32,
+    pub name: String,
+    pub axes: u8,
+    pub buttons: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct JoystickStatus {
+    pub devices: Vec<JoystickDevice>,
+    pub selected: Option<u32>,
+    pub enabled: bool,
+    /// Raw axes -1..1 of the selected device.
+    pub axes: Vec<f32>,
+    pub buttons: Vec<bool>,
+    /// What is being sent (PWM per channel 1..8), when enabled.
+    pub output_pwm: [u16; 8],
+    pub mapping: JoystickMapping,
+}
+
+/// One AT-command (S-register) setting of a SiK radio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SikParam {
+    /// S-register number.
+    pub reg: u8,
+    pub name: String,
+    pub value: i64,
+    /// Allowed values (empty = free entry within `range`).
+    pub options: Vec<i64>,
+    pub range: Option<(i64, i64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SikRadio {
+    pub version: String,
+    pub board: String,
+    pub frequency: String,
+    pub params: Vec<SikParam>,
+}
+
+impl SikRadio {
+    pub fn get(&self, name: &str) -> Option<i64> {
+        self.params.iter().find(|p| p.name == name).map(|p| p.value)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SikRssi {
+    pub local_rssi: u8,
+    pub remote_rssi: u8,
+    pub local_noise: u8,
+    pub remote_noise: u8,
+    pub rx_errors: u16,
+    pub fixed: u16,
+    pub tx_buffer_pct: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SikStatus {
+    pub local: Option<SikRadio>,
+    pub remote: Option<SikRadio>,
+    pub rssi: Option<SikRssi>,
+    /// Set while an AT session / upload runs ("Reading settings…").
+    pub busy: Option<String>,
+    pub upload_progress: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CanNodeHealth {
+    #[default]
+    Ok,
+    Warning,
+    Error,
+    Critical,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CanNodeMode {
+    #[default]
+    Operational,
+    Initialization,
+    Maintenance,
+    SoftwareUpdate,
+    Offline,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CanNode {
+    pub id: u8,
+    pub name: String,
+    pub health: CanNodeHealth,
+    pub mode: CanNodeMode,
+    pub uptime_s: u32,
+    pub sw_version: String,
+    pub hw_version: String,
+    pub vendor_status: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DroneCanStatus {
+    /// Bus being inspected through MAVLink CAN forwarding / SLCAN, if any.
+    pub active_bus: Option<u8>,
+    pub nodes: Vec<CanNode>,
+    /// Parameters of the selected node (node id, list).
+    pub node_params: Option<(u8, Vec<(String, f64)>)>,
+    pub update_progress: Option<(u8, f32)>,
+    pub busy: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum ThreatLevel {
+    #[default]
+    None,
+    Low,
+    High,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AdsbTarget {
+    pub icao: u32,
+    pub callsign: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// AMSL, metres.
+    pub alt_m: f64,
+    pub heading_deg: f32,
+    pub speed_mps: f32,
+    pub vert_speed_mps: f32,
+    pub squawk: u16,
+    pub emitter: String,
+    /// Threat reported by the source (AP's ADSB avoidance or a receiver).
+    pub threat: ThreatLevel,
+    /// Seconds since the last update.
+    pub age_s: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TrackerStatus {
+    pub connected: bool,
+    pub link: String,
+    pub mode: String,
+    pub yaw_deg: f32,
+    pub pitch_deg: f32,
+    pub target_yaw_deg: f32,
+    pub target_pitch_deg: f32,
+    pub lat: f64,
+    pub lon: f64,
+    pub alt_m: f64,
+    pub yaw_pwm: u16,
+    pub pitch_pwm: u16,
+    pub params: Vec<(String, f64)>,
+}
+
+impl TrackerStatus {
+    pub const MODES: [&'static str; 5] = ["Manual", "Stop", "Scan", "ServoTest", "Auto"];
 }

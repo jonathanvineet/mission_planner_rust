@@ -288,6 +288,7 @@ fn quick(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
 /// Convert a named SI value to the configured display units.
 pub fn quick_value(units: crate::units::Units, name: &str, value: f64, unit: &'static str) -> (String, &'static str) {
     match unit {
+        "m" if name.contains("alt") || name == "rangefinder" => (format!("{:.2}", units.altitude.from_m(value)), units.altitude.suffix()),
         "m" => (format!("{:.2}", units.distance.from_m(value)), units.distance.suffix()),
         "m/s" => (format!("{:.2}", units.speed.from_mps(value)), units.speed.suffix()),
         _ if name == "lat" || name == "lng" => (format!("{value:.7}"), unit),
@@ -598,7 +599,7 @@ mod tests {
 
     #[test]
     fn quick_units() {
-        let u = Units { distance: DistanceUnit::Feet, speed: SpeedUnit::KilometersPerHour };
+        let u = Units { distance: DistanceUnit::Feet, speed: SpeedUnit::KilometersPerHour, altitude: DistanceUnit::Feet };
         assert_eq!(quick_value(u, "alt", 0.3048, "m"), ("1.00".into(), "ft"));
         assert_eq!(quick_value(u, "groundspeed", 10.0, "m/s"), ("36.00".into(), "km/h"));
         assert_eq!(quick_value(u, "lat", -35.1234567, "deg").0, "-35.1234567");
