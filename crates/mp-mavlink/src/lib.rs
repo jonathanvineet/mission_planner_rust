@@ -14,6 +14,19 @@ use parking_lot::Mutex;
 pub use mavlink;
 pub use mavlink::MavHeader;
 
+pub mod framing;
+pub mod link;
+pub mod sha256;
+pub mod spec;
+pub mod stats;
+pub mod tlog;
+
+pub use framing::{DecodedFrame, Decoder, DecoderStats, SignatureCheck, Signer, SigningConfig, encode_frame};
+pub use link::{Link, LinkConfig, PlaybackControl, RawPacket, detect_baud, link_pair};
+pub use spec::{AUTO_BAUDS, ConnectionSpec};
+pub use stats::{LinkStats, LossStats};
+pub use tlog::{TlogEntry, TlogReader, TlogWriter};
+
 /// The full ArduPilot dialect (superset of common).
 pub type MavMsg = mavlink::dialects::ardupilotmega::MavMessage;
 
