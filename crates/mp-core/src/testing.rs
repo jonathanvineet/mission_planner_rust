@@ -21,6 +21,7 @@ use parking_lot::Mutex;
 use crate::ftp::{FTP_DATA_LEN, FtpPayload, err as ftperr, op as ftpop};
 use crate::mission::{MissionItem, MissionType};
 use crate::params::ParamValue;
+use crate::params::ext::ParamExtValue;
 use crate::params::pck::build_param_pck;
 use crate::util::{XorShift, chars_to_string, crc32_ap, string_to_chars};
 
@@ -63,6 +64,10 @@ pub struct FakeConfig {
     pub burst_len: usize,
     /// On-board logs (id = index + 1).
     pub logs: Vec<Vec<u8>>,
+    /// Component id answering the PARAM_EXT protocol (a camera by default).
+    pub ext_compid: u8,
+    /// PARAM_EXT parameters of that component (`CAM_WBMODE` sets answer IN_PROGRESS first).
+    pub ext_params: Vec<(String, ParamExtValue)>,
     pub faults: Faults,
 }
 
@@ -83,6 +88,15 @@ impl Default for FakeConfig {
             ftp_enabled: true,
             burst_len: 20,
             logs: Vec::new(),
+            ext_compid: crate::params::ext::MAV_COMP_ID_CAMERA,
+            ext_params: vec![
+                ("CAM_MODE".into(), ParamExtValue::U32(0)),
+                ("CAM_EV".into(), ParamExtValue::F32(0.0)),
+                ("CAM_WBMODE".into(), ParamExtValue::U32(0)),
+                ("CAM_ISO".into(), ParamExtValue::U32(100)),
+                ("CAM_SHUTTERSPD".into(), ParamExtValue::F32(0.004)),
+                ("CAM_NAME".into(), ParamExtValue::Custom(b"FakeCam".to_vec())),
+            ],
             faults: Faults::default(),
         }
     }
@@ -117,6 +131,7 @@ pub struct FakeState {
     pub armed: bool,
     pub custom_mode: u32,
     pub params: Vec<(String, ParamValue)>,
+    pub ext_params: Vec<(String, ParamExtValue)>,
     pub missions: HashMap<MissionType, Vec<MissionItem>>,
     pub current_seq: u16,
     pub commands: Vec<COMMAND_LONG_DATA>,
@@ -172,7 +187,7 @@ impl FakeAutopilot {
 
     /// Run a fake vehicle on `link`.
     pub fn spawn(link: Arc<dyn MavTransport>, cfg: FakeConfig) -> FakeAutopilot {
-        let mut st = FakeState { custom_mode: cfg.custom_mode, params: cfg.params.clone(), ..Default::default() };
+        let mut st = FakeState { custom_mode: cfg.custom_mode, params: cfg.params.clone(), ext_params: cfg.ext_params.clone(), ..Default::default() };
         st.missions.insert(MissionType::Mission, vec![home_item()]);
         st.dirs.insert("/".into());
         st.dirs.insert("/APM".into());
@@ -272,7 +287,7 @@ struct Inner {
     silent: Arc<AtomicBool>,
     faults: Arc<Mutex<Faults>>,
     rng: XorShift,
-    held: Option<MavMsg>,
+    held: Option<(u8, MavMsg)>,
     upload: Option<Upload>,
     last_upload: Option<(MissionType, u16)>,
     ftp_sessions: HashMap<u8, FtpSession>,
@@ -289,11 +304,21 @@ impl Inner {
     }
 
     fn raw_send(&self, msg: &MavMsg) {
-        let _ = self.link.send(self.header(), msg);
+        self.raw_send_as(self.cfg.compid, msg);
+    }
+
+    fn raw_send_as(&self, compid: u8, msg: &MavMsg) {
+        let h = MavHeader { system_id: self.cfg.sysid as u32, component_id: compid, sequence: 0 };
+        let _ = self.link.send(h, msg);
     }
 
     /// Send with fault injection.
     fn send(&mut self, msg: MavMsg) {
+        self.send_as(self.cfg.compid, msg);
+    }
+
+    /// Send from component `compid` with fault injection.
+    fn send_as(&mut self, compid: u8, msg: MavMsg) {
         if self.silent.load(Ordering::SeqCst) {
             return;
         }
@@ -302,15 +327,15 @@ impl Inner {
             return;
         }
         if f.reorder > 0.0 && self.held.is_none() && self.rng.next_f32() < f.reorder {
-            self.held = Some(msg);
+            self.held = Some((compid, msg));
             return;
         }
-        self.raw_send(&msg);
+        self.raw_send_as(compid, &msg);
         if f.duplicate > 0.0 && self.rng.next_f32() < f.duplicate {
-            self.raw_send(&msg);
+            self.raw_send_as(compid, &msg);
         }
-        if let Some(h) = self.held.take() {
-            self.raw_send(&h);
+        if let Some((c, h)) = self.held.take() {
+            self.raw_send_as(c, &h);
         }
     }
 
@@ -318,8 +343,8 @@ impl Inner {
         if self.silent.load(Ordering::SeqCst) {
             return;
         }
-        if let Some(h) = self.held.take() {
-            self.raw_send(&h);
+        if let Some((c, h)) = self.held.take() {
+            self.raw_send_as(c, &h);
         }
         let (armed, mode) = {
             let s = self.state.lock();
@@ -454,6 +479,46 @@ impl Inner {
                     self.send_param(&name, v, u16::MAX, n);
                 }
             }
+            MavMessage::PARAM_EXT_REQUEST_LIST(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+                let params = self.state.lock().ext_params.clone();
+                let n = params.len() as u16;
+                for (i, (name, v)) in params.iter().enumerate() {
+                    self.send_ext_value(name, v, i as u16, n);
+                }
+            }
+            MavMessage::PARAM_EXT_REQUEST_READ(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+                let params = self.state.lock().ext_params.clone();
+                let n = params.len() as u16;
+                let want = chars_to_string(&d.param_id);
+                let found = if d.param_index >= 0 { params.get(d.param_index as usize).map(|p| (d.param_index as u16, p)) } else { params.iter().enumerate().find(|(_, p)| p.0 == want).map(|(i, p)| (i as u16, p)) };
+                if let Some((i, (name, v))) = found {
+                    self.send_ext_value(name, v, i, n);
+                }
+            }
+            MavMessage::PARAM_EXT_SET(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+                let name = chars_to_string(&d.param_id);
+                let v = ParamExtValue::from_wire(&d.param_value, d.param_type);
+                let ok = {
+                    let mut s = self.state.lock();
+                    match s.ext_params.iter_mut().find(|p| p.0 == name) {
+                        Some(p) if p.1.ext_type() == d.param_type => {
+                            p.1 = v.clone();
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                let ack = |r: ParamAck| MavMessage::PARAM_EXT_ACK(PARAM_EXT_ACK_DATA { param_id: d.param_id, param_value: d.param_value, param_type: d.param_type, param_result: r });
+                let ext = self.cfg.ext_compid;
+                if !ok {
+                    self.send_as(ext, ack(ParamAck::PARAM_ACK_FAILED));
+                } else {
+                    if name == "CAM_WBMODE" {
+                        self.send_as(ext, ack(ParamAck::PARAM_ACK_IN_PROGRESS));
+                    }
+                    self.send_as(ext, ack(ParamAck::PARAM_ACK_ACCEPTED));
+                }
+            }
             MavMessage::MISSION_REQUEST_LIST(d) if to_me(d.target_system, d.target_component) => {
                 let Some(mt) = MissionType::from_mav(d.mission_type) else { return };
                 let count = self.state.lock().missions.get(&mt).map(|m| m.len()).unwrap_or(0) as u16;
@@ -570,6 +635,11 @@ impl Inner {
     fn send_param(&mut self, name: &str, v: ParamValue, index: u16, count: u16) {
         let (w, t) = v.to_wire(crate::params::ParamEncoding::Cast);
         self.send(MavMessage::PARAM_VALUE(PARAM_VALUE_DATA { param_value: w, param_count: count, param_index: index, param_id: string_to_chars(name), param_type: t }));
+    }
+
+    fn send_ext_value(&mut self, name: &str, v: &ParamExtValue, index: u16, count: u16) {
+        let ext = self.cfg.ext_compid;
+        self.send_as(ext, MavMessage::PARAM_EXT_VALUE(PARAM_EXT_VALUE_DATA { param_count: count, param_index: index, param_id: string_to_chars(name), param_value: mavlink::types::CharArray::new(v.to_wire()), param_type: v.ext_type() }));
     }
 
     fn mission_ack(&mut self, mt: MissionType, r: MavMissionResult) {

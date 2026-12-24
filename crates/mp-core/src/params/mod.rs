@@ -1,6 +1,7 @@
 //! Parameter protocol: full download (PARAM_REQUEST_LIST with gap detection and PARAM_REQUEST_READ retries, or
 //! MAVLink FTP `@PARAM/param.pck` with fallback), read/set with acknowledgement, typed values, metadata, files.
 
+pub mod ext;
 pub mod file;
 pub mod metadata;
 pub mod pck;
@@ -23,6 +24,7 @@ use crate::ftp::{FtpClient, FtpConfig};
 use crate::task::{Task, TaskCtx};
 use crate::util::{chars_to_string, string_to_chars};
 
+pub use ext::{ParamExtManager, ParamExtValue};
 pub use file::{ParamDiff, ParamFileFormat, ParamSet};
 pub use metadata::{ParamMeta, ParamMetadata};
 pub use value::{ParamEncoding, ParamValue};
