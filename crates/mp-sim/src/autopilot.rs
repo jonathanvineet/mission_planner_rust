@@ -49,7 +49,7 @@ impl Mode {
             }),
             VehicleKind::Plane => match self {
                 Mode::Stabilize => Some(2),
-                Mode::AltHold => Some(5),
+                Mode::AltHold => Some(6),
                 Mode::Auto => Some(10),
                 Mode::Rtl => Some(11),
                 Mode::Loiter => Some(12),
@@ -64,6 +64,15 @@ impl Mode {
                 Mode::Rtl => Some(11),
                 Mode::SmartRtl => Some(12),
                 Mode::Guided => Some(15),
+                _ => None,
+            },
+            VehicleKind::Sub => match self {
+                Mode::Stabilize => Some(0),
+                Mode::AltHold => Some(2),
+                Mode::Auto => Some(3),
+                Mode::Guided => Some(4),
+                Mode::Land => Some(9),
+                Mode::PosHold => Some(16),
                 _ => None,
             },
         }
@@ -88,6 +97,29 @@ impl Mode {
         }
     }
 
+    /// Mode name as the vehicle's firmware reports it (ArduCopter / ArduPlane / Rover / ArduSub).
+    pub fn name_for(self, kind: VehicleKind) -> &'static str {
+        match (kind, self) {
+            (VehicleKind::Plane, Mode::AltHold) => "FBWB",
+            (VehicleKind::Rover, Mode::Stabilize) => "MANUAL",
+            (VehicleKind::Rover, Mode::Brake) => "HOLD",
+            (VehicleKind::Sub, Mode::AltHold) => "ALT_HOLD",
+            (VehicleKind::Sub, Mode::Land) => "SURFACE",
+            _ => self.name(),
+        }
+    }
+
+    /// Parse a mode name for a vehicle kind (case-insensitive, either firmware or ArduCopter names).
+    pub fn from_name(kind: VehicleKind, name: &str) -> Option<Mode> {
+        let n = name.trim().to_ascii_uppercase().replace([' ', '-'], "_");
+        Mode::ALL.iter().copied().filter(|m| m.custom_mode(kind).is_some()).find(|m| m.name_for(kind) == n || m.name() == n)
+    }
+
+    /// Every (mode, custom_mode number, name) available on a vehicle kind.
+    pub fn table(kind: VehicleKind) -> Vec<(Mode, u32, &'static str)> {
+        Mode::ALL.iter().filter_map(|m| m.custom_mode(kind).map(|c| (*m, c, m.name_for(kind)))).collect()
+    }
+
     /// Modes that need a horizontal position estimate.
     pub fn requires_position(self) -> bool {
         matches!(self, Mode::Auto | Mode::Guided | Mode::Loiter | Mode::Rtl | Mode::PosHold | Mode::Brake | Mode::SmartRtl)
@@ -104,6 +136,32 @@ pub enum ApEvent {
     ModeChanged(Mode),
     Armed(bool),
     HomeSet,
+    /// Camera command from a mission item (executed by the simulator's camera).
+    Camera(CameraCommand),
+    /// A photo was taken (→ CAMERA_FEEDBACK).
+    CameraShot(CameraShot),
+}
+
+/// Camera control from mission items / commands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CameraCommand {
+    /// Take one photo now.
+    TriggerNow,
+    /// Trigger every `d` metres travelled (0 stops).
+    TriggerDistance(f64),
+}
+
+/// One simulated photo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CameraShot {
+    pub seq: u16,
+    pub t: f64,
+    pub lla: Lla,
+    /// Altitude above home (m).
+    pub alt_rel: f64,
+    pub roll: f64,
+    pub pitch: f64,
+    pub yaw: f64,
 }
 
 pub mod severity {
@@ -111,6 +169,11 @@ pub mod severity {
     pub const WARNING: u8 = 4;
     pub const NOTICE: u8 = 5;
     pub const INFO: u8 = 6;
+}
+
+/// Mission item altitude is relative to terrain.
+pub fn is_terrain_frame(it: &MissionItem) -> bool {
+    matches!(it.frame, mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT | mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT)
 }
 
 /// Read-only view of the simulation passed to the autopilot each step.
@@ -124,6 +187,8 @@ pub struct ApContext<'a> {
     pub sim_origin: Lla,
     pub gps_3d_fix: bool,
     pub gps_sats: u8,
+    /// Terrain height above the simulation origin (m) at local (north, east).
+    pub terrain: &'a dyn Fn(f64, f64) -> f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,6 +212,8 @@ struct ItemState {
     started: f64,
     reached: Option<f64>,
     target: V3,
+    /// Altitude above terrain for terrain-frame items (terrain following).
+    terrain_alt: Option<f64>,
 }
 
 /// The autopilot.
@@ -201,9 +268,7 @@ impl Autopilot {
         Self {
             kind,
             mode: match kind {
-                VehicleKind::Copter => Mode::Stabilize,
-                VehicleKind::Plane => Mode::Stabilize,
-                VehicleKind::Rover => Mode::Stabilize,
+                VehicleKind::Copter | VehicleKind::Plane | VehicleKind::Rover | VehicleKind::Sub => Mode::Stabilize,
             },
             armed: false,
             home: None,
@@ -396,7 +461,7 @@ impl Autopilot {
         if !self.armed {
             return Ok(());
         }
-        if !force && !ctx.truth.on_ground && self.kind != VehicleKind::Rover {
+        if !force && !ctx.truth.on_ground && !matches!(self.kind, VehicleKind::Rover | VehicleKind::Sub) {
             return Err("Disarm: vehicle is flying (use force)".into());
         }
         self.armed = false;
@@ -631,7 +696,7 @@ impl Autopilot {
         match self.kind {
             VehicleKind::Copter => (p.f("WPNAV_RADIUS", 200.0) / 100.0).max(0.5),
             VehicleKind::Plane => 30.0,
-            VehicleKind::Rover => 2.0,
+            VehicleKind::Rover | VehicleKind::Sub => 2.0,
         }
     }
 
@@ -705,6 +770,10 @@ impl Autopilot {
     fn item_target(&self, it: &MissionItem, ctx: &ApContext) -> V3 {
         let home = self.home.unwrap_or(ctx.sim_origin);
         match it.location(&home) {
+            Some(l) if !it.has_no_location() && is_terrain_frame(it) => {
+                let p = ctx.sim_origin.ned_to(&l);
+                V3::new(p.x, p.y, -((ctx.terrain)(p.x, p.y) + f64::from(it.z)))
+            }
             Some(l) if !it.has_no_location() => ctx.sim_origin.ned_to(&l),
             Some(l) => {
                 let p = ctx.est.pos;
@@ -737,6 +806,19 @@ impl Autopilot {
             match it.command {
                 MavCmd::MAV_CMD_DO_CHANGE_SPEED => {
                     self.change_speed(f64::from(it.param2));
+                    self.advance(ctx);
+                }
+                MavCmd::MAV_CMD_DO_SET_CAM_TRIGG_DIST => {
+                    self.events.push(ApEvent::Camera(CameraCommand::TriggerDistance(f64::from(it.param1))));
+                    if it.param3 > 0.5 {
+                        self.events.push(ApEvent::Camera(CameraCommand::TriggerNow));
+                    }
+                    self.advance(ctx);
+                }
+                MavCmd::MAV_CMD_DO_DIGICAM_CONTROL => {
+                    if it.x != 0 {
+                        self.events.push(ApEvent::Camera(CameraCommand::TriggerNow));
+                    }
                     self.advance(ctx);
                 }
                 MavCmd::MAV_CMD_DO_JUMP => {
@@ -780,7 +862,8 @@ impl Autopilot {
                     self.hold_pos = Some(pos);
                     self.start_rtl(ctx);
                 }
-                let s = ItemState { started: t, reached: None, target };
+                let terrain_alt = is_terrain_frame(&it).then_some(f64::from(it.z));
+                let s = ItemState { started: t, reached: None, target, terrain_alt };
                 self.item = Some(s);
                 s
             }
@@ -788,7 +871,7 @@ impl Autopilot {
         let radius = self.arrival_radius(p);
         match it.command {
             MavCmd::MAV_CMD_NAV_TAKEOFF => {
-                if self.kind == VehicleKind::Rover {
+                if matches!(self.kind, VehicleKind::Rover | VehicleKind::Sub) {
                     self.advance(ctx);
                     return Setpoint::Velocity { vel: V3::zeros(), yaw: None };
                 }
@@ -826,7 +909,14 @@ impl Autopilot {
                         return self.pos_sp(V3::new(c.x + r * ang.cos() - r, c.y + r * ang.sin(), c.z), None, self.wp_speed, p);
                     }
                 }
-                self.pos_sp(state.target, None, self.wp_speed, p)
+                match state.terrain_alt {
+                    // terrain following: hold the altitude above the ground under the vehicle
+                    Some(alt) => {
+                        let here = -((ctx.terrain)(pos.x, pos.y) + alt);
+                        self.pos_sp(V3::new(state.target.x, state.target.y, here), None, self.wp_speed, p)
+                    }
+                    None => self.pos_sp(state.target, None, self.wp_speed, p),
+                }
             }
             MavCmd::MAV_CMD_NAV_LAND => {
                 let tgt = V3::new(state.target.x, state.target.y, pos.z);
@@ -1027,6 +1117,45 @@ mod tests {
         assert!(Mode::Guided.requires_position());
         assert!(!Mode::Stabilize.requires_position());
         assert_eq!(Autopilot::mission_types().len(), 3);
+    }
+
+    #[test]
+    fn per_vehicle_mode_names_and_numbers() {
+        // ArduPlane
+        assert_eq!(Mode::AltHold.custom_mode(VehicleKind::Plane), Some(6));
+        assert_eq!(Mode::AltHold.name_for(VehicleKind::Plane), "FBWB");
+        assert_eq!(Mode::Loiter.custom_mode(VehicleKind::Plane), Some(12));
+        assert_eq!(Mode::Guided.custom_mode(VehicleKind::Plane), Some(15));
+        // Rover
+        assert_eq!(Mode::Stabilize.name_for(VehicleKind::Rover), "MANUAL");
+        assert_eq!(Mode::Brake.name_for(VehicleKind::Rover), "HOLD");
+        assert_eq!(Mode::from_name(VehicleKind::Rover, "hold"), Some(Mode::Brake));
+        assert_eq!(Mode::SmartRtl.custom_mode(VehicleKind::Rover), Some(12));
+        // ArduSub
+        assert_eq!(Mode::Land.custom_mode(VehicleKind::Sub), Some(9));
+        assert_eq!(Mode::Land.name_for(VehicleKind::Sub), "SURFACE");
+        assert_eq!(Mode::PosHold.custom_mode(VehicleKind::Sub), Some(16));
+        assert_eq!(Mode::Rtl.custom_mode(VehicleKind::Sub), None);
+        assert_eq!(Mode::from_name(VehicleKind::Sub, "Surface"), Some(Mode::Land));
+        // Copter
+        assert_eq!(Mode::from_name(VehicleKind::Copter, "smart rtl"), Some(Mode::SmartRtl));
+        assert_eq!(Mode::from_name(VehicleKind::Copter, "bogus"), None);
+        for k in VehicleKind::ALL {
+            let t = Mode::table(k);
+            assert!(t.len() >= 6, "{k:?}");
+            for (m, c, n) in t {
+                assert_eq!(Mode::from_custom(k, c), Some(m));
+                assert_eq!(Mode::from_name(k, n), Some(m));
+            }
+        }
+    }
+
+    #[test]
+    fn terrain_frame_detection() {
+        let mut it = MissionItem::default();
+        assert!(!is_terrain_frame(&it));
+        it.frame = mavlink::dialects::ardupilotmega::MavFrame::MAV_FRAME_GLOBAL_TERRAIN_ALT_INT;
+        assert!(is_terrain_frame(&it));
     }
 
     #[test]

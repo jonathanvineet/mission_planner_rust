@@ -40,6 +40,8 @@ pub struct CopterController {
     /// Last horizontal target for NAV_CONTROLLER_OUTPUT.
     pub last_target: Option<V3>,
     pub angle_max: f64,
+    /// Tricopter yaw-servo command (rad) from the last update.
+    pub tri_servo: f64,
 }
 
 impl CopterController {
@@ -82,7 +84,7 @@ impl CopterController {
         (q, f.norm())
     }
 
-    fn att_rate_to_motors(&self, model: &CopterModel, s: &RigidState, q_des: Quat, yaw_rate_ff: f64, thrust: f64) -> [f64; 4] {
+    fn att_rate_to_motors(&mut self, model: &CopterModel, s: &RigidState, q_des: Quat, yaw_rate_ff: f64, thrust: f64) -> Vec<f64> {
         let q_err = s.att.inverse() * q_des;
         let (w, v) = (q_err.w, q_err.imag());
         let sign = if w < 0.0 { -1.0 } else { 1.0 };
@@ -93,12 +95,19 @@ impl CopterController {
         // tilt compensation of thrust
         let (roll, pitch, _) = s.euler();
         let tilt = (roll.cos() * pitch.cos()).max(0.5);
-        let t = (thrust / tilt).clamp(0.0, 4.0 * model.tmax * 0.95);
-        model.mix(t, torque)
+        let t = (thrust / tilt).clamp(0.0, model.motor_count() as f64 * model.tmax * 0.95);
+        let out = model.mix(t, torque);
+        if model.frame == crate::physics::MotorFrame::Tri {
+            let rear = out.get(2).map(|c| crate::physics::thrust_curve(*c, model.expo) * model.tmax).unwrap_or(0.0);
+            self.tri_servo = model.tri_servo_for(torque.z, rear);
+        }
+        out
     }
 
     /// Compute motor commands for `sp`.
-    pub fn update(&mut self, model: &CopterModel, s: &RigidState, nav: &NavState, sp: Setpoint, dt: f64) -> [f64; 4] {
+    pub fn update(&mut self, model: &CopterModel, s: &RigidState, nav: &NavState, sp: Setpoint, dt: f64) -> Vec<f64> {
+        let n = model.motor_count();
+        self.tri_servo = 0.0;
         let (_, _, yaw_now) = s.euler();
         let weight = model.mass * GRAVITY;
         let yaw_hold = |this: &mut Self, yaw: Option<f64>| -> f64 {
@@ -111,19 +120,19 @@ impl CopterController {
                 self.vel_int = V3::zeros();
                 self.yaw_target = None;
                 self.last_target = None;
-                [0.0; 4]
+                vec![0.0; n]
             }
             Setpoint::SpinArm => {
                 self.vel_int = V3::zeros();
                 self.yaw_target = Some(yaw_now);
-                [0.1; 4]
+                vec![0.1; n]
             }
             Setpoint::Manual { roll, pitch, yaw_rate, throttle } => {
                 self.yaw_target = None;
                 let q = Quat::from_euler_angles(roll.clamp(-self.angle_max, self.angle_max), pitch.clamp(-self.angle_max, self.angle_max), yaw_now);
                 let thrust = weight * (throttle.clamp(0.0, 1.0) / 0.5);
                 if throttle <= 0.02 && s.on_ground {
-                    [0.1; 4]
+                    vec![0.1; n]
                 } else {
                     self.att_rate_to_motors(model, s, q, yaw_rate, thrust)
                 }
@@ -136,7 +145,7 @@ impl CopterController {
                 let az = (err * 4.0 + self.vel_int.z).clamp(-8.0, 8.0);
                 let thrust = model.mass * (GRAVITY - az);
                 let q = Quat::from_euler_angles(roll.clamp(-self.angle_max, self.angle_max), pitch.clamp(-self.angle_max, self.angle_max), yaw_now);
-                if s.on_ground && climb <= 0.0 { [0.1; 4] } else { self.att_rate_to_motors(model, s, q, yaw_rate, thrust) }
+                if s.on_ground && climb <= 0.0 { vec![0.1; n] } else { self.att_rate_to_motors(model, s, q, yaw_rate, thrust) }
             }
             Setpoint::Velocity { vel, yaw } => {
                 let y = yaw_hold(self, yaw);
@@ -168,10 +177,10 @@ impl CopterController {
                 let vxy = V3::new(e.x, e.y, 0.0) * 0.8;
                 let a = self.vel_to_accel(nav, V3::new(vxy.x.clamp(-2.0, 2.0), vxy.y.clamp(-2.0, 2.0), rate.abs()), dt);
                 let (q, t) = self.accel_to_att(a, y, model.mass);
-                if s.on_ground { [0.1; 4] } else { self.att_rate_to_motors(model, s, q, 0.0, t) }
+                if s.on_ground { vec![0.1; n] } else { self.att_rate_to_motors(model, s, q, 0.0, t) }
             }
         };
-        self.throttle = out.iter().sum::<f64>() / 4.0;
+        self.throttle = out.iter().sum::<f64>() / n.max(1) as f64;
         out
     }
 }
@@ -222,14 +231,39 @@ mod tests {
         let mut m = CopterModel::default();
         let mut c = CopterController::new();
         let mut s = start;
-        m.motors = [m.hover_throttle(); 4];
+        m.motors = vec![m.hover_throttle(); 4];
         let dt = 0.0025;
         for _ in 0..(secs / dt) as usize {
             let nav = NavState { pos: s.pos, vel: s.vel };
             let cmd = c.update(&m, &s, &nav, sp, dt);
-            m.step(&mut s, cmd, V3::zeros(), dt);
+            m.step(&mut s, &cmd, c.tri_servo, V3::zeros(), dt);
         }
         s
+    }
+
+    #[test]
+    fn every_motor_frame_flies_a_position_move_with_yaw() {
+        for f in crate::physics::MotorFrame::ALL {
+            let mut m = CopterModel::for_frame(f);
+            let mut c = CopterController::new();
+            let mut s = airborne(-10.0);
+            m.motors = vec![m.hover_throttle(); m.motor_count()];
+            let dt = 0.0025;
+            let sp = Setpoint::Position { pos: V3::new(8.0, -4.0, -12.0), yaw: Some(1.0), speed_xy: 5.0, speed_up: 2.5, speed_down: 1.5 };
+            let mut servo_seen = 0.0f64;
+            for _ in 0..(15.0 / dt) as usize {
+                let nav = NavState { pos: s.pos, vel: s.vel };
+                let cmd = c.update(&m, &s, &nav, sp, dt);
+                assert_eq!(cmd.len(), m.motor_count());
+                servo_seen = servo_seen.max(c.tri_servo.abs());
+                m.step(&mut s, &cmd, c.tri_servo, V3::zeros(), dt);
+            }
+            assert!((s.pos - V3::new(8.0, -4.0, -12.0)).norm() < 0.5, "{f:?} at {:?}", s.pos);
+            assert!((s.euler().2 - 1.0).abs() < 0.1, "{f:?} yaw {}", s.euler().2);
+            if f == crate::physics::MotorFrame::Tri {
+                assert!(servo_seen > 0.0);
+            }
+        }
     }
 
     fn airborne(z: f64) -> RigidState {

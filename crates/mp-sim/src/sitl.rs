@@ -55,6 +55,7 @@ pub fn binary_name(kind: VehicleKind) -> String {
         VehicleKind::Copter => "arducopter",
         VehicleKind::Plane => "arduplane",
         VehicleKind::Rover => "ardurover",
+        VehicleKind::Sub => "ardusub",
     };
     if cfg!(windows) { format!("{base}.exe") } else { base.to_string() }
 }
@@ -65,6 +66,7 @@ pub fn default_model(kind: VehicleKind) -> &'static str {
         VehicleKind::Copter => "quad",
         VehicleKind::Plane => "plane",
         VehicleKind::Rover => "rover",
+        VehicleKind::Sub => "vectored",
     }
 }
 
@@ -158,7 +160,7 @@ pub fn launch(cfg: &SitlConfig) -> Result<SitlProcess, SitlError> {
 /// True if a path looks like a SITL binary for any vehicle.
 pub fn is_sitl_binary(p: &Path) -> bool {
     let n = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    [VehicleKind::Copter, VehicleKind::Plane, VehicleKind::Rover].iter().any(|k| binary_name(*k) == n)
+    VehicleKind::ALL.iter().any(|k| binary_name(*k) == n)
 }
 
 #[cfg(test)]

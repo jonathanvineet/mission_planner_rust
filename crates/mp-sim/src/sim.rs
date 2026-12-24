@@ -5,13 +5,14 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde::{Deserialize, Serialize};
 
-use crate::autopilot::{ApContext, ApEvent, Autopilot, Mode, severity};
+use crate::autopilot::{ApContext, ApEvent, Autopilot, CameraCommand, CameraShot, Mode, severity};
 use crate::controller::{CopterController, NavState, Setpoint, plane_guidance, plane_loiter, rover_guidance};
 use crate::estimator::Estimator;
 use crate::geo::{GRAVITY, Lla};
 use crate::mission::MissionStore;
 use crate::params::ParamStore;
-use crate::physics::{Battery, CopterModel, PlaneCmd, PlaneModel, RigidState, RoverCmd, RoverModel, Turbulence, V3, VehicleKind};
+use crate::physics::{Battery, CopterModel, MotorFrame, PlaneCmd, PlaneModel, RigidState, RoverCmd, RoverModel, SubCmd, SubModel, Turbulence, V3, VehicleKind};
+use crate::terrain::{self, TerrainFn};
 use crate::scenario::{Environment, Scenario, ScenarioRunner};
 use crate::sensors::{FrameError, Sensors};
 
@@ -26,6 +27,9 @@ pub struct SimConfig {
     /// Simulated frame mistake in the external-nav output.
     pub ext_nav_frame_error: FrameError,
     pub sysid: u8,
+    /// Multicopter frame (ignored for other kinds).
+    #[serde(default)]
+    pub frame: MotorFrame,
 }
 
 impl Default for SimConfig {
@@ -38,6 +42,7 @@ impl Default for SimConfig {
             physics_hz: 400.0,
             ext_nav_frame_error: FrameError::None,
             sysid: 1,
+            frame: MotorFrame::QuadX,
         }
     }
 }
@@ -50,6 +55,7 @@ pub struct Sim {
     pub copter: CopterModel,
     pub plane: PlaneModel,
     pub rover: RoverModel,
+    pub sub: SubModel,
     pub sensors: Sensors,
     pub est: Estimator,
     pub ap: Autopilot,
@@ -58,7 +64,18 @@ pub struct Sim {
     pub env: Environment,
     pub battery: Battery,
     pub last_setpoint: Setpoint,
-    pub motor_out: [f64; 4],
+    /// Motor / thruster outputs 0..1 (copter: one per motor; plane: throttle; rover: throttle,
+    /// steering; sub: forward, lateral, vertical, yaw), as shown in SERVO_OUTPUT_RAW.
+    pub motor_out: Vec<f64>,
+    /// Tricopter yaw servo (rad).
+    pub tri_servo: f64,
+    /// Active MAV_CMD_DO_MOTOR_TEST: (motor index 0-based, throttle 0..1, end time).
+    pub motor_test: Option<(usize, f64, f64)>,
+    /// Camera: distance trigger (m, 0 = off), photos taken, last trigger position.
+    pub cam_trigger_dist: f64,
+    pub cam_count: u16,
+    cam_last_pos: Option<V3>,
+    terrain: TerrainFn,
     scenario: Option<ScenarioRunner>,
     scenario_t0: f64,
     rng: StdRng,
@@ -81,6 +98,7 @@ macro_rules! ctx {
             sim_origin: $s.config.home,
             gps_3d_fix: $s.sensors.gps.is_some_and(|g| g.has_3d_fix()),
             gps_sats: $s.sensors.gps.map(|g| g.sats).unwrap_or(0),
+            terrain: &*$s.terrain,
         }
     };
 }
@@ -96,14 +114,25 @@ impl Sim {
         if config.kind == VehicleKind::Plane {
             let _ = params.set("WPNAV_SPEED", 1800.0);
         }
+        if config.kind == VehicleKind::Copter {
+            let _ = params.set("FRAME_CLASS", f32::from(config.frame.frame_class()));
+            let _ = params.set("FRAME_TYPE", f32::from(config.frame.frame_type()));
+        }
+        if config.kind == VehicleKind::Sub {
+            // underwater there is no GPS: the "VIO" sensor stands in for a DVL / USBL position source
+            for (n, v) in [("EK3_SRC1_POSXY", 6.0), ("EK3_SRC1_VELXY", 6.0), ("EK3_SRC1_POSZ", 1.0), ("EK3_SRC1_VELZ", 0.0), ("EK3_SRC1_YAW", 1.0), ("WPNAV_SPEED", 100.0)] {
+                let _ = params.set(n, v);
+            }
+        }
+        let terrain = if config.kind == VehicleKind::Sub { terrain::flat(-30.0) } else { terrain::flat(0.0) };
         let mut ap = Autopilot::new(config.kind);
         ap.wp_speed = params.f("WPNAV_SPEED", 500.0) / 100.0;
         Self {
             t: 0.0,
-            truth: RigidState::default(),
-            copter: CopterModel::default(),
+            copter: CopterModel::for_frame(config.frame),
             plane: PlaneModel::default(),
             rover: RoverModel::default(),
+            sub: SubModel::default(),
             sensors,
             est: Estimator::new(config.home),
             ap,
@@ -112,7 +141,14 @@ impl Sim {
             env: Environment::default(),
             battery: Battery::default(),
             last_setpoint: Setpoint::Idle,
-            motor_out: [0.0; 4],
+            motor_out: vec![0.0; if config.kind == VehicleKind::Copter { config.frame.motor_count() } else { 4 }],
+            tri_servo: 0.0,
+            motor_test: None,
+            cam_trigger_dist: 0.0,
+            cam_count: 0,
+            cam_last_pos: None,
+            truth: RigidState { ground_d: -terrain(0.0, 0.0), pos: V3::new(0.0, 0.0, -terrain(0.0, 0.0)), on_ground: config.kind != VehicleKind::Sub, ..Default::default() },
+            terrain,
             scenario: None,
             scenario_t0: 0.0,
             rng,
@@ -160,6 +196,9 @@ impl Sim {
         for (n, v) in std::mem::take(&mut self.env.pending_params) {
             let _ = self.params.set(&n, v);
         }
+        // terrain under the vehicle
+        self.truth.ground_d = -(self.terrain)(self.truth.pos.x, self.truth.pos.y);
+        self.sensors.underwater = self.config.kind == VehicleKind::Sub && self.truth.pos.z > 0.3;
         // sensors & estimator
         self.sensors.update(t, dt, &self.truth, &self.env, &self.params, &self.config.home, self.ctrl.throttle, &mut self.rng);
         self.est.update(t, dt, &self.truth, &self.sensors, &self.params);
@@ -176,7 +215,13 @@ impl Sim {
             let ctx = ctx!(self);
             self.ap.step(&ctx)
         };
-        self.events.extend(self.ap.take_events());
+        for e in self.ap.take_events() {
+            match e {
+                ApEvent::Camera(c) => self.camera_command(c),
+                other => self.events.push(other),
+            }
+        }
+        self.camera_distance_trigger();
         self.last_setpoint = sp;
         // wind
         let base = if self.env.wind_speed > 0.0 || !self.env.gusts.is_empty() {
@@ -189,26 +234,44 @@ impl Sim {
         let turb_sigma = self.env.turbulence.max(self.params.f("SIM_WIND_TURB", 0.0));
         let wind = base + self.turbulence.step(turb_sigma, dt, &mut self.rng);
         let nav = NavState { pos: self.est.pos, vel: self.est.vel };
+        let motor_test = self.motor_test.filter(|(_, _, until)| t < *until && !self.ap.armed);
+        if self.motor_test.is_some() && motor_test.is_none() {
+            self.motor_test = None;
+        }
         let current = match self.config.kind {
             VehicleKind::Copter => {
-                let cmd = self.ctrl.update(&self.copter, &self.truth, &nav, sp, dt);
+                let mut cmd = self.ctrl.update(&self.copter, &self.truth, &nav, sp, dt);
+                if let Some((m, thr, _)) = motor_test {
+                    cmd = vec![0.0; self.copter.motor_count()];
+                    if let Some(c) = cmd.get_mut(m) {
+                        *c = thr;
+                    }
+                }
+                self.tri_servo = self.ctrl.tri_servo;
+                self.copter.step(&mut self.truth, &cmd, self.tri_servo, wind, dt);
                 self.motor_out = cmd;
-                self.copter.step(&mut self.truth, cmd, wind, dt);
-                if self.ap.armed { self.copter.current() } else { 0.3 }
+                if self.ap.armed || motor_test.is_some() { self.copter.current() } else { 0.3 }
             }
             VehicleKind::Plane => {
                 let cmd = self.plane_cmd(sp, &nav);
-                self.motor_out = [cmd.throttle, 0.0, 0.0, 0.0];
+                self.motor_out = vec![cmd.throttle, 0.0, 0.0, 0.0];
                 self.ctrl.throttle = cmd.throttle;
                 self.plane.step(&mut self.truth, cmd, wind, dt);
                 0.3 + cmd.throttle * 25.0
             }
             VehicleKind::Rover => {
                 let cmd = self.rover_cmd(sp, &nav);
-                self.motor_out = [cmd.throttle, cmd.steering, 0.0, 0.0];
+                self.motor_out = vec![cmd.throttle, cmd.steering, 0.0, 0.0];
                 self.ctrl.throttle = cmd.throttle.abs();
                 self.rover.step(&mut self.truth, cmd, dt);
                 0.3 + cmd.throttle.abs() * 10.0
+            }
+            VehicleKind::Sub => {
+                let cmd = if self.ap.armed { self.sub_cmd(sp, &nav) } else { SubCmd::default() };
+                self.motor_out = vec![cmd.forward, cmd.lateral, cmd.vertical, cmd.yaw_rate];
+                self.ctrl.throttle = (cmd.forward.abs() + cmd.lateral.abs() + cmd.vertical.abs()) / 3.0;
+                self.sub.step(&mut self.truth, cmd, wind * 0.05, dt);
+                self.sub.current()
             }
         };
         self.battery.step(current, self.env.batt_sag_v, dt);
@@ -239,7 +302,7 @@ impl Sim {
                 if s.on_ground {
                     let rotate = v > self.plane.stall_speed * 1.3;
                     PlaneCmd { bank: 0.0, gamma: if rotate { 0.15 } else { 0.0 }, throttle: 1.0 }
-                } else if s.height() < 15.0 && (pos.z - nav.pos.z) < -5.0 {
+                } else if s.height_agl() < 15.0 && (pos.z - nav.pos.z) < -5.0 {
                     // initial climb-out: wings level
                     PlaneCmd { bank: 0.0, gamma: 0.15, throttle: 1.0 }
                 } else if holding || (pos - nav.pos).xy().norm() < 30.0 {
@@ -251,7 +314,7 @@ impl Sim {
                 }
             }
             Setpoint::Land { xy, .. } => {
-                let h = s.height();
+                let h = s.height_agl();
                 if s.on_ground {
                     PlaneCmd::default()
                 } else if h < 3.0 {
@@ -277,6 +340,115 @@ impl Sim {
             }
             _ => RoverCmd::default(),
         }
+    }
+
+    fn sub_cmd(&mut self, sp: Setpoint, nav: &NavState) -> SubCmd {
+        let heading = self.sub.heading;
+        let (sh, ch) = heading.sin_cos();
+        let to_body = |v: V3| V3::new(v.x * ch + v.y * sh, -v.x * sh + v.y * ch, v.z);
+        let max = V3::new(self.sub.max_speed, self.sub.max_speed, self.sub.max_vz);
+        let yaw_to = |y: Option<f64>| y.map(|y| (crate::geo::wrap_pi(y - heading) * 1.5).clamp(-1.0, 1.0)).unwrap_or(0.0);
+        let from_vel = |v: V3, yaw: Option<f64>| {
+            let b = to_body(v);
+            SubCmd { forward: b.x / max.x, lateral: b.y / max.y, vertical: b.z / max.z, yaw_rate: yaw_to(yaw) }
+        };
+        match sp {
+            Setpoint::Idle | Setpoint::SpinArm => SubCmd::default(),
+            Setpoint::Manual { roll, pitch, yaw_rate, throttle } => SubCmd { forward: -pitch / 0.5, lateral: roll / 0.5, vertical: (0.5 - throttle) * 2.0, yaw_rate },
+            Setpoint::AltHold { roll, pitch, yaw_rate, climb } => {
+                SubCmd { forward: -pitch / 0.5, lateral: roll / 0.5, vertical: (-climb / max.z).clamp(-1.0, 1.0), yaw_rate }
+            }
+            Setpoint::Velocity { vel, yaw } => from_vel(vel, yaw),
+            Setpoint::Position { pos, yaw, speed_xy, .. } => {
+                let e = pos - nav.pos;
+                let mut v = e * 0.6;
+                let lim = speed_xy.min(max.x).max(0.1);
+                if v.xy().norm() > lim {
+                    let k = lim / v.xy().norm();
+                    v.x *= k;
+                    v.y *= k;
+                }
+                v.z = v.z.clamp(-max.z, max.z);
+                from_vel(v - nav.vel * 0.2, yaw)
+            }
+            Setpoint::Land { xy, yaw, .. } => {
+                // SURFACE: ascend, hold horizontal position
+                let e = xy - nav.pos;
+                let mut c = from_vel(V3::new(e.x * 0.5, e.y * 0.5, 0.0), yaw);
+                c.vertical = -1.0;
+                c
+            }
+        }
+    }
+
+    fn camera_command(&mut self, c: CameraCommand) {
+        match c {
+            CameraCommand::TriggerNow => self.take_photo(),
+            CameraCommand::TriggerDistance(d) => {
+                self.cam_trigger_dist = d.max(0.0);
+                self.cam_last_pos = None;
+                if d > 0.0 {
+                    self.take_photo();
+                }
+            }
+        }
+    }
+
+    fn camera_distance_trigger(&mut self) {
+        if self.cam_trigger_dist <= 0.0 || !self.ap.armed {
+            return;
+        }
+        let p = self.est.pos;
+        match self.cam_last_pos {
+            Some(l) if (p - l).xy().norm() >= self.cam_trigger_dist => self.take_photo(),
+            None => self.cam_last_pos = Some(p),
+            _ => {}
+        }
+    }
+
+    /// Take a photo now (CAMERA_FEEDBACK is sent by the server).
+    pub fn take_photo(&mut self) {
+        let (roll, pitch, yaw) = self.truth.euler();
+        self.cam_last_pos = Some(self.est.pos);
+        let lla = self.est.global().unwrap_or_else(|| self.config.home.offset(&self.truth.pos));
+        let shot = CameraShot { seq: self.cam_count, t: self.t, lla, alt_rel: self.relative_alt(), roll, pitch, yaw };
+        self.cam_count = self.cam_count.wrapping_add(1);
+        self.events.push(ApEvent::CameraShot(shot));
+    }
+
+    /// MAV_CMD_DO_MOTOR_TEST: spin motor `motor` (1-based) at `throttle` 0..1 for `secs` (disarmed only).
+    pub fn motor_test(&mut self, motor: usize, throttle: f64, secs: f64) -> Result<(), String> {
+        if self.ap.armed {
+            return Err("Motor test: vehicle is armed".into());
+        }
+        let n = self.motor_out.len();
+        if motor == 0 || motor > n {
+            return Err(format!("Motor test: motor {motor} out of range 1..{n}"));
+        }
+        self.motor_test = Some((motor - 1, throttle.clamp(0.0, 1.0), self.t + secs.clamp(0.0, 30.0)));
+        self.events.push(ApEvent::StatusText(severity::INFO, format!("starting motor test {motor}")));
+        Ok(())
+    }
+
+    /// Replace the terrain model (height above the simulation origin at local north/east).
+    pub fn set_terrain(&mut self, t: TerrainFn) {
+        self.terrain = t;
+        let g = -(self.terrain)(self.truth.pos.x, self.truth.pos.y);
+        self.truth.ground_d = g;
+        if self.truth.on_ground || self.truth.pos.z > g {
+            self.truth.pos.z = g;
+        }
+    }
+
+    /// Terrain height above the simulation origin (m) at local (north, east).
+    pub fn terrain_height(&self, n: f64, e: f64) -> f64 {
+        (self.terrain)(n, e)
+    }
+
+    /// Terrain height (m above the origin) at a global location.
+    pub fn terrain_at(&self, lla: &Lla) -> f64 {
+        let p = self.config.home.ned_to(lla);
+        self.terrain_height(p.x, p.y)
     }
 
     /// Run for `secs` of simulated time.

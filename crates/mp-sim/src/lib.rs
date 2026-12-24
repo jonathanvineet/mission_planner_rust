@@ -21,6 +21,7 @@ pub mod sensors;
 pub mod server;
 pub mod sim;
 pub mod sitl;
+pub mod terrain;
 pub mod udp;
 
 pub use autopilot::Mode;

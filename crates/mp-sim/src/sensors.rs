@@ -245,6 +245,8 @@ pub struct Sensors {
     /// Readings delivered this step from the active external-nav source.
     pub ext_nav_new: Vec<ExtNavReading>,
     pub vibration: V3,
+    /// Antenna under water (ArduSub below ~0.3 m): no GPS reception.
+    pub underwater: bool,
     accel_bias: V3,
     gyro_bias: V3,
     baro_drift: f64,
@@ -270,6 +272,7 @@ impl Sensors {
             slam: ExtNavSensor::new(ExtNavConfig::lidar_slam()),
             ext_nav_new: Vec::new(),
             vibration: V3::zeros(),
+            underwater: false,
             accel_bias: V3::new(gauss(rng, 0.03), gauss(rng, 0.03), gauss(rng, 0.02)),
             gyro_bias: gauss3(rng, 0.001),
             baro_drift: 0.0,
@@ -308,7 +311,7 @@ impl Sensors {
             self.next_gps = t + 0.2;
             self.gps_new = true;
             let nominal_sats = params.f("SIM_GPS_NUMSATS", 16.0);
-            let jam = env.gps_jam;
+            let jam = if self.underwater { 1.0 } else { env.gps_jam };
             let sats = (nominal_sats - f64::from(env.urban_sat_loss) - jam * nominal_sats).round().max(0.0);
             let hdop = (0.7 * 16.0 / sats.max(1.0) + jam * 20.0).min(99.99);
             let disabled = params.i("SIM_GPS_DISABLE", 0) != 0 || params.i("GPS1_TYPE", 1) == 0;
@@ -342,7 +345,7 @@ impl Sensors {
             self.next_range = t + 0.05;
             let enabled = params.i("RNGFND1_TYPE", 0) != 0;
             let tilt = (roll.cos() * pitch.cos()).max(0.2);
-            let d = truth.height().max(0.0) / tilt + gauss(rng, 0.02);
+            let d = truth.height_agl().max(0.0) / tilt + gauss(rng, 0.02);
             let min = params.f("RNGFND1_MIN_CM", 20.0) / 100.0;
             let max = params.f("RNGFND1_MAX_CM", 4000.0) / 100.0;
             self.range = RangeReading { distance: d.clamp(min, max), valid: enabled && d >= min && d <= max };
@@ -353,8 +356,9 @@ impl Sensors {
         if t + 1e-9 >= self.next_flow && params.i("SIM_FLOW_ENABLE", 1) != 0 {
             self.next_flow = t + 0.05;
             let vb = truth.att.inverse_transform_vector(&truth.vel);
-            let hgt = truth.height().max(0.05);
-            let quality = if truth.height() < 0.1 { 0 } else if truth.height() > 30.0 { 50 } else { 200 };
+            let agl = truth.height_agl();
+            let hgt = agl.max(0.05);
+            let quality = if agl < 0.1 { 0 } else if agl > 30.0 { 50 } else { 200 };
             self.flow = Some(FlowReading {
                 comp_m: (vb.x + gauss(rng, 0.05), vb.y + gauss(rng, 0.05)),
                 rate: (vb.y / hgt + truth.rates.x, -vb.x / hgt + truth.rates.y),

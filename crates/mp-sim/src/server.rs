@@ -145,6 +145,57 @@ fn group_for_stream_id(id: MavDataStream) -> Vec<&'static str> {
     }
 }
 
+/// HEARTBEAT type for the simulated vehicle.
+pub fn mav_type(sim: &Sim) -> MavType {
+    match sim.config.kind {
+        VehicleKind::Copter => match sim.config.frame.mav_type() {
+            13 => MavType::MAV_TYPE_HEXAROTOR,
+            14 => MavType::MAV_TYPE_OCTOROTOR,
+            15 => MavType::MAV_TYPE_TRICOPTER,
+            _ => MavType::MAV_TYPE_QUADROTOR,
+        },
+        VehicleKind::Plane => MavType::MAV_TYPE_FIXED_WING,
+        VehicleKind::Rover => MavType::MAV_TYPE_GROUND_ROVER,
+        VehicleKind::Sub => MavType::MAV_TYPE_SUBMARINE,
+    }
+}
+
+/// SERVO_OUTPUT_RAW channels 1-8 (PWM µs). Copter motors map 0..1 → 1000..2000 (1000 when disarmed
+/// unless a motor test runs); tricopter yaw servo on channel 7; plane throttle on 3; rover
+/// throttle/steering on 3/1; sub thrusters centred at 1500.
+pub fn servo_pwm(sim: &Sim) -> [u16; 8] {
+    let mut out = [0u16; 8];
+    let unipolar = |x: f64| sat_u16(1000.0 + 1000.0 * x.clamp(0.0, 1.0));
+    let bipolar = |x: f64| sat_u16(1500.0 + 500.0 * x.clamp(-1.0, 1.0));
+    let live = sim.ap.armed || sim.motor_test.is_some();
+    match sim.config.kind {
+        VehicleKind::Copter => {
+            for (i, m) in sim.motor_out.iter().take(8).enumerate() {
+                out[i] = if live { unipolar(*m) } else { 1000 };
+            }
+            if sim.config.frame == crate::physics::MotorFrame::Tri {
+                out[6] = bipolar(sim.tri_servo / crate::physics::TRI_SERVO_MAX);
+            }
+        }
+        VehicleKind::Plane => {
+            out[0] = 1500;
+            out[1] = 1500;
+            out[2] = if live { unipolar(sim.motor_out.first().copied().unwrap_or(0.0)) } else { 1000 };
+            out[3] = 1500;
+        }
+        VehicleKind::Rover => {
+            out[0] = bipolar(sim.motor_out.get(1).copied().unwrap_or(0.0));
+            out[2] = if live { bipolar(sim.motor_out.first().copied().unwrap_or(0.0)) } else { 1500 };
+        }
+        VehicleKind::Sub => {
+            for (i, m) in sim.motor_out.iter().take(6).enumerate() {
+                out[i] = bipolar(*m);
+            }
+        }
+    }
+    out
+}
+
 fn severity(s: u8) -> MavSeverity {
     match s {
         0 => MavSeverity::MAV_SEVERITY_EMERGENCY,
@@ -337,6 +388,23 @@ impl SimServer {
                         self.send(m);
                     }
                 }
+                ApEvent::CameraShot(c) => self.send(MavMessage::CAMERA_FEEDBACK(CAMERA_FEEDBACK_DATA {
+                    time_usec: (c.t * 1e6) as u64,
+                    lat: c.lla.lat_e7(),
+                    lng: c.lla.lon_e7(),
+                    alt_msl: c.lla.alt as f32,
+                    alt_rel: c.alt_rel as f32,
+                    roll: c.roll.to_degrees() as f32,
+                    pitch: c.pitch.to_degrees() as f32,
+                    yaw: crate::geo::wrap_2pi(c.yaw).to_degrees() as f32,
+                    foc_len: 0.0,
+                    img_idx: c.seq,
+                    target_system: 0,
+                    cam_idx: 0,
+                    flags: CameraFeedbackFlags::CAMERA_FEEDBACK_PHOTO,
+                    completed_captures: c.seq.wrapping_add(1),
+                })),
+                ApEvent::Camera(_) => {}
                 ApEvent::ModeChanged(_) | ApEvent::Armed(_) => {
                     if let Some(m) = self.build(Stream::Heartbeat) {
                         self.send(m);
@@ -455,11 +523,7 @@ impl SimServer {
                 }
                 MavMessage::HEARTBEAT(HEARTBEAT_DATA {
                     custom_mode: sim.ap.mode.custom_mode(sim.config.kind).unwrap_or(0),
-                    mavtype: match sim.config.kind {
-                        VehicleKind::Copter => MavType::MAV_TYPE_QUADROTOR,
-                        VehicleKind::Plane => MavType::MAV_TYPE_FIXED_WING,
-                        VehicleKind::Rover => MavType::MAV_TYPE_GROUND_ROVER,
-                    },
+                    mavtype: mav_type(sim),
                     autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
                     base_mode: base,
                     system_status: if sim.ap.armed { MavState::MAV_STATE_ACTIVE } else { MavState::MAV_STATE_STANDBY },
@@ -573,15 +637,17 @@ impl SimServer {
                 })
             }
             Stream::ServoOutputRaw => {
-                let m = sim.motor_out.map(|x| sat_u16(1000.0 + 1000.0 * x.clamp(0.0, 1.0)));
-                let armed = sim.ap.armed;
-                let pwm = |x: u16| if armed { x } else { 1000 };
+                let out = servo_pwm(sim);
                 MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
                     time_usec: tus as u32,
-                    servo1_raw: pwm(m[0]),
-                    servo2_raw: pwm(m[1]),
-                    servo3_raw: pwm(m[2]),
-                    servo4_raw: pwm(m[3]),
+                    servo1_raw: out[0],
+                    servo2_raw: out[1],
+                    servo3_raw: out[2],
+                    servo4_raw: out[3],
+                    servo5_raw: out[4],
+                    servo6_raw: out[5],
+                    servo7_raw: out[6],
+                    servo8_raw: out[7],
                     ..Default::default()
                 })
             }
@@ -1190,7 +1256,7 @@ impl SimServer {
             est_ned: [s.est.pos.x, s.est.pos.y, s.est.pos.z],
             estimate_error_m: s.estimate_error(),
             armed: s.ap.armed,
-            mode: s.ap.mode.name().to_string(),
+            mode: s.ap.mode.name_for(s.config.kind).to_string(),
             gps_fix: s.sensors.gps.map(|g| g.fix_type).unwrap_or(0),
             gps_sats: s.sensors.gps.map(|g| g.sats).unwrap_or(0),
             ekf: s.est.report(),
