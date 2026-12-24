@@ -533,7 +533,7 @@ impl MissionManager {
         Ok(None)
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "shared by full and partial uploads; the transaction state is local to one call")]
     fn serve_upload(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType, items: &[MissionItem], base: u16, start_msg: MavMessage) -> Result<()> {
         let cfg = self.config();
         let gcs = self.conn.gcs_sysid();

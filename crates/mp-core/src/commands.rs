@@ -107,7 +107,7 @@ pub fn send_command_long(conn: &Conn, ctx: &TaskCtx, cfg: &CommandConfig, cmd: M
 }
 
 /// Send COMMAND_INT (positions as degrees; converted to 1e7 integers) and wait for the ack.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "COMMAND_INT fields: params, frame and position, as on the wire")]
 pub fn send_command_int(conn: &Conn, ctx: &TaskCtx, cfg: &CommandConfig, cmd: MavCmd, frame: MavFrame, p: [f32; 4], lat: f64, lon: f64, z: f32) -> Result<CommandOutcome> {
     let t = conn.require_target()?;
     let rx = conn.subscribe();

@@ -27,7 +27,7 @@ pub struct RallyPoint {
     pub alt: f32,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "mirrors the MAVLink mission item fields one to one")]
 fn item(cmd: MavCmd, frame: MavFrame, p1: f32, p2: f32, lat: f64, lon: f64, z: f32, mt: MissionType) -> MissionItem {
     MissionItem { command: cmd, frame, param1: p1, param2: p2, x: deg_to_e7(lat), y: deg_to_e7(lon), z, mission_type: mt, ..Default::default() }
 }

@@ -866,7 +866,7 @@ impl HwHook {
     fn can_config(&self) -> Option<(Arc<dyn MavTransport>, MonitorConfig)> {
         let t = self.transport.clone()?;
         let cfg = match &self.can_cfg {
-            Some(c) => c.clone(),
+            Some(c) => *c,
             None => {
                 let (s, c) = self.vehicle_target?;
                 MonitorConfig { target_system: s, target_component: c, ..Default::default() }
@@ -1267,7 +1267,7 @@ impl BackendHook for HwHook {
                     m.stop();
                 }
                 let cfg = MonitorConfig { target_system: s, target_component: c, bus: bus.saturating_sub(1), ..Default::default() };
-                self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg.clone()));
+                self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg));
                 self.can_cfg = Some(cfg);
                 self.can_bus = Some(bus);
                 ctx.result("DroneCAN", true, format!("forwarding bus {bus}"));
@@ -1460,7 +1460,6 @@ impl BackendHook for HwHook {
                         .collect()
                 })
                 .unwrap_or_default(),
-            ..Default::default()
         };
         let table = self.adsb.lock();
         let now = Instant::now();
@@ -1771,13 +1770,9 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         h.frames = Some(rx);
         let hdr = MavHeader { system_id: 1, component_id: 100, sequence: 0 };
-        let mut d = mp_core::dialect::VIDEO_STREAM_INFORMATION_DATA::default();
-        d.stream_id = 1;
-        d.uri = {
-            let mut b = [0u8; 160];
-            b[..20].copy_from_slice(b"rtsp://10.0.0.1/main");
-            b.into()
-        };
+        let mut uri = [0u8; 160];
+        uri[..20].copy_from_slice(b"rtsp://10.0.0.1/main");
+        let d = mp_core::dialect::VIDEO_STREAM_INFORMATION_DATA { stream_id: 1, uri: uri.into(), ..Default::default() };
         tx.send(Frame { header: hdr, msg: MavMessage::VIDEO_STREAM_INFORMATION(d), link_id: 0, rx_time: Instant::now() }).unwrap();
         tx.send(Frame { header: hdr, msg: MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()), link_id: 0, rx_time: Instant::now() }).unwrap();
         h.drain_frames();

@@ -56,6 +56,9 @@ pub struct GeotagData {
 /// NMEA output period (MP sends at 2–5 Hz).
 pub const NMEA_OUT_PERIOD: Duration = Duration::from_millis(200);
 
+/// Writes one NMEA burst to the output device.
+type NmeaSink = Box<dyn FnMut(&[u8]) -> std::io::Result<()> + Send>;
+
 struct NmeaOutRun {
     tx: crossbeam_channel::Sender<Vec<u8>>,
     stop: Arc<AtomicBool>,
@@ -77,7 +80,7 @@ fn spawn_nmea_writer(target: &NmeaOutput) -> Result<NmeaOutRun, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let error: Arc<parking_lot::Mutex<Option<String>>> = Arc::default();
     let (s2, e2) = (stop.clone(), error.clone());
-    let mut sink: Box<dyn FnMut(&[u8]) -> std::io::Result<()> + Send> = match target.clone() {
+    let mut sink: NmeaSink = match target.clone() {
         NmeaOutput::Serial { port, baud } => {
             if port.is_empty() {
                 return Err("choose the output serial port".into());
