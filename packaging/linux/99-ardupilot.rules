@@ -1,0 +1,36 @@
+# udev rules for ArduPilot autopilots, GPS modules and telemetry radios.
+# Installed to /lib/udev/rules.d/99-ardupilot.rules by the .deb (copy it to
+# /etc/udev/rules.d/ for the AppImage, then: sudo udevadm control --reload && sudo udevadm trigger).
+#
+# Gives the 'dialout' group (and the logged-in user, via uaccess) read/write access, and tells
+# ModemManager not to probe the port. Without that, ModemManager sends AT commands to a newly
+# plugged autopilot for ~30 s, and the board can end up in its bootloader.
+#
+# Also add yourself to dialout once:  sudo usermod -aG dialout $USER   (then log out and in)
+
+ACTION!="add|change", GOTO="ardupilot_end"
+SUBSYSTEM!="tty|usb", GOTO="ardupilot_end"
+
+# ArduPilot ChibiOS firmware and bootloader (pid.codes 1209:5740 / 1209:5741)
+ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5740", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+ATTRS{idVendor}=="1209", ATTRS{idProduct}=="5741", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# CubePilot / Hex (Cube Orange, Cube Black, Here GPS)
+ATTRS{idVendor}=="2dae", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# 3D Robotics / PX4 bootloader (Pixhawk 1, PX4 FMU)
+ATTRS{idVendor}=="26ac", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# Holybro (Pixhawk 4/5/6, Durandal, Kakute)
+ATTRS{idVendor}=="3162", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# mRo
+ATTRS{idVendor}=="2341", ATTRS{idProduct}=="0040|0041", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# STMicroelectronics virtual COM port (many F4/F7/H7 boards, DFU)
+ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740|df11", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# CUAV
+ATTRS{idVendor}=="3163", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# u-blox GPS (direct USB)
+ATTRS{idVendor}=="1546", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+# USB-UART bridges used by SiK telemetry radios and FTDI cables
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001|6015", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", ENV{ID_MM_DEVICE_IGNORE}="1", MODE="0660", GROUP="dialout", TAG+="uaccess"
+
+LABEL="ardupilot_end"

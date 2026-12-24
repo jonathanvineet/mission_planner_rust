@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Mission Planner RS
+GenericName=Ground Control Station
+Comment=Plan, configure and fly ArduPilot vehicles
+Exec=missionplanner-rs %F
+Icon=org.ardupilot.MissionPlannerRS
+Terminal=false
+Categories=Science;Engineering;Geography;
+Keywords=ArduPilot;MAVLink;drone;UAV;GCS;mission;autopilot;
+StartupWMClass=missionplanner-rs
+MimeType=application/x-ardupilot-waypoints;

@@ -1,0 +1,17 @@
+Package: missionplanner-rs
+Version: @VERSION@
+Section: science
+Priority: optional
+Architecture: @ARCH@
+Installed-Size: @SIZE@
+Maintainer: Mission Planner RS contributors <noreply@users.noreply.github.com>
+Homepage: https://github.com/jonathanvineet/mission_planner_rust
+Depends: libc6 (>= 2.31), libudev1, libgl1 | libgles2, libxkbcommon0, libwayland-client0 | libx11-6
+Recommends: speech-dispatcher | espeak-ng | espeak, xdg-desktop-portal-gtk | zenity | kdialog
+Description: Ground control station for ArduPilot vehicles
+ Mission Planner RS is a Rust rebuild of the ArduPilot Mission Planner: live HUD and map,
+ mission, fence and rally planning, setup and calibration, full parameter editing, log
+ analysis, a built-in simulator and GNSS-denied navigation tools.
+ .
+ The package installs a udev rule for ArduPilot USB boards and telemetry radios. Members of
+ the 'dialout' group (and the user logged in at the console) can open the serial ports.
