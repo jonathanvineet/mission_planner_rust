@@ -52,7 +52,12 @@ impl Default for FaultConfig {
 impl FaultConfig {
     /// A lossy link: `drop` loss, `dup` duplication, `reorder` reordering.
     pub fn lossy(drop: f64, dup: f64, reorder: f64) -> Self {
-        Self { drop_rate: drop, duplicate_rate: dup, reorder_rate: reorder, ..Self::default() }
+        Self {
+            drop_rate: drop,
+            duplicate_rate: dup,
+            reorder_rate: reorder,
+            ..Self::default()
+        }
     }
 }
 
@@ -72,7 +77,11 @@ pub struct Rng(u64);
 impl Rng {
     /// Seeded generator (seed 0 is remapped).
     pub fn new(seed: u64) -> Self {
-        Self(if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed })
+        Self(if seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            seed
+        })
     }
     /// Next u64.
     pub fn next_u64(&mut self) -> u64 {
@@ -174,7 +183,11 @@ pub struct FaultInjector<T: MavTransport + 'static> {
 impl<T: MavTransport + 'static> FaultInjector<T> {
     /// Wrap `inner`.
     pub fn new(inner: Arc<T>, cfg: FaultConfig) -> Result<Self, LinkError> {
-        let core = Arc::new(Core { rng: Mutex::new(Rng::new(cfg.seed)), cfg: Mutex::new(cfg), counters: Counters::default() });
+        let core = Arc::new(Core {
+            rng: Mutex::new(Rng::new(cfg.seed)),
+            cfg: Mutex::new(cfg),
+            counters: Counters::default(),
+        });
         let out = Broadcaster::new();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = crossbeam_channel::unbounded::<(Duration, Item)>();
@@ -182,30 +195,47 @@ impl<T: MavTransport + 'static> FaultInjector<T> {
         // scheduler: delivers items when due
         {
             let (inner, out, stop) = (inner.clone(), out.clone(), stop.clone());
-            threads.push(std::thread::Builder::new().name("fault-sched".into()).spawn(move || {
-                scheduler(rx, inner, out, stop)
-            })?);
+            threads.push(
+                std::thread::Builder::new()
+                    .name("fault-sched".into())
+                    .spawn(move || scheduler(rx, inner, out, stop))?,
+            );
         }
         // inbound pump
         {
             let (sub, core, tx, stop) = (inner.subscribe(), core.clone(), tx.clone(), stop.clone());
-            threads.push(std::thread::Builder::new().name("fault-in".into()).spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    match sub.recv_timeout(Duration::from_millis(50)) {
-                        Ok(f) => {
-                            let apply = core.cfg.lock().incoming;
-                            let delays = if apply { core.plan() } else { vec![Duration::ZERO] };
-                            for d in delays {
-                                let _ = tx.send((d, Item::In(Box::new(f.clone()))));
+            threads.push(
+                std::thread::Builder::new()
+                    .name("fault-in".into())
+                    .spawn(move || {
+                        while !stop.load(Ordering::SeqCst) {
+                            match sub.recv_timeout(Duration::from_millis(50)) {
+                                Ok(f) => {
+                                    let apply = core.cfg.lock().incoming;
+                                    let delays = if apply {
+                                        core.plan()
+                                    } else {
+                                        vec![Duration::ZERO]
+                                    };
+                                    for d in delays {
+                                        let _ = tx.send((d, Item::In(Box::new(f.clone()))));
+                                    }
+                                }
+                                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                             }
                         }
-                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
-            })?);
+                    })?,
+            );
         }
-        Ok(Self { inner, core, out, sched: tx, stop, threads })
+        Ok(Self {
+            inner,
+            core,
+            out,
+            sched: tx,
+            stop,
+            threads,
+        })
     }
 
     /// Change the fault configuration at runtime (the RNG keeps its state).
@@ -235,7 +265,12 @@ impl<T: MavTransport + 'static> FaultInjector<T> {
     }
 }
 
-fn scheduler<T: MavTransport>(rx: Receiver<(Duration, Item)>, inner: Arc<T>, out: Broadcaster, stop: Arc<AtomicBool>) {
+fn scheduler<T: MavTransport>(
+    rx: Receiver<(Duration, Item)>,
+    inner: Arc<T>,
+    out: Broadcaster,
+    stop: Arc<AtomicBool>,
+) {
     let mut heap: BinaryHeap<Reverse<Scheduled>> = BinaryHeap::new();
     let mut order = 0u64;
     loop {
@@ -261,7 +296,11 @@ fn scheduler<T: MavTransport>(rx: Receiver<(Duration, Item)>, inner: Arc<T>, out
         match rx.recv_timeout(wait) {
             Ok((d, item)) => {
                 order += 1;
-                heap.push(Reverse(Scheduled { due: Instant::now() + d, order, item }));
+                heap.push(Reverse(Scheduled {
+                    due: Instant::now() + d,
+                    order,
+                    item,
+                }));
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
             Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
@@ -283,7 +322,9 @@ impl<T: MavTransport + 'static> MavTransport for FaultInjector<T> {
             return self.inner.send(header, msg);
         }
         for d in self.core.plan() {
-            self.sched.send((d, Item::Out(header, Box::new(msg.clone())))).map_err(|_| LinkError::Closed)?;
+            self.sched
+                .send((d, Item::Out(header, Box::new(msg.clone()))))
+                .map_err(|_| LinkError::Closed)?;
         }
         Ok(())
     }
@@ -311,7 +352,10 @@ mod tests {
     use mavlink::dialects::ardupilotmega::*;
 
     fn msg(i: u16) -> MavMsg {
-        MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA { param_index: i as i16, ..Default::default() })
+        MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
+            param_index: i as i16,
+            ..Default::default()
+        })
     }
 
     fn idx(f: &Frame) -> i16 {
@@ -366,20 +410,34 @@ mod tests {
         }
         let got = collect(&rb);
         let s = fa.stats();
-        assert!(s.dropped > 20 && s.duplicated > 20 && s.reordered > 20, "{s:?}");
+        assert!(
+            s.dropped > 20 && s.duplicated > 20 && s.reordered > 20,
+            "{s:?}"
+        );
         assert_eq!(got.len() as u64, s.passed + s.duplicated);
-        assert!(got.windows(2).any(|w| w[1] < w[0]), "some reordering expected");
+        assert!(
+            got.windows(2).any(|w| w[1] < w[0]),
+            "some reordering expected"
+        );
     }
 
     #[test]
     fn incoming_faults_and_latency() {
         let (a, b) = memory_pair();
-        let cfg = FaultConfig { drop_rate: 1.0, outgoing: false, ..Default::default() };
+        let cfg = FaultConfig {
+            drop_rate: 1.0,
+            outgoing: false,
+            ..Default::default()
+        };
         let fb = FaultInjector::new(Arc::new(b), cfg).unwrap();
         let rb = fb.subscribe();
         a.send(MavHeader::default(), &msg(1)).unwrap();
         assert!(collect(&rb).is_empty());
-        fb.set_config(FaultConfig { latency: Duration::from_millis(100), jitter: Duration::from_millis(5), ..Default::default() });
+        fb.set_config(FaultConfig {
+            latency: Duration::from_millis(100),
+            jitter: Duration::from_millis(5),
+            ..Default::default()
+        });
         assert_eq!(fb.config().latency, Duration::from_millis(100));
         let t0 = Instant::now();
         a.send(MavHeader::default(), &msg(2)).unwrap();

@@ -6,14 +6,17 @@ pub mod camera;
 pub mod grid;
 pub mod patterns;
 
-pub use camera::{builtin_cameras, find_camera, parse_camera_xml, Camera, Footprint};
-pub use grid::{angle_of_longest_side, best_angle, create_corridor, create_grid, create_rotary, GridParams, GridPoint, StartPosition, Tag};
+pub use camera::{Camera, Footprint, builtin_cameras, find_camera, parse_camera_xml};
+pub use grid::{
+    GridParams, GridPoint, StartPosition, Tag, angle_of_longest_side, best_angle, create_corridor,
+    create_grid, create_rotary,
+};
 pub use patterns::{circle_survey, orbit_points, spiral_points};
 
 use crate::geodesy::haversine_distance;
 use crate::polygon::polygon_area;
 use crate::types::Lla;
-use crate::waypoint_file::{cmd, frame, renumber, WpRow};
+use crate::waypoint_file::{WpRow, cmd, frame, renumber};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -139,9 +142,16 @@ impl Default for SurveyConfig {
 impl SurveyConfig {
     /// (trigger distance, lane spacing) after applying camera and overrides.
     pub fn spacings(&self) -> Result<(f64, f64), SurveyError> {
-        let cam = self.camera.as_ref().filter(|c| c.is_valid()).map(|c| c.spacing(self.altitude, self.overlap, self.sidelap, self.landscape));
+        let cam = self
+            .camera
+            .as_ref()
+            .filter(|c| c.is_valid())
+            .map(|c| c.spacing(self.altitude, self.overlap, self.sidelap, self.landscape));
         let trig = self.trigger_distance.or(cam.map(|c| c.0)).unwrap_or(0.0);
-        let lane = self.lane_spacing.or(cam.map(|c| c.1)).ok_or(SurveyError::BadParam("lane spacing or camera required"))?;
+        let lane = self
+            .lane_spacing
+            .or(cam.map(|c| c.1))
+            .ok_or(SurveyError::BadParam("lane spacing or camera required"))?;
         if !lane.is_finite() || lane <= 0.0 {
             return Err(SurveyError::BadParam("lane spacing must be > 0"));
         }
@@ -235,13 +245,28 @@ pub fn grid(polygon: &[Lla], cfg: &SurveyConfig) -> Result<SurveyPlan, SurveyErr
             if poly.len() < 2 {
                 return Err(SurveyError::BadPolyline);
             }
-            create_corridor(&poly, cfg.altitude, lane, trig, cfg.corridor_width, cfg.start)
+            create_corridor(
+                &poly,
+                cfg.altitude,
+                lane,
+                trig,
+                cfg.corridor_width,
+                cfg.start,
+            )
         }
         PatternKind::Rotary => {
             if poly.len() < 3 {
                 return Err(SurveyError::BadPolygon);
             }
-            create_rotary(&poly, cfg.altitude, lane, cfg.rotary_laps, cfg.start, cfg.home, true)
+            create_rotary(
+                &poly,
+                cfg.altitude,
+                lane,
+                cfg.rotary_laps,
+                cfg.start,
+                cfg.home,
+                true,
+            )
         }
     };
     if points.is_empty() {
@@ -249,24 +274,44 @@ pub fn grid(polygon: &[Lla], cfg: &SurveyConfig) -> Result<SurveyPlan, SurveyErr
     }
     let rows = mission_rows(&points, cfg, trig);
     let stats = stats(&poly, &points, cfg, trig, lane);
-    Ok(SurveyPlan { angle, points, rows, stats })
+    Ok(SurveyPlan {
+        angle,
+        points,
+        rows,
+        stats,
+    })
 }
 
 /// Turn tagged pattern points into mission rows (MP `GridUI.BUT_Accept_Click`, no split).
 pub fn mission_rows(points: &[GridPoint], cfg: &SurveyConfig, trigger_distance: f64) -> Vec<WpRow> {
     let fr = cfg.alt_frame;
-    let wp = |p: Lla| WpRow { frame: fr, ..WpRow::nav(cmd::NAV_WAYPOINT, p) };
-    let do_cmd = |c: u16, prm: [f32; 4]| WpRow { frame: fr, ..WpRow::command(c, prm) };
-    let trig_on = do_cmd(cmd::DO_SET_CAM_TRIGG_DIST, [trigger_distance as f32, 0.0, 1.0, 0.0]);
+    let wp = |p: Lla| WpRow {
+        frame: fr,
+        ..WpRow::nav(cmd::NAV_WAYPOINT, p)
+    };
+    let do_cmd = |c: u16, prm: [f32; 4]| WpRow {
+        frame: fr,
+        ..WpRow::command(c, prm)
+    };
+    let trig_on = do_cmd(
+        cmd::DO_SET_CAM_TRIGG_DIST,
+        [trigger_distance as f32, 0.0, 1.0, 0.0],
+    );
     let trig_off = do_cmd(cmd::DO_SET_CAM_TRIGG_DIST, [0.0, 0.0, 1.0, 0.0]);
     let mut rows = Vec::new();
     if cfg.takeoff_land {
-        let mut t = WpRow { frame: fr, ..WpRow::command(cmd::NAV_TAKEOFF, [20.0, 0.0, 0.0, 0.0]) };
+        let mut t = WpRow {
+            frame: fr,
+            ..WpRow::command(cmd::NAV_TAKEOFF, [20.0, 0.0, 0.0, 0.0])
+        };
         t.alt = cfg.takeoff_alt as f32;
         rows.push(t);
     }
     if cfg.set_speed {
-        rows.push(do_cmd(cmd::DO_CHANGE_SPEED, [0.0, cfg.speed as f32, 0.0, 0.0]));
+        rows.push(do_cmd(
+            cmd::DO_CHANGE_SPEED,
+            [0.0, cfg.speed as f32, 0.0, 0.0],
+        ));
     }
     let mut started = false;
     let mut last: Option<Lla> = None;
@@ -278,7 +323,9 @@ pub fn mission_rows(points: &[GridPoint], cfg: &SurveyConfig, trigger_distance: 
         } else if g.tag == Tag::M {
             if cfg.trigger == TriggerMode::DigicamPerPhoto {
                 rows.push(wp(p));
-                rows.push(do_cmd(cmd::DO_DIGICAM_CONTROL, [1.0, 0.0, 0.0, 0.0]).with_digicam_trigger());
+                rows.push(
+                    do_cmd(cmd::DO_DIGICAM_CONTROL, [1.0, 0.0, 0.0, 0.0]).with_digicam_trigger(),
+                );
             }
         } else {
             if (g.tag == Tag::S || g.tag == Tag::E) && differs(last, p) {
@@ -317,7 +364,10 @@ pub fn mission_rows(points: &[GridPoint], cfg: &SurveyConfig, trigger_distance: 
             rows.push(do_cmd(cmd::NAV_RETURN_TO_LAUNCH, [0.0; 4]));
         } else {
             let h = cfg.home.unwrap_or_default();
-            rows.push(WpRow { frame: fr, ..WpRow::nav(cmd::NAV_LAND, h.with_alt(0.0)) });
+            rows.push(WpRow {
+                frame: fr,
+                ..WpRow::nav(cmd::NAV_LAND, h.with_alt(0.0))
+            });
         }
     }
     renumber(&mut rows);
@@ -339,13 +389,25 @@ impl Digicam for WpRow {
 }
 
 /// Compute MP-style statistics for a generated pattern.
-pub fn stats(polygon: &[Lla], points: &[GridPoint], cfg: &SurveyConfig, trigger_distance: f64, lane_spacing: f64) -> SurveyStats {
-    let mut dist: f64 = points.windows(2).map(|w| haversine_distance(w[0].pos, w[1].pos)).sum();
+pub fn stats(
+    polygon: &[Lla],
+    points: &[GridPoint],
+    cfg: &SurveyConfig,
+    trigger_distance: f64,
+    lane_spacing: f64,
+) -> SurveyStats {
+    let mut dist: f64 = points
+        .windows(2)
+        .map(|w| haversine_distance(w[0].pos, w[1].pos))
+        .sum();
     if let (Some(h), Some(f), Some(l)) = (cfg.home, points.first(), points.last()) {
         dist += haversine_distance(f.pos, h) + haversine_distance(l.pos, h);
     }
     let images = points.iter().filter(|g| g.tag == Tag::M).count();
-    let strips = points.iter().filter(|g| !matches!(g.tag, Tag::M | Tag::SM | Tag::ME)).count();
+    let strips = points
+        .iter()
+        .filter(|g| !matches!(g.tag, Tag::M | Tag::SM | Tag::ME))
+        .count();
     let speed = cfg.speed.max(1e-6);
     let cam = cfg.camera.as_ref().filter(|c| c.is_valid());
     SurveyStats {
@@ -379,7 +441,12 @@ mod tests {
     }
 
     fn cfg() -> SurveyConfig {
-        SurveyConfig { camera: find_camera("Sony A6000"), altitude: 100.0, home: Some(rect()[0]), ..Default::default() }
+        SurveyConfig {
+            camera: find_camera("Sony A6000"),
+            altitude: 100.0,
+            home: Some(rect()[0]),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -388,10 +455,18 @@ mod tests {
         assert_abs_diff_eq!(plan.stats.lane_spacing_m, 47.0, epsilon = 1e-9);
         assert_abs_diff_eq!(plan.stats.trigger_distance_m, 39.0, epsilon = 1e-9);
         assert_abs_diff_eq!(plan.stats.area_m2, 120_000.0, epsilon = 200.0);
-        assert!(plan.stats.lanes >= 8 && plan.stats.lanes <= 10, "{}", plan.stats.lanes);
+        assert!(
+            plan.stats.lanes >= 8 && plan.stats.lanes <= 10,
+            "{}",
+            plan.stats.lanes
+        );
         assert!(plan.stats.images > 50);
         assert!(plan.stats.distance_m > 2500.0);
-        assert_abs_diff_eq!(plan.stats.flight_time_s, plan.stats.distance_m / 8.0, epsilon = 1e-9);
+        assert_abs_diff_eq!(
+            plan.stats.flight_time_s,
+            plan.stats.distance_m / 8.0,
+            epsilon = 1e-9
+        );
         assert_abs_diff_eq!(plan.stats.gsd_m.unwrap(), 0.0195, epsilon = 1e-9);
         assert_abs_diff_eq!(plan.stats.photo_interval_s, 3.9, epsilon = 1e-9);
         assert!(plan.stats.turn_diameter_m > 0.0);
@@ -402,69 +477,220 @@ mod tests {
         assert_eq!(r[1].p1, 39.0);
         assert_eq!(r.last().unwrap().command, cmd::DO_SET_CAM_TRIGG_DIST);
         assert_eq!(r.last().unwrap().p1, 0.0);
-        assert!(r.iter().filter(|x| x.command == cmd::NAV_WAYPOINT).count() >= 2 * plan.stats.lanes);
+        assert!(
+            r.iter().filter(|x| x.command == cmd::NAV_WAYPOINT).count() >= 2 * plan.stats.lanes
+        );
     }
 
     #[test]
     fn trigger_modes_and_extras() {
-        let c = SurveyConfig { trigger: TriggerMode::CamTriggDistStopStart, takeoff_land: true, set_speed: true, use_rtl: false, ..cfg() };
+        let c = SurveyConfig {
+            trigger: TriggerMode::CamTriggDistStopStart,
+            takeoff_land: true,
+            set_speed: true,
+            use_rtl: false,
+            ..cfg()
+        };
         let plan = grid(&rect(), &c).unwrap();
         let r = &plan.rows;
         assert_eq!(r[0].command, cmd::NAV_TAKEOFF);
         assert_eq!(r[0].alt, 30.0);
         assert_eq!(r[1].command, cmd::DO_CHANGE_SPEED);
         assert_eq!(r.last().unwrap().command, cmd::NAV_LAND);
-        let on = r.iter().filter(|x| x.command == cmd::DO_SET_CAM_TRIGG_DIST && x.p1 > 0.0).count();
-        let off = r.iter().filter(|x| x.command == cmd::DO_SET_CAM_TRIGG_DIST && x.p1 == 0.0).count();
+        let on = r
+            .iter()
+            .filter(|x| x.command == cmd::DO_SET_CAM_TRIGG_DIST && x.p1 > 0.0)
+            .count();
+        let off = r
+            .iter()
+            .filter(|x| x.command == cmd::DO_SET_CAM_TRIGG_DIST && x.p1 == 0.0)
+            .count();
         assert_eq!(on, off);
         assert_eq!(on, plan.stats.lanes);
-        let d = grid(&rect(), &SurveyConfig { trigger: TriggerMode::DigicamPerPhoto, takeoff_land: true, ..cfg() }).unwrap();
-        let shots = d.rows.iter().filter(|x| x.command == cmd::DO_DIGICAM_CONTROL).count();
+        let d = grid(
+            &rect(),
+            &SurveyConfig {
+                trigger: TriggerMode::DigicamPerPhoto,
+                takeoff_land: true,
+                ..cfg()
+            },
+        )
+        .unwrap();
+        let shots = d
+            .rows
+            .iter()
+            .filter(|x| x.command == cmd::DO_DIGICAM_CONTROL)
+            .count();
         assert_eq!(shots, d.stats.images);
         assert_eq!(d.rows.last().unwrap().command, cmd::NAV_RETURN_TO_LAUNCH);
-        let n = grid(&rect(), &SurveyConfig { trigger: TriggerMode::None, ..cfg() }).unwrap();
+        let n = grid(
+            &rect(),
+            &SurveyConfig {
+                trigger: TriggerMode::None,
+                ..cfg()
+            },
+        )
+        .unwrap();
         assert!(n.rows.iter().all(|x| x.command == cmd::NAV_WAYPOINT));
     }
 
     #[test]
     fn crosshatch_auto_angle_and_kinds() {
         let a = grid(&rect(), &cfg()).unwrap();
-        let x = grid(&rect(), &SurveyConfig { crosshatch: true, ..cfg() }).unwrap();
+        let x = grid(
+            &rect(),
+            &SurveyConfig {
+                crosshatch: true,
+                ..cfg()
+            },
+        )
+        .unwrap();
         assert!(x.points.len() > a.points.len());
-        let auto = grid(&rect(), &SurveyConfig { auto_angle: true, ..cfg() }).unwrap();
+        let auto = grid(
+            &rect(),
+            &SurveyConfig {
+                auto_angle: true,
+                ..cfg()
+            },
+        )
+        .unwrap();
         assert!((auto.angle - 90.0).abs() <= 10.0, "{}", auto.angle);
-        let cor = grid(&rect()[..2], &SurveyConfig { kind: PatternKind::Corridor, corridor_width: 100.0, ..cfg() }).unwrap();
+        let cor = grid(
+            &rect()[..2],
+            &SurveyConfig {
+                kind: PatternKind::Corridor,
+                corridor_width: 100.0,
+                ..cfg()
+            },
+        )
+        .unwrap();
         assert!(!cor.rows.is_empty());
-        let rot = grid(&rect(), &SurveyConfig { kind: PatternKind::Rotary, rotary_laps: 3, ..cfg() }).unwrap();
+        let rot = grid(
+            &rect(),
+            &SurveyConfig {
+                kind: PatternKind::Rotary,
+                rotary_laps: 3,
+                ..cfg()
+            },
+        )
+        .unwrap();
         assert!(!rot.points.is_empty());
     }
 
     #[test]
     fn errors() {
         assert_eq!(grid(&rect()[..2], &cfg()), Err(SurveyError::BadPolygon));
-        assert_eq!(grid(&rect()[..1], &SurveyConfig { kind: PatternKind::Corridor, ..cfg() }), Err(SurveyError::BadPolyline));
-        assert_eq!(grid(&rect()[..2], &SurveyConfig { kind: PatternKind::Rotary, ..cfg() }), Err(SurveyError::BadPolygon));
-        assert!(matches!(grid(&rect(), &SurveyConfig::default()), Err(SurveyError::BadParam(_))));
-        assert!(matches!(grid(&rect(), &SurveyConfig { lane_spacing: Some(-1.0), ..Default::default() }), Err(SurveyError::BadParam(_))));
-        assert!(matches!(grid(&rect(), &SurveyConfig { lane_spacing: Some(10.0), trigger_distance: Some(f64::NAN), ..Default::default() }), Err(SurveyError::BadParam(_))));
-        assert!(matches!(grid(&rect(), &SurveyConfig { speed: 0.0, ..cfg() }), Err(SurveyError::BadParam(_))));
-        assert!(matches!(grid(&rect(), &SurveyConfig { altitude: f64::NAN, ..cfg() }), Err(SurveyError::BadParam(_))));
+        assert_eq!(
+            grid(
+                &rect()[..1],
+                &SurveyConfig {
+                    kind: PatternKind::Corridor,
+                    ..cfg()
+                }
+            ),
+            Err(SurveyError::BadPolyline)
+        );
+        assert_eq!(
+            grid(
+                &rect()[..2],
+                &SurveyConfig {
+                    kind: PatternKind::Rotary,
+                    ..cfg()
+                }
+            ),
+            Err(SurveyError::BadPolygon)
+        );
+        assert!(matches!(
+            grid(&rect(), &SurveyConfig::default()),
+            Err(SurveyError::BadParam(_))
+        ));
+        assert!(matches!(
+            grid(
+                &rect(),
+                &SurveyConfig {
+                    lane_spacing: Some(-1.0),
+                    ..Default::default()
+                }
+            ),
+            Err(SurveyError::BadParam(_))
+        ));
+        assert!(matches!(
+            grid(
+                &rect(),
+                &SurveyConfig {
+                    lane_spacing: Some(10.0),
+                    trigger_distance: Some(f64::NAN),
+                    ..Default::default()
+                }
+            ),
+            Err(SurveyError::BadParam(_))
+        ));
+        assert!(matches!(
+            grid(
+                &rect(),
+                &SurveyConfig {
+                    speed: 0.0,
+                    ..cfg()
+                }
+            ),
+            Err(SurveyError::BadParam(_))
+        ));
+        assert!(matches!(
+            grid(
+                &rect(),
+                &SurveyConfig {
+                    altitude: f64::NAN,
+                    ..cfg()
+                }
+            ),
+            Err(SurveyError::BadParam(_))
+        ));
         // tiny polygon with huge spacing -> may be empty
-        let tiny = vec![Lla::new(0.0, 0.0, 0.0), Lla::new(0.0, 0.000001, 0.0), Lla::new(0.000001, 0.0, 0.0)];
-        let r = grid(&tiny, &SurveyConfig { lane_spacing: Some(1000.0), ..Default::default() });
+        let tiny = vec![
+            Lla::new(0.0, 0.0, 0.0),
+            Lla::new(0.0, 0.000001, 0.0),
+            Lla::new(0.000001, 0.0, 0.0),
+        ];
+        let r = grid(
+            &tiny,
+            &SurveyConfig {
+                lane_spacing: Some(1000.0),
+                ..Default::default()
+            },
+        );
         assert!(r.is_err() || r.is_ok());
-        let (t, l) = SurveyConfig { lane_spacing: Some(12.0), ..Default::default() }.spacings().unwrap();
+        let (t, l) = SurveyConfig {
+            lane_spacing: Some(12.0),
+            ..Default::default()
+        }
+        .spacings()
+        .unwrap();
         assert_eq!((t, l), (0.0, 12.0));
     }
 
     #[test]
     fn mission_rows_direct() {
         let pts = vec![
-            GridPoint { pos: Lla::new(1.0, 1.0, 50.0), tag: Tag::S },
-            GridPoint { pos: Lla::new(1.0, 1.0, 50.0), tag: Tag::SM },
-            GridPoint { pos: Lla::new(1.001, 1.0, 50.0), tag: Tag::M },
-            GridPoint { pos: Lla::new(1.002, 1.0, 50.0), tag: Tag::ME },
-            GridPoint { pos: Lla::new(1.002, 1.0, 50.0), tag: Tag::E },
+            GridPoint {
+                pos: Lla::new(1.0, 1.0, 50.0),
+                tag: Tag::S,
+            },
+            GridPoint {
+                pos: Lla::new(1.0, 1.0, 50.0),
+                tag: Tag::SM,
+            },
+            GridPoint {
+                pos: Lla::new(1.001, 1.0, 50.0),
+                tag: Tag::M,
+            },
+            GridPoint {
+                pos: Lla::new(1.002, 1.0, 50.0),
+                tag: Tag::ME,
+            },
+            GridPoint {
+                pos: Lla::new(1.002, 1.0, 50.0),
+                tag: Tag::E,
+            },
         ];
         let rows = mission_rows(&pts, &SurveyConfig::default(), 25.0);
         let cmds: Vec<u16> = rows.iter().map(|r| r.command).collect();

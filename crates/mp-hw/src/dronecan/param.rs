@@ -69,7 +69,9 @@ impl ParamValue {
             3 => ParamValue::Boolean(r.read(8).ok_or_else(err)? != 0),
             4 => {
                 let n = (r.read(8).ok_or_else(err)? as usize).min(STRING_MAX);
-                ParamValue::String(String::from_utf8_lossy(&r.read_bytes(n).ok_or_else(err)?).to_string())
+                ParamValue::String(
+                    String::from_utf8_lossy(&r.read_bytes(n).ok_or_else(err)?).to_string(),
+                )
             }
             _ => return Err(CanError::TooShort("param value tag")),
         })
@@ -120,7 +122,11 @@ fn write_name(w: &mut BitWriter, name: &str, fd: bool) {
 }
 
 fn read_name(r: &mut BitReader, fd: bool) -> Result<String, CanError> {
-    let n = if fd { (r.read(len_bits(NAME_MAX)).ok_or_else(err)? as usize).min(NAME_MAX) } else { r.remaining_bytes().min(NAME_MAX) };
+    let n = if fd {
+        (r.read(len_bits(NAME_MAX)).ok_or_else(err)? as usize).min(NAME_MAX)
+    } else {
+        r.remaining_bytes().min(NAME_MAX)
+    };
     Ok(crate::c_string(&r.read_bytes(n).ok_or_else(err)?))
 }
 
@@ -135,13 +141,23 @@ pub struct GetSetRequest {
 
 impl GetSetRequest {
     pub fn get_index(index: u16) -> Self {
-        Self { index, ..Default::default() }
+        Self {
+            index,
+            ..Default::default()
+        }
     }
     pub fn get_name(name: &str) -> Self {
-        Self { name: name.to_string(), ..Default::default() }
+        Self {
+            name: name.to_string(),
+            ..Default::default()
+        }
     }
     pub fn set(name: &str, value: ParamValue) -> Self {
-        Self { name: name.to_string(), value, index: 0 }
+        Self {
+            name: name.to_string(),
+            value,
+            index: 0,
+        }
     }
 
     pub fn encode(&self, fd: bool) -> Vec<u8> {
@@ -156,7 +172,11 @@ impl GetSetRequest {
         let mut r = BitReader::new(p);
         let index = r.read(13).ok_or_else(err)? as u16;
         let value = ParamValue::read(&mut r)?;
-        Ok(Self { index, value, name: read_name(&mut r, fd)? })
+        Ok(Self {
+            index,
+            value,
+            name: read_name(&mut r, fd)?,
+        })
     }
 }
 
@@ -195,7 +215,13 @@ impl GetSetResponse {
         let max_value = NumericValue::read(&mut r)?;
         r.skip(6).ok_or_else(err)?;
         let min_value = NumericValue::read(&mut r)?;
-        Ok(Self { value, default_value, max_value, min_value, name: read_name(&mut r, fd)? })
+        Ok(Self {
+            value,
+            default_value,
+            max_value,
+            min_value,
+            name: read_name(&mut r, fd)?,
+        })
     }
 }
 
@@ -218,10 +244,13 @@ pub struct ExecuteOpcodeRequest {
 impl ExecuteOpcodeRequest {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = BitWriter::new();
-        w.write(match self.opcode {
-            Opcode::Save => 0,
-            Opcode::Erase => 1,
-        }, 8);
+        w.write(
+            match self.opcode {
+                Opcode::Save => 0,
+                Opcode::Erase => 1,
+            },
+            8,
+        );
         w.write(self.argument as u64, 48);
         w.finish()
     }
@@ -233,7 +262,10 @@ impl ExecuteOpcodeRequest {
             1 => Opcode::Erase,
             _ => return Err(CanError::TooShort("opcode")),
         };
-        Ok(Self { opcode, argument: r.read_signed(48).ok_or_else(err)? })
+        Ok(Self {
+            opcode,
+            argument: r.read_signed(48).ok_or_else(err)?,
+        })
     }
 }
 
@@ -253,7 +285,10 @@ impl ExecuteOpcodeResponse {
 
     pub fn decode(p: &[u8]) -> Result<Self, CanError> {
         let mut r = BitReader::new(p);
-        Ok(Self { argument: r.read_signed(48).ok_or_else(err)?, ok: r.read_bool().ok_or_else(err)? })
+        Ok(Self {
+            argument: r.read_signed(48).ok_or_else(err)?,
+            ok: r.read_bool().ok_or_else(err)?,
+        })
     }
 }
 
@@ -268,7 +303,12 @@ mod tests {
         // 13-bit index 5, 3-bit tag 0 → [0x05, 0x00]
         assert_eq!(b, vec![0x05, 0x00]);
         assert_eq!(GetSetRequest::decode(&b, false).unwrap(), r);
-        for v in [ParamValue::Integer(-42), ParamValue::Real(1.5), ParamValue::Boolean(true), ParamValue::String("abc".into())] {
+        for v in [
+            ParamValue::Integer(-42),
+            ParamValue::Real(1.5),
+            ParamValue::Boolean(true),
+            ParamValue::String("abc".into()),
+        ] {
             let r = GetSetRequest::set("GPS_TYPE", v);
             assert_eq!(GetSetRequest::decode(&r.encode(false), false).unwrap(), r);
             let mut fd = r.encode(true);
@@ -318,14 +358,23 @@ mod tests {
 
     #[test]
     fn execute_opcode_roundtrip() {
-        let q = ExecuteOpcodeRequest { opcode: Opcode::Erase, argument: -3 };
+        let q = ExecuteOpcodeRequest {
+            opcode: Opcode::Erase,
+            argument: -3,
+        };
         let b = q.encode();
         assert_eq!(b.len(), 7);
         assert_eq!(ExecuteOpcodeRequest::decode(&b).unwrap(), q);
-        let s = ExecuteOpcodeRequest { opcode: Opcode::Save, argument: 0 };
+        let s = ExecuteOpcodeRequest {
+            opcode: Opcode::Save,
+            argument: 0,
+        };
         assert_eq!(ExecuteOpcodeRequest::decode(&s.encode()).unwrap(), s);
         assert!(ExecuteOpcodeRequest::decode(&[9, 0, 0, 0, 0, 0, 0]).is_err());
-        let r = ExecuteOpcodeResponse { argument: 0, ok: true };
+        let r = ExecuteOpcodeResponse {
+            argument: 0,
+            ok: true,
+        };
         let b = r.encode();
         assert_eq!(b.len(), 7);
         assert_eq!(ExecuteOpcodeResponse::decode(&b).unwrap(), r);

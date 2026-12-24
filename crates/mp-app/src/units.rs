@@ -103,10 +103,18 @@ impl SpeedUnit {
 
 impl Units {
     pub fn metric() -> Self {
-        Units { distance: DistanceUnit::Meters, speed: SpeedUnit::MetersPerSecond, altitude: DistanceUnit::Meters }
+        Units {
+            distance: DistanceUnit::Meters,
+            speed: SpeedUnit::MetersPerSecond,
+            altitude: DistanceUnit::Meters,
+        }
     }
     pub fn imperial() -> Self {
-        Units { distance: DistanceUnit::Feet, speed: SpeedUnit::MilesPerHour, altitude: DistanceUnit::Feet }
+        Units {
+            distance: DistanceUnit::Feet,
+            speed: SpeedUnit::MilesPerHour,
+            altitude: DistanceUnit::Feet,
+        }
     }
     pub fn system(&self) -> UnitSystem {
         if *self == Self::metric() {
@@ -219,13 +227,23 @@ mod tests {
         let i = Units::imperial();
         assert_eq!(m.system(), UnitSystem::Metric);
         assert_eq!(i.system(), UnitSystem::Imperial);
-        assert_eq!(Units { speed: SpeedUnit::Knots, ..m }.system(), UnitSystem::Custom);
+        assert_eq!(
+            Units {
+                speed: SpeedUnit::Knots,
+                ..m
+            }
+            .system(),
+            UnitSystem::Custom
+        );
         assert_eq!(Units::default(), m);
         assert_eq!(i.fmt(Quantity::Altitude, 30.48, 0), "100 ft");
         assert_eq!(i.alt(3.048), "10.0 ft");
         assert!((i.from_display(Quantity::Altitude, 100.0) - 30.48).abs() < 1e-9);
         assert!((i.to_display(Quantity::Speed, 1.0) - 2.2369363).abs() < 1e-6);
-        assert!((i.from_display(Quantity::Speed, i.to_display(Quantity::Speed, 7.0)) - 7.0).abs() < 1e-9);
+        assert!(
+            (i.from_display(Quantity::Speed, i.to_display(Quantity::Speed, 7.0)) - 7.0).abs()
+                < 1e-9
+        );
         assert_eq!(m.area(20_000.0), "2.00 ha");
         assert_eq!(i.area(8093.712), "2.00 ac");
         // old settings files without `altitude` still load
@@ -255,7 +273,11 @@ mod tests {
         assert_eq!(u.dist(12.34), "12.3 m");
         assert_eq!(u.long_dist(2500.0), "2.50 km");
         assert_eq!(u.speed(3.0), "3.0 m/s");
-        let f = Units { distance: DistanceUnit::Feet, speed: SpeedUnit::Knots, altitude: DistanceUnit::Feet };
+        let f = Units {
+            distance: DistanceUnit::Feet,
+            speed: SpeedUnit::Knots,
+            altitude: DistanceUnit::Feet,
+        };
         assert_eq!(f.long_dist(1609.344 * 2.0), "2.00 mi");
         assert_eq!(format_duration(59.6), "1:00");
         assert_eq!(format_duration(3725.0), "1:02:05");

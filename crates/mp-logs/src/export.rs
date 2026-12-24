@@ -4,21 +4,36 @@ use crate::data::{LogData, LogKind, Value};
 use crate::events::mode_changes;
 
 fn csv_field(s: &str) -> String {
-    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
+    if s.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
 }
 
 /// One message type as CSV: header `TimeUS,<fields>` then one row per message. None if the type is absent.
 pub fn to_csv(data: &LogData, msg: &str) -> Option<String> {
     let t = data.table(msg)?;
     // prefix the log clock only when the message has no time column of its own
-    let has_time = t.format.columns.iter().any(|c| c == "TimeUS" || c == "TimeMS");
-    let mut header: Vec<String> = if has_time { Vec::new() } else { vec!["TimeUS".into()] };
+    let has_time = t
+        .format
+        .columns
+        .iter()
+        .any(|c| c == "TimeUS" || c == "TimeMS");
+    let mut header: Vec<String> = if has_time {
+        Vec::new()
+    } else {
+        vec!["TimeUS".into()]
+    };
     header.extend(t.format.columns.iter().map(|c| csv_field(c)));
     let mut out = header.join(",");
     out.push('\n');
     for row in 0..t.len() {
-        let mut cells: Vec<String> =
-            if has_time { Vec::new() } else { vec![t.time_us.get(row).copied().unwrap_or(0).to_string()] };
+        let mut cells: Vec<String> = if has_time {
+            Vec::new()
+        } else {
+            vec![t.time_us.get(row).copied().unwrap_or(0).to_string()]
+        };
         cells.extend(t.row(row).iter().map(|v| csv_field(&v.render())));
         out.push_str(&cells.join(","));
         out.push('\n');
@@ -53,18 +68,36 @@ pub struct TrackPoint {
 
 /// Vehicle track from POS (EKF), else GPS (first instance), else tlog GLOBAL_POSITION_INT / GPS_RAW_INT.
 pub fn track(data: &LogData) -> Vec<TrackPoint> {
-    let grab = |msg: &str, lat: &str, lon: &str, alt: &str, scale_ll: f64, scale_alt: f64, inst: Option<u32>| -> Vec<TrackPoint> {
-        let (Some(la), Some(lo), Some(al)) =
-            (data.series_instance(msg, inst, lat), data.series_instance(msg, inst, lon), data.series_instance(msg, inst, alt))
-        else {
+    let grab = |msg: &str,
+                lat: &str,
+                lon: &str,
+                alt: &str,
+                scale_ll: f64,
+                scale_alt: f64,
+                inst: Option<u32>|
+     -> Vec<TrackPoint> {
+        let (Some(la), Some(lo), Some(al)) = (
+            data.series_instance(msg, inst, lat),
+            data.series_instance(msg, inst, lon),
+            data.series_instance(msg, inst, alt),
+        ) else {
             return Vec::new();
         };
         la.t.iter()
             .zip(la.v.iter().zip(lo.v.iter().zip(al.v.iter())))
             .filter_map(|(t, (a, (b, c)))| {
                 let (lat, lon, alt) = (a * scale_ll, b * scale_ll, c * scale_alt);
-                let ok = lat.is_finite() && lon.is_finite() && (lat != 0.0 || lon != 0.0) && lat.abs() <= 90.0 && lon.abs() <= 180.0;
-                ok.then_some(TrackPoint { time_us: (t * 1e6) as u64, lat, lon, alt: if alt.is_finite() { alt } else { 0.0 } })
+                let ok = lat.is_finite()
+                    && lon.is_finite()
+                    && (lat != 0.0 || lon != 0.0)
+                    && lat.abs() <= 90.0
+                    && lon.abs() <= 180.0;
+                ok.then_some(TrackPoint {
+                    time_us: (t * 1e6) as u64,
+                    lat,
+                    lon,
+                    alt: if alt.is_finite() { alt } else { 0.0 },
+                })
             })
             .collect()
     };
@@ -84,7 +117,10 @@ pub fn track(data: &LogData) -> Vec<TrackPoint> {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// KML with the flight path (absolute altitude) and a placemark at each flight-mode change.
@@ -105,7 +141,9 @@ pub fn to_kml(data: &LogData, name: &str) -> Option<String> {
     out.push_str("</coordinates></LineString></Placemark>\n");
     for m in mode_changes(data) {
         // position at (or just after) the mode change
-        let idx = pts.partition_point(|p| p.time_us < m.time_us).min(pts.len() - 1);
+        let idx = pts
+            .partition_point(|p| p.time_us < m.time_us)
+            .min(pts.len() - 1);
         if let Some(p) = pts.get(idx) {
             out.push_str(&format!(
                 "<Placemark><name>{}</name><Point><altitudeMode>absolute</altitudeMode><coordinates>{:.7},{:.7},{:.2}</coordinates></Point></Placemark>\n",
@@ -122,7 +160,11 @@ pub fn to_kml(data: &LogData, name: &str) -> Option<String> {
 
 /// Render a value list as one CSV line (helper for streaming exports).
 pub fn csv_line(values: &[Value]) -> String {
-    values.iter().map(|v| csv_field(&v.render())).collect::<Vec<_>>().join(",")
+    values
+        .iter()
+        .map(|v| csv_field(&v.render()))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[cfg(test)]
@@ -138,12 +180,19 @@ mod tests {
         assert_eq!(lines.next(), Some("TimeUS,Roll,Pitch,Yaw"));
         assert_eq!(lines.next(), Some("0,1.5,-2.25,359.99"));
         let tl = crate::tlog::parse_tlog(&crate::tlog::tests::build_tlog());
-        assert!(to_csv(&tl, "HEARTBEAT").unwrap().starts_with("TimeUS,_sysid"));
+        assert!(
+            to_csv(&tl, "HEARTBEAT")
+                .unwrap()
+                .starts_with("TimeUS,_sysid")
+        );
         assert!(to_csv(&d, "NOPE").is_none());
         let all = to_csv_all(&d);
         assert!(all.lines().any(|l| l.contains(",PARM,")));
         assert!(all.contains(",[0 1 2 3"));
-        assert_eq!(csv_line(&[Value::Text("a,b".into()), Value::Num(1.0)]), "\"a,b\",1");
+        assert_eq!(
+            csv_line(&[Value::Text("a,b".into()), Value::Num(1.0)]),
+            "\"a,b\",1"
+        );
     }
 
     #[test]

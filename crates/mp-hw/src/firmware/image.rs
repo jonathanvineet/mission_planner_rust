@@ -41,7 +41,11 @@ fn pad4(v: &mut Vec<u8>) {
 
 fn get_u64(v: &Value, key: &str) -> Option<u64> {
     match v.get(key)? {
-        Value::Number(n) => n.as_u64().or_else(|| n.as_f64().filter(|f| *f >= 0.0 && f.is_finite()).map(|f| f as u64)),
+        Value::Number(n) => n.as_u64().or_else(|| {
+            n.as_f64()
+                .filter(|f| *f >= 0.0 && f.is_finite())
+                .map(|f| f as u64)
+        }),
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
     }
@@ -70,14 +74,18 @@ fn inflate(b64: &str, size: u64) -> Result<Vec<u8>, FirmwareError> {
         .read_to_end(&mut out)
         .map_err(|e| FirmwareError::Apj(format!("zlib: {e}")))?;
     if (out.len() as u64) < size {
-        return Err(FirmwareError::Apj(format!("image decompressed to {} bytes, expected {size}", out.len())));
+        return Err(FirmwareError::Apj(format!(
+            "image decompressed to {} bytes, expected {size}",
+            out.len()
+        )));
     }
     Ok(out)
 }
 
 /// Parse an `.apj` / `.px4` JSON firmware.
 pub fn parse_apj(bytes: &[u8]) -> Result<FirmwareImage, FirmwareError> {
-    let v: Value = serde_json::from_slice(bytes).map_err(|e| FirmwareError::Apj(format!("json: {e}")))?;
+    let v: Value =
+        serde_json::from_slice(bytes).map_err(|e| FirmwareError::Apj(format!("json: {e}")))?;
     if !v.is_object() {
         return Err(FirmwareError::Apj("not a JSON object".into()));
     }
@@ -104,7 +112,10 @@ pub fn parse_apj(bytes: &[u8]) -> Result<FirmwareImage, FirmwareError> {
         fw.image_size = fw.image.len();
         pad4(&mut fw.image);
     }
-    if let (Some(img), Some(size)) = (v.get("extf_image").and_then(Value::as_str), get_u64(&v, "extf_image_size")) {
+    if let (Some(img), Some(size)) = (
+        v.get("extf_image").and_then(Value::as_str),
+        get_u64(&v, "extf_image_size"),
+    ) {
         if size > 0 {
             fw.extf_image = inflate(img, size)?;
             fw.extf_image_size = fw.extf_image.len();
@@ -159,7 +170,13 @@ impl FirmwareImage {
     pub fn from_bin(mut bin: Vec<u8>, board_id: Option<u32>) -> Self {
         let size = bin.len();
         pad4(&mut bin);
-        Self { board_id, image: bin, image_size: size, format: FirmwareFormat::Bin, ..Default::default() }
+        Self {
+            board_id,
+            image: bin,
+            image_size: size,
+            format: FirmwareFormat::Bin,
+            ..Default::default()
+        }
     }
 
     /// Bootloader CRC for this image programmed into a flash of `flash_size` bytes.
@@ -175,9 +192,18 @@ impl FirmwareImage {
 
 /// Load a custom firmware from bytes, choosing the parser by file extension (`.apj`, `.px4`, `.hex`/`.ihex`,
 /// `.bin`). Unknown extensions are sniffed: `{` → apj, `:` → hex.
-pub fn load_firmware_bytes(file_name: &str, bytes: &[u8], board_id: Option<u32>) -> Result<FirmwareImage, FirmwareError> {
-    let ext = Path::new(file_name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let as_text = || std::str::from_utf8(bytes).map_err(|_| FirmwareError::Hex("not UTF-8 text".into()));
+pub fn load_firmware_bytes(
+    file_name: &str,
+    bytes: &[u8],
+    board_id: Option<u32>,
+) -> Result<FirmwareImage, FirmwareError> {
+    let ext = Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let as_text =
+        || std::str::from_utf8(bytes).map_err(|_| FirmwareError::Hex("not UTF-8 text".into()));
     match ext.as_str() {
         "apj" => parse_apj(bytes),
         "px4" => parse_apj(bytes).map(|mut f| {
@@ -195,7 +221,10 @@ pub fn load_firmware_bytes(file_name: &str, bytes: &[u8], board_id: Option<u32>)
 }
 
 /// Load a custom firmware file from disk (see [`load_firmware_bytes`]).
-pub fn load_firmware_file(path: &Path, board_id: Option<u32>) -> Result<FirmwareImage, FirmwareError> {
+pub fn load_firmware_file(
+    path: &Path,
+    board_id: Option<u32>,
+) -> Result<FirmwareImage, FirmwareError> {
     let bytes = std::fs::read(path).map_err(|e| FirmwareError::Io(e.to_string()))?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     load_firmware_bytes(name, &bytes, board_id)
@@ -220,7 +249,10 @@ mod tests {
         assert_eq!(fw.extf_image.len(), 12);
         assert_eq!(fw.format, FirmwareFormat::Apj);
         assert_eq!(fw.extf_crc(), super::super::crc::extf_crc(&ext, 10));
-        assert_eq!(fw.crc(2048), super::super::crc::firmware_crc(&fw.image, 2048));
+        assert_eq!(
+            fw.crc(2048),
+            super::super::crc::firmware_crc(&fw.image, 2048)
+        );
     }
 
     #[test]
@@ -231,9 +263,13 @@ mod tests {
         assert!(parse_apj(br#"{"board_id":9}"#).is_err()); // no image
         assert!(parse_apj(br#"{"board_id":9,"image":"!!!","image_size":4}"#).is_err());
         assert!(parse_apj(br#"{"board_id":9,"image":"AAAA","image_size":4}"#).is_err()); // not zlib
-        assert!(parse_apj(br#"{"board_id":9,"image":"eJwDAAAAAAE=","image_size":99999999999}"#).is_err());
+        assert!(
+            parse_apj(br#"{"board_id":9,"image":"eJwDAAAAAAE=","image_size":99999999999}"#)
+                .is_err()
+        );
         // declared size larger than data
-        let json = encode_apj(9, &[1, 2, 3, 4], &[]).replace("\"image_size\":4", "\"image_size\":40");
+        let json =
+            encode_apj(9, &[1, 2, 3, 4], &[]).replace("\"image_size\":4", "\"image_size\":40");
         assert!(parse_apj(json.as_bytes()).is_err());
         // missing image_size
         let json = encode_apj(9, &[1, 2, 3, 4], &[]).replace("\"image_size\":4", "\"x\":4");
@@ -242,22 +278,43 @@ mod tests {
 
     #[test]
     fn apj_string_numbers_are_accepted() {
-        let json = encode_apj(140, &[1, 2, 3, 4], &[]).replace("\"board_id\":140", "\"board_id\":\"140\"");
+        let json =
+            encode_apj(140, &[1, 2, 3, 4], &[]).replace("\"board_id\":140", "\"board_id\":\"140\"");
         assert_eq!(parse_apj(json.as_bytes()).unwrap().board_id, Some(140));
     }
 
     #[test]
     fn load_by_extension_and_sniff() {
         let apj = encode_apj(9, &[1, 2, 3, 4, 5], &[]);
-        assert_eq!(load_firmware_bytes("a.apj", apj.as_bytes(), None).unwrap().board_id, Some(9));
-        assert_eq!(load_firmware_bytes("a.px4", apj.as_bytes(), None).unwrap().format, FirmwareFormat::Px4);
-        assert_eq!(load_firmware_bytes("a.json", apj.as_bytes(), None).unwrap().format, FirmwareFormat::Apj);
+        assert_eq!(
+            load_firmware_bytes("a.apj", apj.as_bytes(), None)
+                .unwrap()
+                .board_id,
+            Some(9)
+        );
+        assert_eq!(
+            load_firmware_bytes("a.px4", apj.as_bytes(), None)
+                .unwrap()
+                .format,
+            FirmwareFormat::Px4
+        );
+        assert_eq!(
+            load_firmware_bytes("a.json", apj.as_bytes(), None)
+                .unwrap()
+                .format,
+            FirmwareFormat::Apj
+        );
         let hex = ":0400000001020304F2\n:00000001FF\n";
         let fw = load_firmware_bytes("x.HEX", hex.as_bytes(), Some(50)).unwrap();
         assert_eq!(fw.image, vec![1, 2, 3, 4]);
         assert_eq!(fw.board_id, Some(50));
         assert_eq!(fw.format, FirmwareFormat::Hex);
-        assert_eq!(load_firmware_bytes("x.dat", hex.as_bytes(), None).unwrap().image_size, 4);
+        assert_eq!(
+            load_firmware_bytes("x.dat", hex.as_bytes(), None)
+                .unwrap()
+                .image_size,
+            4
+        );
         let bin = load_firmware_bytes("x.bin", &[9, 9, 9], None).unwrap();
         assert_eq!(bin.image, vec![9, 9, 9, 0xff]);
         assert!(load_firmware_bytes("x.zip", &[0, 1], None).is_err());

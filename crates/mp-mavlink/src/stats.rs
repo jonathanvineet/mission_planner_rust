@@ -19,7 +19,10 @@ impl Default for RateMeter {
 impl RateMeter {
     /// Meter averaging over `window`.
     pub fn new(window: Duration) -> Self {
-        Self { window: window.max(Duration::from_millis(10)), samples: VecDeque::new() }
+        Self {
+            window: window.max(Duration::from_millis(10)),
+            samples: VecDeque::new(),
+        }
     }
     /// Record `amount` at `now`.
     pub fn add(&mut self, now: Instant, amount: u64) {
@@ -86,8 +89,19 @@ impl SequenceTracker {
             .iter()
             .map(|(&sys, &(rx, lost))| {
                 let total = rx + lost;
-                let percent = if total == 0 { 0.0 } else { (lost as f64 * 100.0 / total as f64) as f32 };
-                (sys, LossStats { received: rx, lost, percent })
+                let percent = if total == 0 {
+                    0.0
+                } else {
+                    (lost as f64 * 100.0 / total as f64) as f32
+                };
+                (
+                    sys,
+                    LossStats {
+                        received: rx,
+                        lost,
+                        percent,
+                    },
+                )
             })
             .collect()
     }
@@ -147,7 +161,14 @@ impl StatsTracker {
         self.s.last_rx = Some(now);
     }
     /// A valid frame was accepted.
-    pub fn on_rx_packet(&mut self, now: Instant, sysid: u32, compid: u8, seq: u8, is_heartbeat: bool) {
+    pub fn on_rx_packet(
+        &mut self,
+        now: Instant,
+        sysid: u32,
+        compid: u8,
+        seq: u8,
+        is_heartbeat: bool,
+    ) {
         self.s.rx_packets += 1;
         self.rx_pkt_rate.add(now, 1);
         self.seq.record(sysid, compid, seq);
@@ -171,8 +192,15 @@ impl StatsTracker {
         s.tx_bytes_per_sec = tb;
         s.tx_packets_per_sec = tp;
         s.loss = self.seq.loss();
-        let (rx, lost) = s.loss.values().fold((0u64, 0u64), |a, l| (a.0 + l.received, a.1 + l.lost));
-        s.loss_percent = if rx + lost == 0 { 0.0 } else { (lost as f64 * 100.0 / (rx + lost) as f64) as f32 };
+        let (rx, lost) = s
+            .loss
+            .values()
+            .fold((0u64, 0u64), |a, l| (a.0 + l.received, a.1 + l.lost));
+        s.loss_percent = if rx + lost == 0 {
+            0.0
+        } else {
+            (lost as f64 * 100.0 / (rx + lost) as f64) as f32
+        };
         s.rx_packets_per_sec = self.rx_pkt_rate.rate(now).1;
         s
     }
@@ -244,6 +272,10 @@ mod tests {
         assert_eq!(snap.signature_rejects, 1);
         assert!(snap.last_heartbeat.is_some());
         assert!((snap.loss_percent - 33.333).abs() < 0.01);
-        assert!(snap.rx_packets_per_sec > 0.0 && snap.tx_bytes_per_sec > 0.0 && snap.rx_bytes_per_sec > 0.0);
+        assert!(
+            snap.rx_packets_per_sec > 0.0
+                && snap.tx_bytes_per_sec > 0.0
+                && snap.rx_bytes_per_sec > 0.0
+        );
     }
 }

@@ -12,11 +12,18 @@ pub trait BytePort: Read + Write + Send {}
 impl<T: Read + Write + Send + ?Sized> BytePort for T {}
 
 fn is_transient(e: &io::Error) -> bool {
-    matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted)
+    matches!(
+        e.kind(),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted
+    )
 }
 
 /// Read exactly `buf.len()` bytes or fail with `TimedOut` once `timeout` elapses.
-pub fn read_exact_timeout<P: Read + ?Sized>(p: &mut P, buf: &mut [u8], timeout: Duration) -> io::Result<()> {
+pub fn read_exact_timeout<P: Read + ?Sized>(
+    p: &mut P,
+    buf: &mut [u8],
+    timeout: Duration,
+) -> io::Result<()> {
     let deadline = Instant::now() + timeout;
     let mut pos = 0;
     while pos < buf.len() {
@@ -33,7 +40,10 @@ pub fn read_exact_timeout<P: Read + ?Sized>(p: &mut P, buf: &mut [u8], timeout: 
 
 fn idle_wait(deadline: Instant) -> io::Result<()> {
     if Instant::now() >= deadline {
-        return Err(io::Error::new(ErrorKind::TimedOut, "timeout waiting for device"));
+        return Err(io::Error::new(
+            ErrorKind::TimedOut,
+            "timeout waiting for device",
+        ));
     }
     std::thread::sleep(Duration::from_micros(200));
     Ok(())
@@ -47,7 +57,11 @@ pub fn read_byte<P: Read + ?Sized>(p: &mut P, timeout: Duration) -> io::Result<u
 }
 
 /// Read whatever arrives until the port has been quiet for `idle`, or `max` total time elapsed.
-pub fn read_until_idle<P: Read + ?Sized>(p: &mut P, idle: Duration, max: Duration) -> io::Result<Vec<u8>> {
+pub fn read_until_idle<P: Read + ?Sized>(
+    p: &mut P,
+    idle: Duration,
+    max: Duration,
+) -> io::Result<Vec<u8>> {
     let start = Instant::now();
     let mut last_data = Instant::now();
     let mut out = Vec::new();
@@ -92,7 +106,11 @@ pub fn write_all_flush<P: Write + ?Sized>(p: &mut P, data: &[u8]) -> io::Result<
 }
 
 /// Open a serial port with a short read timeout, suitable for the helpers above.
-pub fn open_serial(name: &str, baud: u32, timeout: Duration) -> io::Result<Box<dyn serialport::SerialPort>> {
+pub fn open_serial(
+    name: &str,
+    baud: u32,
+    timeout: Duration,
+) -> io::Result<Box<dyn serialport::SerialPort>> {
     serialport::new(name, baud)
         .timeout(timeout)
         .open()
@@ -130,7 +148,11 @@ mod tests {
 
     #[test]
     fn exact_read_across_chunks_and_timeout() {
-        let mut s = Script(VecDeque::from(vec![Ok(vec![1, 2]), Ok(vec![]), Ok(vec![3])]));
+        let mut s = Script(VecDeque::from(vec![
+            Ok(vec![1, 2]),
+            Ok(vec![]),
+            Ok(vec![3]),
+        ]));
         let mut b = [0u8; 3];
         read_exact_timeout(&mut s, &mut b, Duration::from_millis(100)).unwrap();
         assert_eq!(b, [1, 2, 3]);
@@ -140,12 +162,28 @@ mod tests {
 
     #[test]
     fn hard_errors_propagate() {
-        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(ErrorKind::BrokenPipe, "x"))]));
-        assert_eq!(read_byte(&mut s, Duration::from_millis(5)).unwrap_err().kind(), ErrorKind::BrokenPipe);
-        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(ErrorKind::BrokenPipe, "x"))]));
+        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(
+            ErrorKind::BrokenPipe,
+            "x",
+        ))]));
+        assert_eq!(
+            read_byte(&mut s, Duration::from_millis(5))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::BrokenPipe
+        );
+        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(
+            ErrorKind::BrokenPipe,
+            "x",
+        ))]));
         assert!(drain_input(&mut s).is_err());
-        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(ErrorKind::BrokenPipe, "x"))]));
-        assert!(read_until_idle(&mut s, Duration::from_millis(5), Duration::from_millis(50)).is_err());
+        let mut s = Script(VecDeque::from(vec![Err(io::Error::new(
+            ErrorKind::BrokenPipe,
+            "x",
+        ))]));
+        assert!(
+            read_until_idle(&mut s, Duration::from_millis(5), Duration::from_millis(50)).is_err()
+        );
     }
 
     #[test]

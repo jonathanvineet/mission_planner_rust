@@ -46,7 +46,10 @@ impl Default for MissionEditor {
 impl MissionEditor {
     pub fn new(home: GeoPoint) -> Self {
         MissionEditor {
-            state: EditorState { lists: Default::default(), home },
+            state: EditorState {
+                lists: Default::default(),
+                home,
+            },
             undo: Vec::new(),
             redo: Vec::new(),
             coalesce: None,
@@ -56,7 +59,11 @@ impl MissionEditor {
     }
 
     pub fn rows(&self, k: MissionKind) -> &[MissionRow] {
-        self.state.lists.get(kind_index(k)).map(Vec::as_slice).unwrap_or(&[])
+        self.state
+            .lists
+            .get(kind_index(k))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     pub fn home(&self) -> GeoPoint {
@@ -131,7 +138,13 @@ impl MissionEditor {
 
     /// Replace one row. Successive edits with the same `coalesce_key` within 1.5 s (e.g. a drag
     /// or typing in one cell) collapse into a single undo step.
-    pub fn set_row(&mut self, k: MissionKind, index: usize, row: MissionRow, coalesce_key: &str) -> bool {
+    pub fn set_row(
+        &mut self,
+        k: MissionKind,
+        index: usize,
+        row: MissionRow,
+        coalesce_key: &str,
+    ) -> bool {
         let Some(existing) = self.rows(k).get(index) else {
             return false;
         };
@@ -264,7 +277,9 @@ pub fn mission_stats(rows: &[MissionRow], home: GeoPoint, speed_mps: f64) -> Mis
                 s.total_m += leg.dist_m;
             }
             if have_home {
-                s.max_from_home_m = s.max_from_home_m.max(geo::haversine_m(home.lat, home.lon, r.lat, r.lon));
+                s.max_from_home_m = s
+                    .max_from_home_m
+                    .max(geo::haversine_m(home.lat, home.lon, r.lat, r.lon));
             }
             plat = r.lat;
             plon = r.lon;
@@ -273,7 +288,11 @@ pub fn mission_stats(rows: &[MissionRow], home: GeoPoint, speed_mps: f64) -> Mis
         }
         s.legs.push(leg);
     }
-    s.eta_s = if speed_mps > 0.01 { s.total_m / speed_mps } else { f64::INFINITY };
+    s.eta_s = if speed_mps > 0.01 {
+        s.total_m / speed_mps
+    } else {
+        f64::INFINITY
+    };
     s
 }
 
@@ -293,10 +312,17 @@ pub fn parse_wpl110(text: &str) -> Result<(Option<GeoPoint>, Vec<MissionRow>), S
     for (n, line) in lines.enumerate() {
         let f: Vec<&str> = line.split(['\t', ' ']).filter(|s| !s.is_empty()).collect();
         if f.len() < 12 {
-            return Err(format!("line {}: expected 12 fields, got {}", n + 2, f.len()));
+            return Err(format!(
+                "line {}: expected 12 fields, got {}",
+                n + 2,
+                f.len()
+            ));
         }
         let num = |i: usize| -> Result<f64, String> {
-            f.get(i).ok_or_else(|| format!("line {}: missing field {i}", n + 2))?.parse::<f64>().map_err(|e| format!("line {}: field {i}: {e}", n + 2))
+            f.get(i)
+                .ok_or_else(|| format!("line {}: missing field {i}", n + 2))?
+                .parse::<f64>()
+                .map_err(|e| format!("line {}: field {i}: {e}", n + 2))
         };
         let seq = num(0)? as i64;
         let row = MissionRow {
@@ -312,7 +338,11 @@ pub fn parse_wpl110(text: &str) -> Result<(Option<GeoPoint>, Vec<MissionRow>), S
             autocontinue: num(11)? != 0.0,
         };
         if seq == 0 && rows.is_empty() && home.is_none() {
-            home = Some(GeoPoint { lat: row.lat, lon: row.lon, alt: row.alt as f64 });
+            home = Some(GeoPoint {
+                lat: row.lat,
+                lon: row.lon,
+                alt: row.alt as f64,
+            });
         } else {
             rows.push(row);
         }
@@ -354,7 +384,13 @@ pub struct PlanFile {
     pub rally: Vec<MissionRow>,
 }
 
-pub fn write_plan(home: GeoPoint, mission: &[MissionRow], fence: &[MissionRow], rally: &[MissionRow], cruise: f64) -> String {
+pub fn write_plan(
+    home: GeoPoint,
+    mission: &[MissionRow],
+    fence: &[MissionRow],
+    rally: &[MissionRow],
+    cruise: f64,
+) -> String {
     use serde_json::json;
     let items: Vec<_> = mission
         .iter()
@@ -377,8 +413,12 @@ pub fn write_plan(home: GeoPoint, mission: &[MissionRow], fence: &[MissionRow], 
         match r.command {
             5001 | 5002 => {
                 let n = (r.p1.max(1.0) as usize).min(fence.len() - i);
-                let pts: Vec<_> = fence[i..i + n].iter().map(|v| json!([v.lat, v.lon])).collect();
-                polygons.push(json!({"inclusion": r.command == 5001, "version": 1, "polygon": pts}));
+                let pts: Vec<_> = fence[i..i + n]
+                    .iter()
+                    .map(|v| json!([v.lat, v.lon]))
+                    .collect();
+                polygons
+                    .push(json!({"inclusion": r.command == 5001, "version": 1, "polygon": pts}));
                 i += n;
             }
             5003 | 5004 => {
@@ -400,14 +440,19 @@ pub fn write_plan(home: GeoPoint, mission: &[MissionRow], fence: &[MissionRow], 
 }
 
 pub fn parse_plan(text: &str) -> Result<PlanFile, String> {
-    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
     if v.get("fileType").and_then(|f| f.as_str()) != Some("Plan") {
         return Err("not a QGC plan file (fileType != Plan)".into());
     }
     let mut out = PlanFile::default();
     let f64_at = |a: &serde_json::Value, i: usize| a.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0);
     if let Some(h) = v.pointer("/mission/plannedHomePosition") {
-        out.home = Some(GeoPoint { lat: f64_at(h, 0), lon: f64_at(h, 1), alt: f64_at(h, 2) });
+        out.home = Some(GeoPoint {
+            lat: f64_at(h, 0),
+            lon: f64_at(h, 1),
+            alt: f64_at(h, 2),
+        });
     }
     if let Some(items) = v.pointer("/mission/items").and_then(|i| i.as_array()) {
         for it in items {
@@ -425,14 +470,24 @@ pub fn parse_plan(text: &str) -> Result<PlanFile, String> {
                 lat: f64_at(&p, 4),
                 lon: f64_at(&p, 5),
                 alt: f64_at(&p, 6) as f32,
-                autocontinue: it.get("autoContinue").and_then(|a| a.as_bool()).unwrap_or(true),
+                autocontinue: it
+                    .get("autoContinue")
+                    .and_then(|a| a.as_bool())
+                    .unwrap_or(true),
             });
         }
     }
     if let Some(polys) = v.pointer("/geoFence/polygons").and_then(|p| p.as_array()) {
         for poly in polys {
-            let incl = poly.get("inclusion").and_then(|b| b.as_bool()).unwrap_or(true);
-            let pts = poly.get("polygon").and_then(|p| p.as_array()).cloned().unwrap_or_default();
+            let incl = poly
+                .get("inclusion")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(true);
+            let pts = poly
+                .get("polygon")
+                .and_then(|p| p.as_array())
+                .cloned()
+                .unwrap_or_default();
             let n = pts.len() as f32;
             for pt in pts {
                 let mut r = MissionRow::waypoint(f64_at(&pt, 0), f64_at(&pt, 1), 0.0);
@@ -449,7 +504,10 @@ pub fn parse_plan(text: &str) -> Result<PlanFile, String> {
             let center = c.pointer("/circle/center").cloned().unwrap_or_default();
             let mut r = MissionRow::waypoint(f64_at(&center, 0), f64_at(&center, 1), 0.0);
             r.command = if incl { 5003 } else { 5004 };
-            r.p1 = c.pointer("/circle/radius").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+            r.p1 = c
+                .pointer("/circle/radius")
+                .and_then(|x| x.as_f64())
+                .unwrap_or(0.0) as f32;
             r.frame = 0;
             out.fence.push(r);
         }
@@ -493,7 +551,9 @@ pub fn write_kml(name: &str, home: GeoPoint, rows: &[MissionRow]) -> String {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Import KML: the first LineString/Polygon (or all Points if none) as (lat, lon, alt).
@@ -513,7 +573,17 @@ pub fn parse_kml(text: &str) -> Result<Vec<(f64, f64, f64)>, String> {
                 let n = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                 if n == "coordinates" {
                     in_coords = true;
-                    parent_kind = stack.iter().rev().find(|s| matches!(s.as_str(), "LineString" | "Polygon" | "Point" | "LinearRing")).cloned().unwrap_or_default();
+                    parent_kind = stack
+                        .iter()
+                        .rev()
+                        .find(|s| {
+                            matches!(
+                                s.as_str(),
+                                "LineString" | "Polygon" | "Point" | "LinearRing"
+                            )
+                        })
+                        .cloned()
+                        .unwrap_or_default();
                 }
                 stack.push(n);
             }
@@ -525,7 +595,10 @@ pub fn parse_kml(text: &str) -> Result<Vec<(f64, f64, f64)>, String> {
                 let s = t.decode().map_err(|e| e.to_string())?;
                 let mut pts = Vec::new();
                 for tup in s.split_whitespace() {
-                    let f: Vec<f64> = tup.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                    let f: Vec<f64> = tup
+                        .split(',')
+                        .filter_map(|x| x.trim().parse().ok())
+                        .collect();
                     if f.len() >= 2 {
                         pts.push((f[1], f[0], f.get(2).copied().unwrap_or(0.0)));
                     }
@@ -629,7 +702,10 @@ pub fn fence_shapes(rows: &[MissionRow]) -> (Vec<FencePolygon>, Vec<FenceCircle>
         match r.command {
             5001 | 5002 => {
                 let n = (r.p1.max(1.0) as usize).min(rows.len() - i);
-                polys.push((r.command == 5001, rows[i..i + n].iter().map(|v| (v.lat, v.lon)).collect()));
+                polys.push((
+                    r.command == 5001,
+                    rows[i..i + n].iter().map(|v| (v.lat, v.lon)).collect(),
+                ));
                 i += n;
             }
             5003 | 5004 => {
@@ -694,10 +770,17 @@ pub struct SurveyPlan {
 impl SurveyConfig {
     pub fn footprint_m(&self) -> (f64, f64) {
         let f = self.focal_mm.max(0.1);
-        (self.alt_m * self.sensor_w_mm / f, self.alt_m * self.sensor_h_mm / f)
+        (
+            self.alt_m * self.sensor_w_mm / f,
+            self.alt_m * self.sensor_h_mm / f,
+        )
     }
     pub fn spacing_m(&self) -> f64 {
-        self.spacing_override_m.unwrap_or_else(|| self.footprint_m().0 * (1.0 - self.sidelap_pct.clamp(0.0, 95.0) / 100.0)).max(0.5)
+        self.spacing_override_m
+            .unwrap_or_else(|| {
+                self.footprint_m().0 * (1.0 - self.sidelap_pct.clamp(0.0, 95.0) / 100.0)
+            })
+            .max(0.5)
     }
     pub fn trigger_dist_m(&self) -> f64 {
         (self.footprint_m().1 * (1.0 - self.overlap_pct.clamp(0.0, 95.0) / 100.0)).max(0.5)
@@ -712,7 +795,10 @@ pub fn survey_grid(poly: &[(f64, f64)], cfg: &SurveyConfig) -> Result<SurveyPlan
     let spacing = cfg.spacing_m();
     let (olat, olon) = {
         let n = poly.len() as f64;
-        (poly.iter().map(|p| p.0).sum::<f64>() / n, poly.iter().map(|p| p.1).sum::<f64>() / n)
+        (
+            poly.iter().map(|p| p.0).sum::<f64>() / n,
+            poly.iter().map(|p| p.1).sum::<f64>() / n,
+        )
     };
     let th = cfg.angle_deg.to_radians();
     let d = (th.sin(), th.cos()); // along-track unit (e, n)
@@ -877,7 +963,11 @@ mod tests {
         let mut e = MissionEditor::default();
         e.push(MissionKind::Fence, wp(1.0, 1.0, 0.0));
         assert!(e.rows(MissionKind::Mission).is_empty());
-        e.set_home(GeoPoint { lat: 5.0, lon: 5.0, alt: 100.0 });
+        e.set_home(GeoPoint {
+            lat: 5.0,
+            lon: 5.0,
+            alt: 100.0,
+        });
         assert_eq!(e.home().lat, 5.0);
         e.undo();
         assert_eq!(e.home().lat, 0.0);
@@ -885,7 +975,11 @@ mod tests {
 
     #[test]
     fn stats_distance_and_eta() {
-        let home = GeoPoint { lat: 1.0, lon: 1.0, alt: 0.0 };
+        let home = GeoPoint {
+            lat: 1.0,
+            lon: 1.0,
+            alt: 0.0,
+        };
         let (la, lo) = geo::from_offset_ne(1.0, 1.0, 1000.0, 0.0);
         let mut jump = wp(0.0, 0.0, 0.0);
         jump.command = 177;
@@ -901,7 +995,11 @@ mod tests {
 
     #[test]
     fn wpl110_roundtrip() {
-        let home = GeoPoint { lat: -35.3632621, lon: 149.1652374, alt: 584.0 };
+        let home = GeoPoint {
+            lat: -35.3632621,
+            lon: 149.1652374,
+            alt: 584.0,
+        };
         let mut r2 = wp(-35.36, 149.16, 50.0);
         r2.command = 22;
         r2.p1 = 15.0;
@@ -926,7 +1024,11 @@ mod tests {
 
     #[test]
     fn plan_roundtrip() {
-        let home = GeoPoint { lat: 1.0, lon: 2.0, alt: 3.0 };
+        let home = GeoPoint {
+            lat: 1.0,
+            lon: 2.0,
+            alt: 3.0,
+        };
         let mission = vec![wp(1.1, 2.1, 30.0)];
         let fence = polygon_to_fence(&[(1.0, 2.0), (1.1, 2.0), (1.1, 2.1)], true);
         let mut rally = wp(1.05, 2.05, 20.0);
@@ -950,7 +1052,8 @@ mod tests {
         let pts = parse_kml(&k).unwrap();
         assert_eq!(pts.len(), 2);
         assert!((pts[1].0 - 1.1).abs() < 1e-9 && (pts[1].2 - 20.0).abs() < 1e-9);
-        let only_points = "<kml><Placemark><Point><coordinates>5,6,7</coordinates></Point></Placemark></kml>";
+        let only_points =
+            "<kml><Placemark><Point><coordinates>5,6,7</coordinates></Point></Placemark></kml>";
         assert_eq!(parse_kml(only_points).unwrap(), vec![(6.0, 5.0, 7.0)]);
         assert!(parse_kml("<kml></kml>").is_err());
     }
@@ -994,7 +1097,11 @@ mod tests {
     fn survey_covers_square() {
         let (a, b) = geo::from_offset_ne(0.0, 0.0, 200.0, 200.0);
         let poly = [(0.0, 0.0), (a, 0.0), (a, b), (0.0, b)];
-        let cfg = SurveyConfig { spacing_override_m: Some(20.0), overshoot_m: 0.0, ..Default::default() };
+        let cfg = SurveyConfig {
+            spacing_override_m: Some(20.0),
+            overshoot_m: 0.0,
+            ..Default::default()
+        };
         let plan = survey_grid(&poly, &cfg).unwrap();
         assert_eq!(plan.lines, 10);
         assert_eq!(plan.waypoints.len(), 20);
@@ -1004,7 +1111,10 @@ mod tests {
         assert_eq!(rows.len(), 22);
         assert_eq!(rows[1].command, 206);
         assert!(survey_grid(&poly[..2], &cfg).is_err());
-        let tight = SurveyConfig { spacing_override_m: Some(0.01), ..Default::default() };
+        let tight = SurveyConfig {
+            spacing_override_m: Some(0.01),
+            ..Default::default()
+        };
         assert!(survey_grid(&poly, &tight).is_err() || survey_grid(&poly, &tight).is_ok());
     }
 

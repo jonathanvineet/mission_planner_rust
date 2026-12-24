@@ -22,7 +22,17 @@ pub struct FakeSikBootloader {
 
 impl FakeSikBootloader {
     pub fn new(board_id: u8, freq: u8) -> Self {
-        Self { board_id, freq, flash: HashMap::new(), rebooted: false, silent: false, corrupt_reads: false, addr: 0, input: Vec::new(), output: VecDeque::new() }
+        Self {
+            board_id,
+            freq,
+            flash: HashMap::new(),
+            rebooted: false,
+            silent: false,
+            corrupt_reads: false,
+            addr: 0,
+            input: Vec::new(),
+            output: VecDeque::new(),
+        }
     }
 
     fn banked(&self) -> bool {
@@ -36,7 +46,13 @@ impl FakeSikBootloader {
     fn needed(&self) -> Option<usize> {
         Some(match *self.input.first()? {
             code::GET_SYNC | code::GET_DEVICE | code::CHIP_ERASE => 2,
-            code::LOAD_ADDRESS => if self.banked() { 5 } else { 4 },
+            code::LOAD_ADDRESS => {
+                if self.banked() {
+                    5
+                } else {
+                    4
+                }
+            }
             code::READ_MULTI => 3,
             code::PROG_MULTI => usize::from(*self.input.get(1).unwrap_or(&0)) + 3,
             code::REBOOT => 1,
@@ -50,7 +66,9 @@ impl FakeSikBootloader {
                 self.input.remove(0);
                 continue;
             };
-            if self.input.len() < n || (self.input.first() == Some(&code::PROG_MULTI) && self.input.len() < 2) {
+            if self.input.len() < n
+                || (self.input.first() == Some(&code::PROG_MULTI) && self.input.len() < 2)
+            {
                 return;
             }
             let cmd: Vec<u8> = self.input.drain(..n).collect();
@@ -133,10 +151,23 @@ mod tests {
     #[test]
     fn basic_commands() {
         let mut f = FakeSikBootloader::new(0x83, 0x91);
-        f.write_all(&[code::GET_DEVICE, code::EOC, 0x99, code::LOAD_ADDRESS, 1, 2, 3, code::EOC]).unwrap();
+        f.write_all(&[
+            code::GET_DEVICE,
+            code::EOC,
+            0x99,
+            code::LOAD_ADDRESS,
+            1,
+            2,
+            3,
+            code::EOC,
+        ])
+        .unwrap();
         let mut b = [0u8; 16];
         let n = f.read(&mut b).unwrap();
-        assert_eq!(&b[..n], &[0x83, 0x91, code::INSYNC, code::OK, code::INSYNC, code::OK]);
+        assert_eq!(
+            &b[..n],
+            &[0x83, 0x91, code::INSYNC, code::OK, code::INSYNC, code::OK]
+        );
         assert!(f.read(&mut b).is_err());
         f.write_all(&[code::GET_SYNC, 0]).unwrap(); // missing EOC: ignored
         assert!(f.read(&mut b).is_err());

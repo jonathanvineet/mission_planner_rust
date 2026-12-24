@@ -7,16 +7,16 @@ pub mod mapping;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::Instant;
 #[cfg(test)]
 use std::time::Duration;
+use std::time::Instant;
 
 use mp_mavlink::{MavHeader, MavTransport};
 use parking_lot::Mutex;
 
 pub use mapping::{
-    ButtonAction, ButtonMapping, ChannelMapping, InputSource, JoystickConfig, Mapper, NUM_CHANNELS, OutputMode, manual_control_msg,
-    rc_override_msg, shape_axis, value_to_pwm,
+    ButtonAction, ButtonMapping, ChannelMapping, InputSource, JoystickConfig, Mapper, NUM_CHANNELS,
+    OutputMode, manual_control_msg, rc_override_msg, shape_axis, value_to_pwm,
 };
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -110,7 +110,9 @@ impl GilrsBackend {
             Ok(Ok(g)) => Ok(Self { gilrs: g }),
             Ok(Err(gilrs::Error::NotImplemented(g))) => Ok(Self { gilrs: g }),
             Ok(Err(e)) => Err(JoystickError::Backend(e.to_string())),
-            Err(_) => Err(JoystickError::Backend("gilrs initialisation panicked".into())),
+            Err(_) => Err(JoystickError::Backend(
+                "gilrs initialisation panicked".into(),
+            )),
         }
     }
 
@@ -127,13 +129,21 @@ impl JoystickBackend for GilrsBackend {
         self.pump();
         self.gilrs
             .gamepads()
-            .map(|(id, g)| JoystickInfo { id: usize::from(id), name: g.name().to_string(), vendor_id: g.vendor_id(), product_id: g.product_id() })
+            .map(|(id, g)| JoystickInfo {
+                id: usize::from(id),
+                name: g.name().to_string(),
+                vendor_id: g.vendor_id(),
+                product_id: g.product_id(),
+            })
             .collect()
     }
 
     fn read(&mut self, id: usize) -> Option<JoystickInput> {
         self.pump();
-        let (_, g) = self.gilrs.gamepads().find(|(gid, _)| usize::from(*gid) == id)?;
+        let (_, g) = self
+            .gilrs
+            .gamepads()
+            .find(|(gid, _)| usize::from(*gid) == id)?;
         Some(JoystickInput {
             axes: GILRS_AXES.iter().map(|a| g.value(*a)).collect(),
             buttons: GILRS_BUTTONS.iter().map(|b| g.is_pressed(*b)).collect(),
@@ -170,7 +180,12 @@ pub struct JoystickWorker {
 impl JoystickWorker {
     /// `make_backend` runs on the worker thread (gilrs is not `Send` on every platform). If it fails the
     /// error lands in `status().last_error` and the worker exits.
-    pub fn spawn<B, F>(make_backend: F, config: JoystickConfig, transport: Arc<dyn MavTransport>, header: MavHeader) -> JoystickWorker
+    pub fn spawn<B, F>(
+        make_backend: F,
+        config: JoystickConfig,
+        transport: Arc<dyn MavTransport>,
+        header: MavHeader,
+    ) -> JoystickWorker
     where
         B: JoystickBackend,
         F: FnOnce() -> Result<B, JoystickError> + Send + 'static,
@@ -194,19 +209,28 @@ impl JoystickWorker {
                     let start = Instant::now();
                     let cfg = cf.lock().clone();
                     let devs = backend.devices();
-                    let dev = select_device(&devs, cfg.device_name.as_deref()).and_then(|id| devs.iter().find(|d| d.id == id).cloned());
+                    let dev = select_device(&devs, cfg.device_name.as_deref())
+                        .and_then(|id| devs.iter().find(|d| d.id == id).cloned());
                     let input = dev.as_ref().and_then(|d| backend.read(d.id));
                     match (dev, input) {
                         (Some(d), Some(input)) => {
                             let ch = mapper.channels(&cfg, &input);
                             let acts = mapper.button_actions(&cfg, &input);
                             let msg = match cfg.output {
-                                OutputMode::RcOverride => rc_override_msg(cfg.target_system, cfg.target_component, &ch),
+                                OutputMode::RcOverride => {
+                                    rc_override_msg(cfg.target_system, cfg.target_component, &ch)
+                                }
                                 OutputMode::ManualControl => manual_control_msg(&cfg, &ch, &input),
                             };
                             let mut sent = 0;
                             let mut err = None;
-                            for m in std::iter::once(Some(msg)).chain(acts.iter().map(|a| a.to_message(cfg.target_system, cfg.target_component))).flatten() {
+                            for m in
+                                std::iter::once(Some(msg))
+                                    .chain(acts.iter().map(|a| {
+                                        a.to_message(cfg.target_system, cfg.target_component)
+                                    }))
+                                    .flatten()
+                            {
                                 match transport.send(header, &m) {
                                     Ok(()) => sent += 1,
                                     Err(e) => err = Some(e.to_string()),
@@ -233,7 +257,12 @@ impl JoystickWorker {
                 }
             })
             .ok();
-        JoystickWorker { status, config, stop, handle }
+        JoystickWorker {
+            status,
+            config,
+            stop,
+            handle,
+        }
     }
 
     pub fn status(&self) -> JoystickStatus {
@@ -275,7 +304,12 @@ mod tests {
     impl JoystickBackend for FakePad {
         fn devices(&mut self) -> Vec<JoystickInfo> {
             if self.connected {
-                vec![JoystickInfo { id: 7, name: "Fake Pad".into(), vendor_id: Some(1), product_id: Some(2) }]
+                vec![JoystickInfo {
+                    id: 7,
+                    name: "Fake Pad".into(),
+                    vendor_id: Some(1),
+                    product_id: Some(2),
+                }]
             } else {
                 vec![]
             }
@@ -291,8 +325,18 @@ mod tests {
         assert_eq!(button_name(0).as_deref(), Some("South"));
         assert!(axis_name(99).is_none() && button_name(99).is_none());
         let d = vec![
-            JoystickInfo { id: 1, name: "A".into(), vendor_id: None, product_id: None },
-            JoystickInfo { id: 2, name: "B".into(), vendor_id: None, product_id: None },
+            JoystickInfo {
+                id: 1,
+                name: "A".into(),
+                vendor_id: None,
+                product_id: None,
+            },
+            JoystickInfo {
+                id: 2,
+                name: "B".into(),
+                vendor_id: None,
+                product_id: None,
+            },
         ];
         assert_eq!(select_device(&d, Some("B")), Some(2));
         assert_eq!(select_device(&d, Some("Z")), Some(1));
@@ -318,11 +362,30 @@ mod tests {
     fn worker_sends_overrides_and_actions() {
         let (gcs, veh) = mp_mavlink::memory_pair();
         let rx = veh.subscribe();
-        let input = Arc::new(Mutex::new(JoystickInput { axes: vec![0.0, 1.0, 0.0, 1.0, 0.0], buttons: vec![false] }));
+        let input = Arc::new(Mutex::new(JoystickInput {
+            axes: vec![0.0, 1.0, 0.0, 1.0, 0.0],
+            buttons: vec![false],
+        }));
         let i2 = input.clone();
-        let mut cfg = JoystickConfig { rate_hz: 100.0, ..Default::default() };
-        cfg.buttons.push(ButtonMapping { button: 0, action: ButtonAction::Arm });
-        let w = JoystickWorker::spawn(move || Ok(FakePad { input: i2, connected: true }), cfg.clone(), Arc::new(gcs), crate::GCS_HEADER);
+        let mut cfg = JoystickConfig {
+            rate_hz: 100.0,
+            ..Default::default()
+        };
+        cfg.buttons.push(ButtonMapping {
+            button: 0,
+            action: ButtonAction::Arm,
+        });
+        let w = JoystickWorker::spawn(
+            move || {
+                Ok(FakePad {
+                    input: i2,
+                    connected: true,
+                })
+            },
+            cfg.clone(),
+            Arc::new(gcs),
+            crate::GCS_HEADER,
+        );
         let f = rx.recv_timeout(Duration::from_secs(2)).unwrap();
         match f.msg {
             MavMessage::RC_CHANNELS_OVERRIDE(d) => {
@@ -342,7 +405,10 @@ mod tests {
             }
         }
         assert!(armed);
-        w.set_config(JoystickConfig { output: OutputMode::ManualControl, ..cfg });
+        w.set_config(JoystickConfig {
+            output: OutputMode::ManualControl,
+            ..cfg
+        });
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut manual = false;
         while Instant::now() < deadline && !manual {
@@ -363,9 +429,22 @@ mod tests {
         let (gcs, _veh) = mp_mavlink::memory_pair();
         let t: Arc<dyn MavTransport> = Arc::new(gcs);
         let input = Arc::new(Mutex::new(JoystickInput::default()));
-        let w = JoystickWorker::spawn(move || Ok(FakePad { input, connected: false }), JoystickConfig::default(), t.clone(), crate::GCS_HEADER);
+        let w = JoystickWorker::spawn(
+            move || {
+                Ok(FakePad {
+                    input,
+                    connected: false,
+                })
+            },
+            JoystickConfig::default(),
+            t.clone(),
+            crate::GCS_HEADER,
+        );
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(w.status().last_error, Some(JoystickError::NotFound.to_string()));
+        assert_eq!(
+            w.status().last_error,
+            Some(JoystickError::NotFound.to_string())
+        );
         w.stop();
         let w = JoystickWorker::spawn(
             || Err::<FakePad, _>(JoystickError::Backend("no udev".into())),

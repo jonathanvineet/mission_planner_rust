@@ -26,7 +26,13 @@ pub struct HermiteSegment {
 impl HermiteSegment {
     /// Build a segment from `origin` to `dest`. `prev_dest_vel` is the previous spline segment's
     /// destination velocity (None when stopped at the start). `next` is the following waypoint.
-    pub fn new(origin: Enu, dest: Enu, prev_dest_vel: Option<Enu>, end: SegmentEnd, next: Enu) -> Self {
+    pub fn new(
+        origin: Enu,
+        dest: Enu,
+        prev_dest_vel: Option<Enu>,
+        end: SegmentEnd,
+        next: Enu,
+    ) -> Self {
         let origin_vel = prev_dest_vel.unwrap_or((dest - origin) * 0.1);
         let dest_vel = match end {
             SegmentEnd::Stop => (dest - origin) * 0.1,
@@ -42,7 +48,12 @@ impl HermiteSegment {
             (origin_vel, dest_vel)
         };
         HermiteSegment {
-            c: [origin, v0, origin * -3.0 - v0 * 2.0 + dest * 3.0 - v1, origin * 2.0 + v0 - dest * 2.0 + v1],
+            c: [
+                origin,
+                v0,
+                origin * -3.0 - v0 * 2.0 + dest * 3.0 - v1,
+                origin * 2.0 + v0 - dest * 2.0 + v1,
+            ],
             dest_vel,
         }
     }
@@ -62,7 +73,9 @@ impl HermiteSegment {
     /// `samples + 1` points from t=0 to t=1.
     pub fn sample(&self, samples: usize) -> Vec<Enu> {
         let n = samples.clamp(1, 10_000);
-        (0..=n).map(|i| self.position(i as f64 / n as f64)).collect()
+        (0..=n)
+            .map(|i| self.position(i as f64 / n as f64))
+            .collect()
     }
 }
 
@@ -77,7 +90,9 @@ pub struct PathWaypoint {
 /// Build a map-preview polyline through `wps`: straight legs between normal waypoints and
 /// sampled Hermite curves for spline legs (`samples` per spline leg). Altitudes interpolate.
 pub fn path_preview(wps: &[PathWaypoint], samples: usize) -> Vec<Lla> {
-    let Some(first) = wps.first() else { return Vec::new() };
+    let Some(first) = wps.first() else {
+        return Vec::new();
+    };
     let origin = first.pos;
     let to = |p: Lla| lla_to_enu_flat(origin, p);
     let mut out = vec![first.pos];
@@ -97,8 +112,17 @@ pub fn path_preview(wps: &[PathWaypoint], samples: usize) -> Vec<Lla> {
             None => (SegmentEnd::Stop, b),
         };
         let seg = HermiteSegment::new(a, b, prev_vel, end, next);
-        out.extend(seg.sample(samples).into_iter().skip(1).map(|p| enu_to_lla_flat(origin, p)));
-        prev_vel = if end == SegmentEnd::Spline { Some(seg.dest_vel) } else { None };
+        out.extend(
+            seg.sample(samples)
+                .into_iter()
+                .skip(1)
+                .map(|p| enu_to_lla_flat(origin, p)),
+        );
+        prev_vel = if end == SegmentEnd::Spline {
+            Some(seg.dest_vel)
+        } else {
+            None
+        };
     }
     out
 }
@@ -130,7 +154,13 @@ mod tests {
         let o = Enu::new(0.0, 0.0, 0.0);
         let d = Enu::new(10.0, 0.0, 0.0);
         let far = Enu::new(10.0, 1000.0, 0.0);
-        let s = HermiteSegment::new(o, d, Some(Enu::new(0.0, 500.0, 0.0)), SegmentEnd::Straight, far);
+        let s = HermiteSegment::new(
+            o,
+            d,
+            Some(Enu::new(0.0, 500.0, 0.0)),
+            SegmentEnd::Straight,
+            far,
+        );
         // scaled so |v0+v1| <= 4|chord|
         assert!((s.c[1] + s.velocity(1.0)).norm() <= 40.0 + 1e-9);
         let sp = HermiteSegment::new(o, d, None, SegmentEnd::Spline, Enu::new(20.0, 10.0, 0.0));
@@ -142,10 +172,22 @@ mod tests {
     fn preview() {
         let p = |lat: f64, lon: f64| Lla::new(lat, lon, 50.0);
         let wps = vec![
-            PathWaypoint { pos: p(0.0, 0.0), spline: false },
-            PathWaypoint { pos: p(0.001, 0.0), spline: true },
-            PathWaypoint { pos: p(0.001, 0.001), spline: true },
-            PathWaypoint { pos: p(0.0, 0.001), spline: false },
+            PathWaypoint {
+                pos: p(0.0, 0.0),
+                spline: false,
+            },
+            PathWaypoint {
+                pos: p(0.001, 0.0),
+                spline: true,
+            },
+            PathWaypoint {
+                pos: p(0.001, 0.001),
+                spline: true,
+            },
+            PathWaypoint {
+                pos: p(0.0, 0.001),
+                spline: false,
+            },
         ];
         let path = path_preview(&wps, 10);
         assert_eq!(path.len(), 1 + 10 + 10 + 1);

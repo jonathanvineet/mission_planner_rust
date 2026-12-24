@@ -81,7 +81,11 @@ impl Aircraft {
     pub fn velocity_ned(&self) -> Option<[f64; 3]> {
         let (h, s) = (self.heading_deg?, self.ground_speed_mps?);
         let r = h.to_radians();
-        Some([s * r.cos(), s * r.sin(), -self.vertical_speed_mps.unwrap_or(0.0)])
+        Some([
+            s * r.cos(),
+            s * r.sin(),
+            -self.vertical_speed_mps.unwrap_or(0.0),
+        ])
     }
 }
 
@@ -95,13 +99,15 @@ pub fn update_from_mavlink(d: &ADSB_VEHICLE_DATA) -> AircraftUpdate {
     let callsign = crate::c_string(&d.callsign[..]);
     AircraftUpdate {
         icao: d.ICAO_address,
-        callsign: (has(AdsbFlags::ADSB_FLAGS_VALID_CALLSIGN) && !callsign.is_empty()).then_some(callsign),
+        callsign: (has(AdsbFlags::ADSB_FLAGS_VALID_CALLSIGN) && !callsign.is_empty())
+            .then_some(callsign),
         lat: coords.then(|| f64::from(d.lat) / 1e7),
         lon: coords.then(|| f64::from(d.lon) / 1e7),
         alt_m: has(AdsbFlags::ADSB_FLAGS_VALID_ALTITUDE).then(|| f64::from(d.altitude) / 1000.0),
         heading_deg: has(AdsbFlags::ADSB_FLAGS_VALID_HEADING).then(|| f64::from(d.heading) / 100.0),
         ground_speed_mps: vel.then(|| f64::from(d.hor_velocity) / 100.0),
-        vertical_speed_mps: (vel || has(AdsbFlags::ADSB_FLAGS_VERTICAL_VELOCITY_VALID)).then(|| f64::from(d.ver_velocity) / 100.0),
+        vertical_speed_mps: (vel || has(AdsbFlags::ADSB_FLAGS_VERTICAL_VELOCITY_VALID))
+            .then(|| f64::from(d.ver_velocity) / 100.0),
         squawk: has(AdsbFlags::ADSB_FLAGS_VALID_SQUAWK).then_some(d.squawk),
         on_ground: None,
         emitter_type: Some(d.emitter_type as u8),
@@ -127,13 +133,22 @@ impl Default for AdsbTable {
 
 impl AdsbTable {
     pub fn new(stale_after: Duration) -> Self {
-        Self { aircraft: HashMap::new(), stale_after, max_aircraft: 2000 }
+        Self {
+            aircraft: HashMap::new(),
+            stale_after,
+            max_aircraft: 2000,
+        }
     }
 
     /// Merge an update. Out-of-range coordinates are ignored (the rest of the update still applies).
     pub fn apply(&mut self, u: AircraftUpdate, source: AdsbSource, now: Instant) {
         if self.aircraft.len() >= self.max_aircraft && !self.aircraft.contains_key(&u.icao) {
-            if let Some(oldest) = self.aircraft.values().min_by_key(|a| a.last_update).map(|a| a.icao) {
+            if let Some(oldest) = self
+                .aircraft
+                .values()
+                .min_by_key(|a| a.last_update)
+                .map(|a| a.icao)
+            {
                 self.aircraft.remove(&oldest);
             }
         }
@@ -235,8 +250,16 @@ impl AdsbTable {
 
     /// Threat assessment for every aircraft with a position, most severe / closest first.
     pub fn threats(&self, own: &Ownship, cfg: &ThreatConfig) -> Vec<Threat> {
-        let mut v: Vec<Threat> = self.aircraft.values().filter_map(|a| assess(own, a, cfg)).collect();
-        v.sort_by(|a, b| b.level.cmp(&a.level).then(a.distance_m.total_cmp(&b.distance_m)));
+        let mut v: Vec<Threat> = self
+            .aircraft
+            .values()
+            .filter_map(|a| assess(own, a, cfg))
+            .collect();
+        v.sort_by(|a, b| {
+            b.level
+                .cmp(&a.level)
+                .then(a.distance_m.total_cmp(&b.distance_m))
+        });
         v
     }
 }
@@ -354,7 +377,10 @@ mod tests {
             rx_time: now,
         };
         assert!(t.handle_frame(&f));
-        assert!(!t.handle_frame(&Frame { msg: MavMessage::HEARTBEAT(Default::default()), ..f.clone() }));
+        assert!(!t.handle_frame(&Frame {
+            msg: MavMessage::HEARTBEAT(Default::default()),
+            ..f.clone()
+        }));
         let a = t.get(0xABCDEF).unwrap();
         assert_eq!(a.icao_hex(), "ABCDEF");
         assert!(a.is_emergency());
@@ -362,19 +388,56 @@ mod tests {
         let v = a.velocity_ned().unwrap();
         assert!(v[0].abs() < 1e-9 && (v[1] - 50.0).abs() < 1e-9 && (v[2] - 2.0).abs() < 1e-9);
         // partial update keeps old fields
-        t.apply(AircraftUpdate { icao: 0xABCDEF, alt_m: Some(1200.0), ..Default::default() }, AdsbSource::Feed, now);
+        t.apply(
+            AircraftUpdate {
+                icao: 0xABCDEF,
+                alt_m: Some(1200.0),
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
         let a = t.get(0xABCDEF).unwrap();
         assert_eq!(a.position.unwrap().alt, 1200.0);
         assert_eq!(a.callsign.as_deref(), Some("QFA1"));
         // invalid coordinates ignored
-        t.apply(AircraftUpdate { icao: 2, lat: Some(200.0), lon: Some(0.0), ..Default::default() }, AdsbSource::Feed, now);
-        t.apply(AircraftUpdate { icao: 3, lat: Some(f64::NAN), lon: Some(0.0), heading_deg: Some(-90.0), ..Default::default() }, AdsbSource::Feed, now);
+        t.apply(
+            AircraftUpdate {
+                icao: 2,
+                lat: Some(200.0),
+                lon: Some(0.0),
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
+        t.apply(
+            AircraftUpdate {
+                icao: 3,
+                lat: Some(f64::NAN),
+                lon: Some(0.0),
+                heading_deg: Some(-90.0),
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
         assert!(t.get(2).unwrap().position.is_none());
         assert_eq!(t.get(3).unwrap().heading_deg, Some(270.0));
         assert!(t.get(3).unwrap().velocity_ned().is_none());
         assert_eq!(t.len(), 3);
-        assert_eq!(t.list().iter().map(|a| a.icao).collect::<Vec<_>>(), vec![2, 3, 0xABCDEF]);
-        t.apply(AircraftUpdate { icao: 2, ..Default::default() }, AdsbSource::Feed, now + Duration::from_secs(8));
+        assert_eq!(
+            t.list().iter().map(|a| a.icao).collect::<Vec<_>>(),
+            vec![2, 3, 0xABCDEF]
+        );
+        t.apply(
+            AircraftUpdate {
+                icao: 2,
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now + Duration::from_secs(8),
+        );
         let gone = t.expire(now + Duration::from_secs(15));
         assert_eq!(gone.len(), 2);
         assert_eq!(t.len(), 1);
@@ -388,7 +451,14 @@ mod tests {
         t.max_aircraft = 2;
         let now = Instant::now();
         for i in 0..3u32 {
-            t.apply(AircraftUpdate { icao: i, ..Default::default() }, AdsbSource::Feed, now + Duration::from_millis(u64::from(i)));
+            t.apply(
+                AircraftUpdate {
+                    icao: i,
+                    ..Default::default()
+                },
+                AdsbSource::Feed,
+                now + Duration::from_millis(u64::from(i)),
+            );
         }
         assert_eq!(t.len(), 2);
         assert!(t.get(0).is_none());
@@ -398,10 +468,40 @@ mod tests {
     fn threats_sorted() {
         let mut t = AdsbTable::default();
         let now = Instant::now();
-        let own = Ownship { position: GeoPoint::new(0.0, 0.0, 100.0), velocity_ned: [0.0; 3] };
-        t.apply(AircraftUpdate { icao: 1, lat: Some(0.0), lon: Some(0.001), alt_m: Some(100.0), ..Default::default() }, AdsbSource::Feed, now);
-        t.apply(AircraftUpdate { icao: 2, lat: Some(0.3), lon: Some(0.3), alt_m: Some(100.0), ..Default::default() }, AdsbSource::Feed, now);
-        t.apply(AircraftUpdate { icao: 3, ..Default::default() }, AdsbSource::Feed, now);
+        let own = Ownship {
+            position: GeoPoint::new(0.0, 0.0, 100.0),
+            velocity_ned: [0.0; 3],
+        };
+        t.apply(
+            AircraftUpdate {
+                icao: 1,
+                lat: Some(0.0),
+                lon: Some(0.001),
+                alt_m: Some(100.0),
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
+        t.apply(
+            AircraftUpdate {
+                icao: 2,
+                lat: Some(0.3),
+                lon: Some(0.3),
+                alt_m: Some(100.0),
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
+        t.apply(
+            AircraftUpdate {
+                icao: 3,
+                ..Default::default()
+            },
+            AdsbSource::Feed,
+            now,
+        );
         let th = t.threats(&own, &ThreatConfig::default());
         assert_eq!(th.len(), 2);
         assert_eq!(th[0].icao, 1);
@@ -422,7 +522,11 @@ mod tests {
     #[test]
     fn feed_worker_pumps_into_table() {
         let table = Arc::new(Mutex::new(AdsbTable::default()));
-        let feed = VecFeed(vec![vec![AircraftUpdate { icao: 42, callsign: Some("TEST".into()), ..Default::default() }]]);
+        let feed = VecFeed(vec![vec![AircraftUpdate {
+            icao: 42,
+            callsign: Some("TEST".into()),
+            ..Default::default()
+        }]]);
         let w = FeedWorker::spawn(feed, table.clone());
         for _ in 0..100 {
             if !w.is_running() {
@@ -431,7 +535,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(w.stop(), Some(SbsError::Closed));
-        assert_eq!(table.lock().get(42).unwrap().callsign.as_deref(), Some("TEST"));
+        assert_eq!(
+            table.lock().get(42).unwrap().callsign.as_deref(),
+            Some("TEST")
+        );
         let f = sbs_feed(std::io::Cursor::new(Vec::<u8>::new()));
         drop(f);
     }

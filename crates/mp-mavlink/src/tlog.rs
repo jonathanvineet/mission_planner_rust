@@ -10,7 +10,10 @@ use crate::framing::{DecodeOne, DecodedFrame, decode_one};
 
 /// Current wall-clock time as µs since the Unix epoch.
 pub fn now_unix_us() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_micros() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros() as u64)
+        .unwrap_or(0)
 }
 
 /// Timestamps outside [2000-01-01, 2100-01-01) are treated as garbage while resyncing.
@@ -89,7 +92,14 @@ impl TlogReader<BufReader<File>> {
 impl<R: Read> TlogReader<R> {
     /// Wrap any reader.
     pub fn new(src: R) -> Self {
-        Self { src, buf: Vec::with_capacity(64 * 1024), pos: 0, eof: false, skipped: 0, io_error: None }
+        Self {
+            src,
+            buf: Vec::with_capacity(64 * 1024),
+            pos: 0,
+            eof: false,
+            skipped: 0,
+            io_error: None,
+        }
     }
     /// Bytes skipped while resynchronising.
     pub fn skipped_bytes(&self) -> u64 {
@@ -134,13 +144,18 @@ impl<R: Read> Iterator for TlogReader<R> {
                 return None;
             }
             let avail = self.buf.get(self.pos..).unwrap_or(&[]);
-            let ts = avail.get(..8).map(|b| u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
+            let ts = avail
+                .get(..8)
+                .map(|b| u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]));
             let ts_ok = ts.is_some_and(|t| (MIN_TS_US..MAX_TS_US).contains(&t));
             if ts_ok {
                 match decode_one(avail.get(8..).unwrap_or(&[])) {
                     DecodeOne::Frame(frame, len) => {
                         self.pos += 8 + len;
-                        return Some(TlogEntry { timestamp_us: ts.unwrap_or(0), frame: *frame });
+                        return Some(TlogEntry {
+                            timestamp_us: ts.unwrap_or(0),
+                            frame: *frame,
+                        });
                     }
                     DecodeOne::NeedMore if !self.eof => {
                         let have = avail.len();
@@ -172,7 +187,11 @@ mod tests {
 
     fn frame(seq: u8) -> Vec<u8> {
         encode_frame(
-            MavHeader { system_id: 1, component_id: 1, sequence: seq },
+            MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: seq,
+            },
             &MavMessage::HEARTBEAT(HEARTBEAT_DATA::default()),
             MavlinkVersion::V2,
             None,

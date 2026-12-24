@@ -46,7 +46,9 @@ pub fn grade_estimator(i: &EstimatorInputs) -> (Grade, Vec<String>) {
     for (name, v) in var_checks {
         if v >= 0.8 {
             bump(&mut g, Grade::Bad);
-            reasons.push(format!("EKF {name} variance {v:.2} ≥ 0.80 (failsafe level)"));
+            reasons.push(format!(
+                "EKF {name} variance {v:.2} ≥ 0.80 (failsafe level)"
+            ));
         } else if v >= 0.5 {
             bump(&mut g, Grade::Poor);
             reasons.push(format!("EKF {name} variance {v:.2} ≥ 0.50"));
@@ -80,7 +82,10 @@ pub fn grade_estimator(i: &EstimatorInputs) -> (Grade, Vec<String>) {
             }
             if i.vio_latency_ms > 150.0 {
                 bump(&mut g, Grade::Poor);
-                reasons.push(format!("VIO latency {:.0} ms > 150 ms (check time sync)", i.vio_latency_ms));
+                reasons.push(format!(
+                    "VIO latency {:.0} ms > 150 ms (check time sync)",
+                    i.vio_latency_ms
+                ));
             } else if i.vio_latency_ms > 80.0 {
                 bump(&mut g, Grade::Fair);
                 reasons.push(format!("VIO latency {:.0} ms > 80 ms", i.vio_latency_ms));
@@ -97,7 +102,10 @@ pub fn grade_estimator(i: &EstimatorInputs) -> (Grade, Vec<String>) {
     if i.using_gps {
         if i.gps_sats < 6 {
             bump(&mut g, Grade::Bad);
-            reasons.push(format!("GPS is the active source but only {} satellites", i.gps_sats));
+            reasons.push(format!(
+                "GPS is the active source but only {} satellites",
+                i.gps_sats
+            ));
         } else if i.gps_hdop > 2.0 {
             bump(&mut g, Grade::Fair);
             reasons.push(format!("GPS HDOP {:.1} > 2.0", i.gps_hdop));
@@ -140,11 +148,24 @@ pub struct OccupancyGrid {
 
 impl OccupancyGrid {
     pub fn new(width: usize, height: usize, resolution_m: f32, origin_ne: [f32; 2]) -> Self {
-        OccupancyGrid { width, height, resolution_m: resolution_m.max(0.01), origin_ne, blocked: vec![false; width * height] }
+        OccupancyGrid {
+            width,
+            height,
+            resolution_m: resolution_m.max(0.01),
+            origin_ne,
+            blocked: vec![false; width * height],
+        }
     }
 
     /// Build from luminance samples (0 = black = wall). `threshold` is 0..255.
-    pub fn from_luma(width: usize, height: usize, luma: &[u8], threshold: u8, resolution_m: f32, origin_ne: [f32; 2]) -> Self {
+    pub fn from_luma(
+        width: usize,
+        height: usize,
+        luma: &[u8],
+        threshold: u8,
+        resolution_m: f32,
+        origin_ne: [f32; 2],
+    ) -> Self {
         let mut g = Self::new(width, height, resolution_m, origin_ne);
         for (i, b) in g.blocked.iter_mut().enumerate() {
             *b = luma.get(i).is_some_and(|&l| l < threshold);
@@ -170,7 +191,10 @@ impl OccupancyGrid {
     }
 
     pub fn is_blocked(&self, x: usize, y: usize) -> bool {
-        self.blocked.get(y * self.width + x).copied().unwrap_or(true)
+        self.blocked
+            .get(y * self.width + x)
+            .copied()
+            .unwrap_or(true)
     }
 
     pub fn set_blocked(&mut self, x: usize, y: usize, v: bool) {
@@ -237,7 +261,11 @@ impl OccupancyGrid {
 }
 
 /// A* on the grid (8-connected, no corner cutting). Returns cell path including start and goal.
-pub fn astar(grid: &OccupancyGrid, start: (usize, usize), goal: (usize, usize)) -> Option<Vec<(usize, usize)>> {
+pub fn astar(
+    grid: &OccupancyGrid,
+    start: (usize, usize),
+    goal: (usize, usize),
+) -> Option<Vec<(usize, usize)>> {
     use std::cmp::Ordering;
     use std::collections::BinaryHeap;
 
@@ -302,7 +330,11 @@ pub fn astar(grid: &OccupancyGrid, start: (usize, usize), goal: (usize, usize)) 
                 if dx != 0 && dy != 0 && (grid.is_blocked(cx, ny) || grid.is_blocked(nx, cy)) {
                     continue;
                 }
-                let step = if dx != 0 && dy != 0 { std::f32::consts::SQRT_2 } else { 1.0 };
+                let step = if dx != 0 && dy != 0 {
+                    std::f32::consts::SQRT_2
+                } else {
+                    1.0
+                };
                 let ng = g[cur] + step;
                 let ni = idx(nx, ny);
                 if ng < g[ni] {
@@ -323,8 +355,14 @@ pub fn simplify_path(path: &[(usize, usize)]) -> Vec<(usize, usize)> {
     }
     let mut out = vec![path[0]];
     for w in path.windows(3) {
-        let d1 = (w[1].0 as isize - w[0].0 as isize, w[1].1 as isize - w[0].1 as isize);
-        let d2 = (w[2].0 as isize - w[1].0 as isize, w[2].1 as isize - w[1].1 as isize);
+        let d1 = (
+            w[1].0 as isize - w[0].0 as isize,
+            w[1].1 as isize - w[0].1 as isize,
+        );
+        let d2 = (
+            w[2].0 as isize - w[1].0 as isize,
+            w[2].1 as isize - w[1].1 as isize,
+        );
         if d1 != d2 {
             out.push(w[1]);
         }
@@ -337,7 +375,12 @@ pub fn simplify_path(path: &[(usize, usize)]) -> Vec<(usize, usize)> {
 
 /// Plan through a sequence of goals (N/E metres). Returns the N/E waypoints of the combined,
 /// simplified path, or the index of the first unreachable goal.
-pub fn plan_route(grid: &OccupancyGrid, start_ne: [f32; 2], goals: &[[f32; 2]], inflate_cells: usize) -> Result<Vec<[f32; 2]>, usize> {
+pub fn plan_route(
+    grid: &OccupancyGrid,
+    start_ne: [f32; 2],
+    goals: &[[f32; 2]],
+    inflate_cells: usize,
+) -> Result<Vec<[f32; 2]>, usize> {
     let g = grid.inflate(inflate_cells);
     let mut out = Vec::new();
     let mut cur = g.cell_of(start_ne[0], start_ne[1]).ok_or(0usize)?;
@@ -383,7 +426,11 @@ mod tests {
 
     #[test]
     fn vio_loss_is_bad_only_when_vio_active() {
-        let mut i = EstimatorInputs { using_vio: true, vio_tracking: false, ..Default::default() };
+        let mut i = EstimatorInputs {
+            using_vio: true,
+            vio_tracking: false,
+            ..Default::default()
+        };
         assert_eq!(grade_estimator(&i).0, Grade::Bad);
         i.using_vio = false;
         assert_eq!(grade_estimator(&i).0, Grade::Good);
@@ -391,18 +438,29 @@ mod tests {
 
     #[test]
     fn variance_thresholds() {
-        let i = EstimatorInputs { pos_var: 0.55, ..Default::default() };
+        let i = EstimatorInputs {
+            pos_var: 0.55,
+            ..Default::default()
+        };
         let (g, r) = grade_estimator(&i);
         assert_eq!(g, Grade::Poor);
         assert!(r[0].contains("horizontal position"));
-        let i = EstimatorInputs { vel_var: 0.9, pos_var: 0.35, ..Default::default() };
+        let i = EstimatorInputs {
+            vel_var: 0.9,
+            pos_var: 0.35,
+            ..Default::default()
+        };
         assert_eq!(grade_estimator(&i).0, Grade::Bad);
         assert_eq!(grade_estimator(&i).1.len(), 2);
     }
 
     #[test]
     fn gps_low_sats_when_used() {
-        let i = EstimatorInputs { using_gps: true, gps_sats: 3, ..Default::default() };
+        let i = EstimatorInputs {
+            using_gps: true,
+            gps_sats: 3,
+            ..Default::default()
+        };
         assert_eq!(grade_estimator(&i).0, Grade::Bad);
     }
 

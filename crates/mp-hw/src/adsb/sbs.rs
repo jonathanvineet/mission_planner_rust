@@ -27,7 +27,10 @@ pub enum SbsError {
 fn opt_f64(s: Option<&&str>) -> Result<Option<f64>, SbsError> {
     match s.map(|x| x.trim()) {
         None | Some("") => Ok(None),
-        Some(x) => x.parse::<f64>().map(Some).map_err(|_| SbsError::BadLine(format!("number {x:?}"))),
+        Some(x) => x
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| SbsError::BadLine(format!("number {x:?}"))),
     }
 }
 
@@ -43,16 +46,23 @@ pub fn parse_sbs_line(line: &str) -> Result<Option<AircraftUpdate>, SbsError> {
         Some("SEL" | "ID" | "AIR" | "STA" | "CLK") => return Ok(None),
         _ => return Err(SbsError::BadLine("unknown message type".into())),
     }
-    let tt: u8 = f.get(1).and_then(|s| s.trim().parse().ok()).ok_or_else(|| SbsError::BadLine("transmission type".into()))?;
+    let tt: u8 = f
+        .get(1)
+        .and_then(|s| s.trim().parse().ok())
+        .ok_or_else(|| SbsError::BadLine("transmission type".into()))?;
     if !(1..=8).contains(&tt) {
         return Err(SbsError::BadLine(format!("transmission type {tt}")));
     }
     let hex = f.get(4).map(|s| s.trim()).unwrap_or("");
-    let icao = u32::from_str_radix(hex.trim_start_matches('~'), 16).map_err(|_| SbsError::BadLine(format!("icao {hex:?}")))?;
+    let icao = u32::from_str_radix(hex.trim_start_matches('~'), 16)
+        .map_err(|_| SbsError::BadLine(format!("icao {hex:?}")))?;
     if icao > 0xFF_FFFF {
         return Err(SbsError::BadLine(format!("icao {hex:?}")));
     }
-    let callsign = f.get(10).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let callsign = f
+        .get(10)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let alt_ft = opt_f64(f.get(11))?;
     let gs_kt = opt_f64(f.get(12))?;
     let track = opt_f64(f.get(13))?;
@@ -61,7 +71,10 @@ pub fn parse_sbs_line(line: &str) -> Result<Option<AircraftUpdate>, SbsError> {
     let vr_fpm = opt_f64(f.get(16))?;
     let squawk = match f.get(17).map(|s| s.trim()) {
         None | Some("") => None,
-        Some(x) => Some(x.parse::<u16>().map_err(|_| SbsError::BadLine(format!("squawk {x:?}")))?),
+        Some(x) => Some(
+            x.parse::<u16>()
+                .map_err(|_| SbsError::BadLine(format!("squawk {x:?}")))?,
+        ),
     };
     let on_ground = match f.get(21).map(|s| s.trim()) {
         Some("-1" | "1") => Some(true),
@@ -102,7 +115,14 @@ pub struct SbsFeed<R: BufRead + Send> {
 
 impl<R: BufRead + Send> SbsFeed<R> {
     pub fn new(reader: R) -> Self {
-        Self { reader, partial: Vec::new(), eof: false, error: None, bad_lines: 0, good_lines: 0 }
+        Self {
+            reader,
+            partial: Vec::new(),
+            eof: false,
+            error: None,
+            bad_lines: 0,
+            good_lines: 0,
+        }
     }
 
     fn take_line(&mut self, out: &mut Vec<AircraftUpdate>) {
@@ -132,7 +152,10 @@ impl<R: BufRead + Send> AdsbFeed for SbsFeed<R> {
         let mut out = Vec::new();
         while Instant::now() < deadline && out.len() < 1000 {
             let mut chunk = Vec::new();
-            match (&mut self.reader).take(MAX_LINE as u64).read_until(b'\n', &mut chunk) {
+            match (&mut self.reader)
+                .take(MAX_LINE as u64)
+                .read_until(b'\n', &mut chunk)
+            {
                 Ok(0) => {
                     if !self.partial.is_empty() {
                         self.take_line(&mut out);
@@ -150,7 +173,12 @@ impl<R: BufRead + Send> AdsbFeed for SbsFeed<R> {
                         self.bad_lines += 1;
                     }
                 }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
                     self.partial.extend_from_slice(&chunk);
                     break;
                 }
@@ -169,7 +197,6 @@ impl<R: BufRead + Send> AdsbFeed for SbsFeed<R> {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,16 +211,22 @@ mod tests {
         assert!((u.alt_m.unwrap() - 11277.6).abs() < 0.1);
         assert_eq!(u.lat, Some(51.45735));
         assert_eq!(u.on_ground, Some(false));
-        let v = parse_sbs_line("MSG,4,1,1,4CA2D6,1,,,,,,,420,90.5,,,-1280,,,,,-1").unwrap().unwrap();
+        let v = parse_sbs_line("MSG,4,1,1,4CA2D6,1,,,,,,,420,90.5,,,-1280,,,,,-1")
+            .unwrap()
+            .unwrap();
         assert!((v.ground_speed_mps.unwrap() - 216.07).abs() < 0.1);
         assert_eq!(v.heading_deg, Some(90.5));
         assert!((v.vertical_speed_mps.unwrap() + 6.5024).abs() < 1e-3);
         assert_eq!(v.on_ground, Some(true));
         assert!(v.lat.is_none());
-        let id = parse_sbs_line("MSG,1,1,1,ABC123,1,,,,,QFA12  ,,,,,,,7700,,,,").unwrap().unwrap();
+        let id = parse_sbs_line("MSG,1,1,1,ABC123,1,,,,,QFA12  ,,,,,,,7700,,,,")
+            .unwrap()
+            .unwrap();
         assert_eq!(id.callsign.as_deref(), Some("QFA12"));
         assert_eq!(id.squawk, Some(7700));
-        let lat_only = parse_sbs_line("MSG,3,1,1,ABC123,1,,,,,,,,,51.0,,,,,,,").unwrap().unwrap();
+        let lat_only = parse_sbs_line("MSG,3,1,1,ABC123,1,,,,,,,,,51.0,,,,,,,")
+            .unwrap()
+            .unwrap();
         assert!(lat_only.lat.is_none());
         assert!(parse_sbs_line("MSG,8,,,ABC123").unwrap().is_some());
     }
@@ -201,7 +234,10 @@ mod tests {
     #[test]
     fn ignores_and_rejects() {
         assert_eq!(parse_sbs_line(""), Ok(None));
-        assert_eq!(parse_sbs_line("STA,,5,179,400AA5,10103,2008/11/28"), Ok(None));
+        assert_eq!(
+            parse_sbs_line("STA,,5,179,400AA5,10103,2008/11/28"),
+            Ok(None)
+        );
         assert!(parse_sbs_line("FOO,1").is_err());
         assert!(parse_sbs_line("MSG").is_err());
         assert!(parse_sbs_line("MSG,9,1,1,ABC").is_err());
@@ -260,7 +296,10 @@ mod tests {
         // third read completes the line, fourth errors: the update is still delivered, the error comes next
         let ups = f.poll(Duration::from_millis(50)).unwrap();
         assert_eq!(ups[0].icao, 0xABCDEF);
-        assert!(matches!(f.poll(Duration::from_millis(5)), Err(SbsError::Io(_))));
+        assert!(matches!(
+            f.poll(Duration::from_millis(5)),
+            Err(SbsError::Io(_))
+        ));
         assert_eq!(f.poll(Duration::from_millis(5)), Err(SbsError::Closed));
     }
 }

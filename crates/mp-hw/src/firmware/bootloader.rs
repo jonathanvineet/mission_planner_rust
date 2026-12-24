@@ -117,7 +117,10 @@ pub enum FlashStage {
 pub enum FlashEvent {
     Stage(FlashStage),
     /// Fraction 0..=1 within the current stage.
-    Progress { stage: FlashStage, fraction: f32 },
+    Progress {
+        stage: FlashStage,
+        fraction: f32,
+    },
     Identified(BoardInfo),
     Log(String),
     /// Terminal event.
@@ -141,7 +144,11 @@ pub struct Bootloader<P: Read + Write> {
 }
 
 fn timeout_or(e: std::io::Error, what: &'static str) -> FirmwareError {
-    if e.kind() == std::io::ErrorKind::TimedOut { FirmwareError::Timeout(what) } else { FirmwareError::Io(e.to_string()) }
+    if e.kind() == std::io::ErrorKind::TimedOut {
+        FirmwareError::Timeout(what)
+    } else {
+        FirmwareError::Io(e.to_string())
+    }
 }
 
 fn u32_le(b: [u8; 4]) -> u32 {
@@ -150,7 +157,11 @@ fn u32_le(b: [u8; 4]) -> u32 {
 
 impl<P: Read + Write> Bootloader<P> {
     pub fn new(port: P, cfg: BootloaderConfig) -> Self {
-        Self { port, cfg, info: None }
+        Self {
+            port,
+            cfg,
+            info: None,
+        }
     }
 
     /// Board info from the last successful [`identify`](Self::identify).
@@ -182,15 +193,21 @@ impl<P: Read + Write> Bootloader<P> {
     fn get_sync(&mut self, timeout: Duration, what: &'static str) -> Result<(), FirmwareError> {
         let c = read_byte(&mut self.port, timeout).map_err(|e| timeout_or(e, what))?;
         if c != code::INSYNC {
-            return Err(FirmwareError::Protocol(format!("{what}: unexpected 0x{c:02X} instead of INSYNC")));
+            return Err(FirmwareError::Protocol(format!(
+                "{what}: unexpected 0x{c:02X} instead of INSYNC"
+            )));
         }
         let c = read_byte(&mut self.port, timeout).map_err(|e| timeout_or(e, what))?;
         match c {
             code::OK => Ok(()),
             code::INVALID => Err(FirmwareError::Invalid(what)),
             code::FAILED => Err(FirmwareError::Failed(what)),
-            code::BAD_SILICON_REV => Err(FirmwareError::Protocol(format!("{what}: bad silicon revision"))),
-            other => Err(FirmwareError::Protocol(format!("{what}: unexpected 0x{other:02X} instead of OK"))),
+            code::BAD_SILICON_REV => Err(FirmwareError::Protocol(format!(
+                "{what}: bad silicon revision"
+            ))),
+            other => Err(FirmwareError::Protocol(format!(
+                "{what}: unexpected 0x{other:02X} instead of OK"
+            ))),
         }
     }
 
@@ -227,12 +244,17 @@ impl<P: Read + Write> Bootloader<P> {
         self.send(&[code::GET_CHIP_DES, code::EOC])?;
         let len = self.recv_u32(self.cfg.sync_timeout, "get_chip_des")? as usize;
         if len > 256 {
-            return Err(FirmwareError::Protocol(format!("chip description length {len}")));
+            return Err(FirmwareError::Protocol(format!(
+                "chip description length {len}"
+            )));
         }
         let mut buf = vec![0u8; len];
-        read_exact_timeout(&mut self.port, &mut buf, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "get_chip_des"))?;
+        read_exact_timeout(&mut self.port, &mut buf, self.cfg.sync_timeout)
+            .map_err(|e| timeout_or(e, "get_chip_des"))?;
         self.get_sync(self.cfg.sync_timeout, "get_chip_des")?;
-        Ok(String::from_utf8_lossy(&buf).trim_end_matches('\0').to_string())
+        Ok(String::from_utf8_lossy(&buf)
+            .trim_end_matches('\0')
+            .to_string())
     }
 
     fn get_sn(&mut self) -> Result<String, FirmwareError> {
@@ -243,7 +265,8 @@ impl<P: Read + Write> Bootloader<P> {
             cmd.push(code::EOC);
             self.send(&cmd)?;
             let mut b = [0u8; 4];
-            read_exact_timeout(&mut self.port, &mut b, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "get_sn"))?;
+            read_exact_timeout(&mut self.port, &mut b, self.cfg.sync_timeout)
+                .map_err(|e| timeout_or(e, "get_sn"))?;
             self.get_sync(self.cfg.sync_timeout, "get_sn")?;
             for x in b {
                 sn.push_str(&format!("{x:02X}"));
@@ -297,7 +320,12 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     /// Program `data` (multiple of 4 bytes) in PROG_MULTI chunks.
-    pub fn program(&mut self, data: &[u8], progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(), FirmwareError> {
+    pub fn program(
+        &mut self,
+        data: &[u8],
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<(), FirmwareError> {
         self.program_chunks(code::PROG_MULTI, data, progress, cancel, "program")
     }
 
@@ -346,7 +374,11 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     /// Erase `size` bytes of external flash; the bootloader streams percent bytes before the final sync.
-    pub fn extf_erase(&mut self, size: u32, progress: &mut dyn FnMut(f32)) -> Result<(), FirmwareError> {
+    pub fn extf_erase(
+        &mut self,
+        size: u32,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<(), FirmwareError> {
         self.sync()?;
         self.get_info(info::BL_REV)?;
         let mut cmd = vec![code::EXTF_ERASE];
@@ -358,9 +390,12 @@ impl<P: Read + Write> Bootloader<P> {
         let mut last = 0u8;
         while last < 95 {
             let remaining = deadline.saturating_duration_since(Instant::now());
-            let pct = read_byte(&mut self.port, remaining).map_err(|e| timeout_or(e, "extf_erase"))?;
+            let pct =
+                read_byte(&mut self.port, remaining).map_err(|e| timeout_or(e, "extf_erase"))?;
             if pct > 100 {
-                return Err(FirmwareError::Protocol(format!("extf erase progress {pct}")));
+                return Err(FirmwareError::Protocol(format!(
+                    "extf erase progress {pct}"
+                )));
             }
             if pct != last {
                 last = pct;
@@ -374,8 +409,19 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     /// Program external flash.
-    pub fn extf_program(&mut self, data: &[u8], progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(), FirmwareError> {
-        self.program_chunks(code::EXTF_PROG_MULTI, data, progress, cancel, "extf_program")
+    pub fn extf_program(
+        &mut self,
+        data: &[u8],
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<(), FirmwareError> {
+        self.program_chunks(
+            code::EXTF_PROG_MULTI,
+            data,
+            progress,
+            cancel,
+            "extf_program",
+        )
     }
 
     /// EXTF_GET_CRC over the first `size` bytes of external flash.
@@ -409,7 +455,12 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     /// Bootloader rev 2 verification: CHIP_VERIFY then read the flash back in READ_MULTI chunks and compare.
-    pub fn verify_v2(&mut self, fw: &FirmwareImage, progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(), FirmwareError> {
+    pub fn verify_v2(
+        &mut self,
+        fw: &FirmwareImage,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<(), FirmwareError> {
         self.send(&[code::CHIP_VERIFY, code::EOC])?;
         self.get_sync(self.cfg.sync_timeout, "chip_verify")?;
         let total = fw.image.chunks(READ_MULTI_MAX).count().max(1);
@@ -419,10 +470,13 @@ impl<P: Read + Write> Bootloader<P> {
             }
             self.send(&[code::READ_MULTI, chunk.len() as u8, code::EOC])?;
             let mut got = vec![0u8; chunk.len()];
-            read_exact_timeout(&mut self.port, &mut got, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "read_multi"))?;
+            read_exact_timeout(&mut self.port, &mut got, self.cfg.sync_timeout)
+                .map_err(|e| timeout_or(e, "read_multi"))?;
             if got != chunk {
                 let pos = got.iter().zip(chunk).position(|(a, b)| a != b).unwrap_or(0);
-                return Err(FirmwareError::VerifyMismatch { offset: i * READ_MULTI_MAX + pos });
+                return Err(FirmwareError::VerifyMismatch {
+                    offset: i * READ_MULTI_MAX + pos,
+                });
             }
             self.get_sync(self.cfg.sync_timeout, "read_multi")?;
             progress((i + 1) as f32 / total as f32);
@@ -449,7 +503,8 @@ impl<P: Read + Write> Bootloader<P> {
             cmd.push(code::EOC);
             self.send(&cmd)?;
             let mut b = [0u8; 4];
-            read_exact_timeout(&mut self.port, &mut b, self.cfg.sync_timeout).map_err(|e| timeout_or(e, "get_otp"))?;
+            read_exact_timeout(&mut self.port, &mut b, self.cfg.sync_timeout)
+                .map_err(|e| timeout_or(e, "get_otp"))?;
             self.get_sync(self.cfg.sync_timeout, "get_otp")?;
             out.extend_from_slice(&b);
         }
@@ -463,7 +518,11 @@ impl<P: Read + Write> Bootloader<P> {
     }
 
     /// Check that `fw` may be flashed onto the identified board.
-    pub fn check_compatible(&self, fw: &FirmwareImage, opts: UploadOptions) -> Result<(), FirmwareError> {
+    pub fn check_compatible(
+        &self,
+        fw: &FirmwareImage,
+        opts: UploadOptions,
+    ) -> Result<(), FirmwareError> {
         let Some(bi) = &self.info else {
             return Err(FirmwareError::Protocol("board not identified".into()));
         };
@@ -471,17 +530,28 @@ impl<P: Read + Write> Bootloader<P> {
             // board 33 (Pixhawk 1M variant) accepts fmuv2 (9) images.
             let compatible = fid == bi.board_id || (bi.board_id == 33 && fid == 9);
             if !compatible && !opts.force_board_mismatch {
-                return Err(FirmwareError::BoardMismatch { firmware: fid, board: bi.board_id });
+                return Err(FirmwareError::BoardMismatch {
+                    firmware: fid,
+                    board: bi.board_id,
+                });
             }
         }
         if bi.flash_size != 0 && fw.image_size > bi.flash_size as usize {
-            return Err(FirmwareError::DoesNotFit { image: fw.image_size, flash: bi.flash_size });
+            return Err(FirmwareError::DoesNotFit {
+                image: fw.image_size,
+                flash: bi.flash_size,
+            });
         }
         if bi.extf_size != 0 && fw.extf_image_size > bi.extf_size as usize {
-            return Err(FirmwareError::DoesNotFit { image: fw.extf_image_size, flash: bi.extf_size });
+            return Err(FirmwareError::DoesNotFit {
+                image: fw.extf_image_size,
+                flash: bi.extf_size,
+            });
         }
         if fw.extf_image_size > 0 && bi.extf_size == 0 {
-            return Err(FirmwareError::Protocol("image has external-flash data but board has no external flash".into()));
+            return Err(FirmwareError::Protocol(
+                "image has external-flash data but board has no external flash".into(),
+            ));
         }
         Ok(())
     }
@@ -503,7 +573,9 @@ impl<P: Read + Write> Bootloader<P> {
         )));
         self.check_compatible(fw, opts)?;
         if opts.skip_if_same && self.is_same_firmware(fw)? {
-            events(FlashEvent::Log("board already has this firmware; skipping".into()));
+            events(FlashEvent::Log(
+                "board already has this firmware; skipping".into(),
+            ));
             self.reboot();
             return Ok(());
         }
@@ -517,10 +589,22 @@ impl<P: Read + Write> Bootloader<P> {
         if fw.extf_image_size > 0 {
             events(FlashEvent::Stage(FlashStage::ExtfErase));
             self.extf_erase(fw.extf_image_size as u32, &mut |f| {
-                events(FlashEvent::Progress { stage: FlashStage::ExtfErase, fraction: f })
+                events(FlashEvent::Progress {
+                    stage: FlashStage::ExtfErase,
+                    fraction: f,
+                })
             })?;
             events(FlashEvent::Stage(FlashStage::ExtfProgram));
-            self.extf_program(&fw.extf_image, &mut |f| events(FlashEvent::Progress { stage: FlashStage::ExtfProgram, fraction: f }), cancel)?;
+            self.extf_program(
+                &fw.extf_image,
+                &mut |f| {
+                    events(FlashEvent::Progress {
+                        stage: FlashStage::ExtfProgram,
+                        fraction: f,
+                    })
+                },
+                cancel,
+            )?;
             events(FlashEvent::Stage(FlashStage::ExtfVerify));
             let expected = fw.extf_crc();
             let actual = self.extf_get_crc(fw.extf_image_size as u32)?;
@@ -530,10 +614,28 @@ impl<P: Read + Write> Bootloader<P> {
         }
         if !fw.image.is_empty() {
             events(FlashEvent::Stage(FlashStage::Program));
-            self.program(&fw.image, &mut |f| events(FlashEvent::Progress { stage: FlashStage::Program, fraction: f }), cancel)?;
+            self.program(
+                &fw.image,
+                &mut |f| {
+                    events(FlashEvent::Progress {
+                        stage: FlashStage::Program,
+                        fraction: f,
+                    })
+                },
+                cancel,
+            )?;
             events(FlashEvent::Stage(FlashStage::Verify));
             if bi.bl_rev == 2 {
-                self.verify_v2(fw, &mut |f| events(FlashEvent::Progress { stage: FlashStage::Verify, fraction: f }), cancel)?;
+                self.verify_v2(
+                    fw,
+                    &mut |f| {
+                        events(FlashEvent::Progress {
+                            stage: FlashStage::Verify,
+                            fraction: f,
+                        })
+                    },
+                    cancel,
+                )?;
             } else {
                 self.verify(fw)?;
             }
@@ -573,7 +675,11 @@ impl OtpInfo {
             id_type: b[4],
             vid: u(5),
             pid: u(9),
-            signature_hex: if blank { String::new() } else { sig.iter().map(|x| format!("{x:02x}")).collect() },
+            signature_hex: if blank {
+                String::new()
+            } else {
+                sig.iter().map(|x| format!("{x:02x}")).collect()
+            },
             blank,
         })
     }
@@ -606,26 +712,48 @@ impl FlashJob {
 }
 
 /// Run [`Bootloader::upload`] on a worker thread. The last event is always `FlashEvent::Finished`.
-pub fn spawn_upload<P>(port: P, fw: FirmwareImage, cfg: BootloaderConfig, opts: UploadOptions) -> FlashJob
+pub fn spawn_upload<P>(
+    port: P,
+    fw: FirmwareImage,
+    cfg: BootloaderConfig,
+    opts: UploadOptions,
+) -> FlashJob
 where
     P: Read + Write + Send + 'static,
 {
     let (tx, rx): (Sender<FlashEvent>, Receiver<FlashEvent>) = crossbeam_channel::unbounded();
     let cancel = Arc::new(AtomicBool::new(false));
     let c2 = cancel.clone();
-    let handle = std::thread::Builder::new().name("mp-hw-flash".into()).spawn(move || {
-        let mut bl = Bootloader::new(port, cfg);
-        let r = bl.upload(&fw, opts, &mut |e| {
-            let _ = tx.send(e);
-        }, &c2);
-        let _ = tx.send(FlashEvent::Finished(r));
-    });
+    let handle = std::thread::Builder::new()
+        .name("mp-hw-flash".into())
+        .spawn(move || {
+            let mut bl = Bootloader::new(port, cfg);
+            let r = bl.upload(
+                &fw,
+                opts,
+                &mut |e| {
+                    let _ = tx.send(e);
+                },
+                &c2,
+            );
+            let _ = tx.send(FlashEvent::Finished(r));
+        });
     match handle {
-        Ok(h) => FlashJob { events: rx, cancel, handle: Some(h) },
+        Ok(h) => FlashJob {
+            events: rx,
+            cancel,
+            handle: Some(h),
+        },
         Err(e) => {
             let (tx, rx) = crossbeam_channel::unbounded();
-            let _ = tx.send(FlashEvent::Finished(Err(FirmwareError::Io(format!("spawn: {e}")))));
-            FlashJob { events: rx, cancel, handle: None }
+            let _ = tx.send(FlashEvent::Finished(Err(FirmwareError::Io(format!(
+                "spawn: {e}"
+            )))));
+            FlashJob {
+                events: rx,
+                cancel,
+                handle: None,
+            }
         }
     }
 }
@@ -670,7 +798,13 @@ mod tests {
         let fw = image(5000, 140);
         let mut bl = Bootloader::new(FakeBootloader::new(140, 0x4000), cfg());
         let mut events = Vec::new();
-        bl.upload(&fw, UploadOptions::default(), &mut |e| events.push(e), &AtomicBool::new(false)).unwrap();
+        bl.upload(
+            &fw,
+            UploadOptions::default(),
+            &mut |e| events.push(e),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         let fake = bl.into_inner();
         assert!(fake.rebooted);
         assert_eq!(&fake.flash[..fw.image.len()], &fw.image[..]);
@@ -679,7 +813,10 @@ mod tests {
         let last_prog = events
             .iter()
             .filter_map(|e| match e {
-                FlashEvent::Progress { stage: FlashStage::Program, fraction } => Some(*fraction),
+                FlashEvent::Progress {
+                    stage: FlashStage::Program,
+                    fraction,
+                } => Some(*fraction),
                 _ => None,
             })
             .next_back()
@@ -696,9 +833,18 @@ mod tests {
         fake.extf = vec![0u8; 0x1000];
         let mut bl = Bootloader::new(fake, cfg());
         let mut stages = Vec::new();
-        bl.upload(&fw, UploadOptions::default(), &mut |e| stages.push(e), &AtomicBool::new(false)).unwrap();
+        bl.upload(
+            &fw,
+            UploadOptions::default(),
+            &mut |e| stages.push(e),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert!(stages.contains(&FlashEvent::Stage(FlashStage::ExtfVerify)));
-        assert!(stages.contains(&FlashEvent::Progress { stage: FlashStage::ExtfErase, fraction: 1.0 }));
+        assert!(stages.contains(&FlashEvent::Progress {
+            stage: FlashStage::ExtfErase,
+            fraction: 1.0
+        }));
         let fake = bl.into_inner();
         assert_eq!(&fake.extf[..700], &ext[..]);
     }
@@ -706,21 +852,57 @@ mod tests {
     #[test]
     fn rejects_board_mismatch_and_oversize() {
         let mut bl = Bootloader::new(FakeBootloader::new(9, 0x1000), cfg());
-        let err = bl.upload(&image(100, 140), UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false));
-        assert_eq!(err, Err(FirmwareError::BoardMismatch { firmware: 140, board: 9 }));
-        let err = bl.upload(&image(0x2000, 9), UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false));
+        let err = bl.upload(
+            &image(100, 140),
+            UploadOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            err,
+            Err(FirmwareError::BoardMismatch {
+                firmware: 140,
+                board: 9
+            })
+        );
+        let err = bl.upload(
+            &image(0x2000, 9),
+            UploadOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
         assert!(matches!(err, Err(FirmwareError::DoesNotFit { .. })));
         // forced mismatch works
-        let forced = UploadOptions { force_board_mismatch: true, ..Default::default() };
-        bl.upload(&image(100, 140), forced, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        let forced = UploadOptions {
+            force_board_mismatch: true,
+            ..Default::default()
+        };
+        bl.upload(
+            &image(100, 140),
+            forced,
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         // board 33 accepts fmuv2 (9) images
         let mut bl = Bootloader::new(FakeBootloader::new(33, 0x1000), cfg());
-        bl.upload(&image(100, 9), UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        bl.upload(
+            &image(100, 9),
+            UploadOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         // extf image on a board without external flash
         let fw = parse_apj(encode_apj(9, &[1; 8], &[2; 8]).as_bytes()).unwrap();
         let mut bl = Bootloader::new(FakeBootloader::new(9, 0x1000), cfg());
         assert!(matches!(
-            bl.upload(&fw, UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false)),
+            bl.upload(
+                &fw,
+                UploadOptions::default(),
+                &mut |_| {},
+                &AtomicBool::new(false)
+            ),
             Err(FirmwareError::Protocol(_))
         ));
         let bl = Bootloader::new(FakeBootloader::new(9, 0x1000), cfg());
@@ -732,7 +914,12 @@ mod tests {
         let mut fake = FakeBootloader::new(140, 0x1000);
         fake.corrupt_crc = true;
         let mut bl = Bootloader::new(fake, cfg());
-        let r = bl.upload(&image(64, 140), UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false));
+        let r = bl.upload(
+            &image(64, 140),
+            UploadOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
         assert!(matches!(r, Err(FirmwareError::CrcMismatch { .. })));
     }
 
@@ -752,8 +939,17 @@ mod tests {
         let mut bl = Bootloader::new(fake, cfg());
         let fw = image(600, 140);
         let mut ev = Vec::new();
-        bl.upload(&fw, UploadOptions::default(), &mut |e| ev.push(e), &AtomicBool::new(false)).unwrap();
-        assert!(ev.contains(&FlashEvent::Progress { stage: FlashStage::Verify, fraction: 1.0 }));
+        bl.upload(
+            &fw,
+            UploadOptions::default(),
+            &mut |e| ev.push(e),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(ev.contains(&FlashEvent::Progress {
+            stage: FlashStage::Verify,
+            fraction: 1.0
+        }));
         assert_eq!(&bl.into_inner().flash[..600], &fw.image[..600]);
     }
 
@@ -767,7 +963,10 @@ mod tests {
         let r = bl.verify_v2(&image(300, 140), &mut |_| {}, &AtomicBool::new(false));
         assert_eq!(r, Err(FirmwareError::VerifyMismatch { offset: 0 }));
         bl.sync().unwrap();
-        assert_eq!(bl.verify_v2(&image(8, 140), &mut |_| {}, &AtomicBool::new(true)), Err(FirmwareError::Cancelled));
+        assert_eq!(
+            bl.verify_v2(&image(8, 140), &mut |_| {}, &AtomicBool::new(true)),
+            Err(FirmwareError::Cancelled)
+        );
     }
 
     #[test]
@@ -805,7 +1004,10 @@ mod tests {
         assert_eq!(bl.get_info(99), Err(FirmwareError::Invalid("get_device")));
         // non-multiple-of-4 programming → INVALID
         bl.sync().unwrap();
-        assert_eq!(bl.program(&[1, 2, 3], &mut |_| {}, &AtomicBool::new(false)), Err(FirmwareError::Invalid("program")));
+        assert_eq!(
+            bl.program(&[1, 2, 3], &mut |_| {}, &AtomicBool::new(false)),
+            Err(FirmwareError::Invalid("program"))
+        );
     }
 
     #[test]
@@ -813,16 +1015,29 @@ mod tests {
         let fw = image(400, 140);
         let mut bl = Bootloader::new(FakeBootloader::new(140, 0x1000), cfg());
         assert!(!bl.is_same_firmware(&fw).unwrap()); // not identified yet
-        bl.upload(&fw, UploadOptions::default(), &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        bl.upload(
+            &fw,
+            UploadOptions::default(),
+            &mut |_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         let mut fake = bl.into_inner();
         fake.rebooted = false;
         let mut bl = Bootloader::new(fake, cfg());
         bl.identify().unwrap();
         assert!(bl.is_same_firmware(&fw).unwrap());
-        let opts = UploadOptions { skip_if_same: true, ..Default::default() };
+        let opts = UploadOptions {
+            skip_if_same: true,
+            ..Default::default()
+        };
         let mut logs = Vec::new();
-        bl.upload(&fw, opts, &mut |e| logs.push(e), &AtomicBool::new(false)).unwrap();
-        assert!(logs.iter().any(|e| matches!(e, FlashEvent::Log(l) if l.contains("skipping"))));
+        bl.upload(&fw, opts, &mut |e| logs.push(e), &AtomicBool::new(false))
+            .unwrap();
+        assert!(
+            logs.iter()
+                .any(|e| matches!(e, FlashEvent::Log(l) if l.contains("skipping")))
+        );
         assert!(!logs.contains(&FlashEvent::Stage(FlashStage::Erase)));
     }
 
@@ -830,14 +1045,30 @@ mod tests {
     fn cancel_stops_programming() {
         let mut bl = Bootloader::new(FakeBootloader::new(140, 0x4000), cfg());
         let cancel = AtomicBool::new(true);
-        assert_eq!(bl.upload(&image(1000, 140), UploadOptions::default(), &mut |_| {}, &cancel), Err(FirmwareError::Cancelled));
+        assert_eq!(
+            bl.upload(
+                &image(1000, 140),
+                UploadOptions::default(),
+                &mut |_| {},
+                &cancel
+            ),
+            Err(FirmwareError::Cancelled)
+        );
         bl.sync().unwrap();
-        assert_eq!(bl.program(&[0; 8], &mut |_| {}, &cancel), Err(FirmwareError::Cancelled));
+        assert_eq!(
+            bl.program(&[0; 8], &mut |_| {}, &cancel),
+            Err(FirmwareError::Cancelled)
+        );
     }
 
     #[test]
     fn spawned_upload_streams_events() {
-        let job = spawn_upload(FakeBootloader::new(140, 0x2000), image(3000, 140), cfg(), UploadOptions::default());
+        let job = spawn_upload(
+            FakeBootloader::new(140, 0x2000),
+            image(3000, 140),
+            cfg(),
+            UploadOptions::default(),
+        );
         let mut finished = None;
         while let Ok(e) = job.events.recv_timeout(Duration::from_secs(5)) {
             if let FlashEvent::Finished(r) = e {
@@ -856,6 +1087,9 @@ mod tests {
         bl.reboot();
         assert!(bl.into_inner().rebooted);
         let bl = Bootloader::new(FakeBootloader::new(140, 0x1000), cfg());
-        assert!(bl.check_compatible(&image(8, 140), UploadOptions::default()).is_err()); // not identified
+        assert!(
+            bl.check_compatible(&image(8, 140), UploadOptions::default())
+                .is_err()
+        ); // not identified
     }
 }

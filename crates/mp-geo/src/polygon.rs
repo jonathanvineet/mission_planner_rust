@@ -19,7 +19,9 @@ pub struct LocalProjection {
 
 impl LocalProjection {
     pub fn new(origin: Lla) -> Self {
-        Self { origin: origin.with_alt(0.0) }
+        Self {
+            origin: origin.with_alt(0.0),
+        }
     }
     /// Projection centred on the bounding-box centre of `pts` (or 0,0 if empty).
     pub fn around(pts: &[Lla]) -> Self {
@@ -53,7 +55,11 @@ fn bbox_center(pts: &[Lla]) -> Lla {
 
 /// Strip a trailing point equal to the first (closed ring) so rings are handled uniformly.
 pub fn open_ring<T: PartialEq + Copy>(pts: &[T]) -> &[T] {
-    if pts.len() > 1 && pts.first() == pts.last() { &pts[..pts.len() - 1] } else { pts }
+    if pts.len() > 1 && pts.first() == pts.last() {
+        &pts[..pts.len() - 1]
+    } else {
+        pts
+    }
 }
 
 /// Signed shoelace area (m²): positive when counter-clockwise (x east, y north).
@@ -174,7 +180,11 @@ pub fn offset_polygon_xy(poly: &[Xy], dist: f64) -> Vec<Xy> {
     let normal = |a: Xy, b: Xy| -> Option<Xy> {
         let d = b - a;
         let l = d.x.hypot(d.y);
-        if l < 1e-12 { None } else { Some(Xy::new(d.y / l, -d.x / l) * orient) }
+        if l < 1e-12 {
+            None
+        } else {
+            Some(Xy::new(d.y / l, -d.x / l) * orient)
+        }
     };
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -233,9 +243,14 @@ pub fn offset_polyline_xy(line: &[Xy], dist: f64) -> Vec<Xy> {
     for i in 1..n - 1 {
         let n1 = right(line[i - 1], line[i]);
         let n2 = right(line[i], line[i + 1]);
-        let pt = line_intersection_xy(line[i - 1] + n1 * dist, line[i] + n1 * dist, line[i] + n2 * dist, line[i + 1] + n2 * dist)
-            .filter(|x| x.dist(&line[i]) <= 4.0 * dist.abs() + 1e-9)
-            .unwrap_or(line[i] + n1 * dist);
+        let pt = line_intersection_xy(
+            line[i - 1] + n1 * dist,
+            line[i] + n1 * dist,
+            line[i] + n2 * dist,
+            line[i + 1] + n2 * dist,
+        )
+        .filter(|x| x.dist(&line[i]) <= 4.0 * dist.abs() + 1e-9)
+        .unwrap_or(line[i] + n1 * dist);
         out.push(pt);
     }
     out.push(line[n - 1] + right(line[n - 2], line[n - 1]) * dist);
@@ -268,14 +283,21 @@ pub fn simplify_xy(pts: &[Xy], tolerance: f64) -> Vec<Xy> {
             stack.push((best.1, e));
         }
     }
-    pts.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| *p).collect()
+    pts.iter()
+        .zip(keep)
+        .filter(|(_, k)| *k)
+        .map(|(p, _)| *p)
+        .collect()
 }
 
 /// Axis-aligned bounding box in metres: (min, max).
 pub fn bbox_xy(pts: &[Xy]) -> Option<(Xy, Xy)> {
     let first = *pts.first()?;
     Some(pts.iter().fold((first, first), |(lo, hi), p| {
-        (Xy::new(lo.x.min(p.x), lo.y.min(p.y)), Xy::new(hi.x.max(p.x), hi.y.max(p.y)))
+        (
+            Xy::new(lo.x.min(p.x), lo.y.min(p.y)),
+            Xy::new(hi.x.max(p.x), hi.y.max(p.y)),
+        )
     }))
 }
 
@@ -334,7 +356,10 @@ pub fn offset_polygon(poly: &[Lla], dist: f64) -> Vec<Lla> {
     }
     let proj = LocalProjection::around(p);
     let alt = p.first().map_or(0.0, |q| q.alt);
-    offset_polygon_xy(&proj.to_xy_vec(p), dist).into_iter().map(|q| proj.to_lla(q, alt)).collect()
+    offset_polygon_xy(&proj.to_xy_vec(p), dist)
+        .into_iter()
+        .map(|q| proj.to_lla(q, alt))
+        .collect()
 }
 
 /// Geographic segment intersection (altitude of the result interpolated along segment `a`).
@@ -373,7 +398,12 @@ mod tests {
     use approx::assert_abs_diff_eq;
 
     fn square() -> Vec<Xy> {
-        vec![Xy::new(0.0, 0.0), Xy::new(10.0, 0.0), Xy::new(10.0, 10.0), Xy::new(0.0, 10.0)]
+        vec![
+            Xy::new(0.0, 0.0),
+            Xy::new(10.0, 0.0),
+            Xy::new(10.0, 10.0),
+            Xy::new(0.0, 10.0),
+        ]
     }
 
     #[test]
@@ -389,7 +419,10 @@ mod tests {
         assert_eq!(area_xy(&closed), 100.0);
         assert_eq!(centroid_xy(&s), Some(Xy::new(5.0, 5.0)));
         assert_eq!(centroid_xy(&[]), None);
-        assert_eq!(centroid_xy(&[Xy::new(0.0, 0.0), Xy::new(2.0, 0.0)]), Some(Xy::new(1.0, 0.0)));
+        assert_eq!(
+            centroid_xy(&[Xy::new(0.0, 0.0), Xy::new(2.0, 0.0)]),
+            Some(Xy::new(1.0, 0.0))
+        );
         assert_eq!(area_xy(&s[..2]), 0.0);
         assert_eq!(open_ring(&closed).len(), 4);
     }
@@ -402,8 +435,14 @@ mod tests {
         assert!(!point_in_polygon_xy(Xy::new(5.0, 5.0), &s[..2]));
         // concave U shape
         let u = vec![
-            Xy::new(0.0, 0.0), Xy::new(30.0, 0.0), Xy::new(30.0, 30.0), Xy::new(20.0, 30.0),
-            Xy::new(20.0, 10.0), Xy::new(10.0, 10.0), Xy::new(10.0, 30.0), Xy::new(0.0, 30.0),
+            Xy::new(0.0, 0.0),
+            Xy::new(30.0, 0.0),
+            Xy::new(30.0, 30.0),
+            Xy::new(20.0, 30.0),
+            Xy::new(20.0, 10.0),
+            Xy::new(10.0, 10.0),
+            Xy::new(10.0, 30.0),
+            Xy::new(0.0, 30.0),
         ];
         assert!(!point_in_polygon_xy(Xy::new(15.0, 20.0), &u));
         assert!(point_in_polygon_xy(Xy::new(5.0, 20.0), &u));
@@ -411,14 +450,52 @@ mod tests {
 
     #[test]
     fn intersections() {
-        let x = segment_intersection_xy(Xy::new(0.0, 0.0), Xy::new(10.0, 10.0), Xy::new(0.0, 10.0), Xy::new(10.0, 0.0));
+        let x = segment_intersection_xy(
+            Xy::new(0.0, 0.0),
+            Xy::new(10.0, 10.0),
+            Xy::new(0.0, 10.0),
+            Xy::new(10.0, 0.0),
+        );
         assert_eq!(x, Some(Xy::new(5.0, 5.0)));
-        assert_eq!(segment_intersection_xy(Xy::new(0.0, 0.0), Xy::new(1.0, 1.0), Xy::new(0.0, 10.0), Xy::new(10.0, 0.0)), None);
-        assert_eq!(segment_intersection_xy(Xy::new(0.0, 0.0), Xy::new(1.0, 0.0), Xy::new(0.0, 1.0), Xy::new(1.0, 1.0)), None);
-        assert_eq!(line_intersection_xy(Xy::new(0.0, 0.0), Xy::new(1.0, 1.0), Xy::new(0.0, 10.0), Xy::new(10.0, 0.0)), Some(Xy::new(5.0, 5.0)));
-        assert_abs_diff_eq!(point_segment_distance_xy(Xy::new(5.0, 3.0), Xy::new(0.0, 0.0), Xy::new(10.0, 0.0)), 3.0);
-        assert_abs_diff_eq!(point_segment_distance_xy(Xy::new(-3.0, 4.0), Xy::new(0.0, 0.0), Xy::new(10.0, 0.0)), 5.0);
-        assert_abs_diff_eq!(point_segment_distance_xy(Xy::new(3.0, 4.0), Xy::new(0.0, 0.0), Xy::new(0.0, 0.0)), 5.0);
+        assert_eq!(
+            segment_intersection_xy(
+                Xy::new(0.0, 0.0),
+                Xy::new(1.0, 1.0),
+                Xy::new(0.0, 10.0),
+                Xy::new(10.0, 0.0)
+            ),
+            None
+        );
+        assert_eq!(
+            segment_intersection_xy(
+                Xy::new(0.0, 0.0),
+                Xy::new(1.0, 0.0),
+                Xy::new(0.0, 1.0),
+                Xy::new(1.0, 1.0)
+            ),
+            None
+        );
+        assert_eq!(
+            line_intersection_xy(
+                Xy::new(0.0, 0.0),
+                Xy::new(1.0, 1.0),
+                Xy::new(0.0, 10.0),
+                Xy::new(10.0, 0.0)
+            ),
+            Some(Xy::new(5.0, 5.0))
+        );
+        assert_abs_diff_eq!(
+            point_segment_distance_xy(Xy::new(5.0, 3.0), Xy::new(0.0, 0.0), Xy::new(10.0, 0.0)),
+            3.0
+        );
+        assert_abs_diff_eq!(
+            point_segment_distance_xy(Xy::new(-3.0, 4.0), Xy::new(0.0, 0.0), Xy::new(10.0, 0.0)),
+            5.0
+        );
+        assert_abs_diff_eq!(
+            point_segment_distance_xy(Xy::new(3.0, 4.0), Xy::new(0.0, 0.0), Xy::new(0.0, 0.0)),
+            5.0
+        );
     }
 
     #[test]
@@ -444,7 +521,14 @@ mod tests {
 
     #[test]
     fn simplification() {
-        let pts = vec![Xy::new(0.0, 0.0), Xy::new(1.0, 0.1), Xy::new(2.0, -0.1), Xy::new(3.0, 5.0), Xy::new(4.0, 6.0), Xy::new(5.0, 7.0)];
+        let pts = vec![
+            Xy::new(0.0, 0.0),
+            Xy::new(1.0, 0.1),
+            Xy::new(2.0, -0.1),
+            Xy::new(3.0, 5.0),
+            Xy::new(4.0, 6.0),
+            Xy::new(5.0, 7.0),
+        ];
         let s = simplify_xy(&pts, 0.5);
         assert_eq!(s.first(), Some(&pts[0]));
         assert_eq!(s.last(), Some(&pts[5]));
@@ -458,7 +542,12 @@ mod tests {
     #[test]
     fn geographic_wrappers() {
         // 1x1 degree cell on the equator: analytic spherical area
-        let cell = vec![Lla::new(0.0, 0.0, 0.0), Lla::new(0.0, 1.0, 0.0), Lla::new(1.0, 1.0, 0.0), Lla::new(1.0, 0.0, 0.0)];
+        let cell = vec![
+            Lla::new(0.0, 0.0, 0.0),
+            Lla::new(0.0, 1.0, 0.0),
+            Lla::new(1.0, 1.0, 0.0),
+            Lla::new(1.0, 0.0, 0.0),
+        ];
         let expected = AUTHALIC_RADIUS_M.powi(2) * 1f64.to_radians() * 1f64.to_radians().sin();
         assert_abs_diff_eq!(polygon_area(&cell), expected, epsilon = expected * 1e-9);
         assert_eq!(polygon_area(&cell[..2]), 0.0);
@@ -469,7 +558,12 @@ mod tests {
         assert!(point_in_polygon(Lla::new(0.5, 0.5, 0.0), &cell));
         assert!(!point_in_polygon(Lla::new(1.5, 0.5, 0.0), &cell));
         assert!(!point_in_polygon(Lla::new(0.5, 0.5, 0.0), &cell[..2]));
-        let small = vec![Lla::new(-35.0, 149.0, 0.0), Lla::new(-35.0, 149.001, 0.0), Lla::new(-35.001, 149.001, 0.0), Lla::new(-35.001, 149.0, 0.0)];
+        let small = vec![
+            Lla::new(-35.0, 149.0, 0.0),
+            Lla::new(-35.0, 149.001, 0.0),
+            Lla::new(-35.001, 149.001, 0.0),
+            Lla::new(-35.001, 149.0, 0.0),
+        ];
         let a0 = polygon_area(&small);
         let grown = offset_polygon(&small, 10.0);
         assert!(polygon_area(&grown) > a0);
@@ -479,7 +573,11 @@ mod tests {
         let x = segment_intersection(small[0], small[2], small[1], small[3]).unwrap();
         assert_abs_diff_eq!(x.lat, -35.0005, epsilon = 1e-6);
         assert!(segment_intersection(small[0], small[1], small[2], small[3]).is_none());
-        let line = vec![Lla::new(0.0, 0.0, 1.0), Lla::new(0.0, 0.00001, 2.0), Lla::new(0.0, 0.01, 3.0)];
+        let line = vec![
+            Lla::new(0.0, 0.0, 1.0),
+            Lla::new(0.0, 0.00001, 2.0),
+            Lla::new(0.0, 0.01, 3.0),
+        ];
         let s = simplify(&line, 1.0);
         assert_eq!(s, vec![line[0], line[2]]);
         assert_eq!(simplify(&line[..2], 1.0).len(), 2);

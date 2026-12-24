@@ -64,7 +64,11 @@ fn is_final(line: &str) -> bool {
 
 impl<P: Read + Write> SikSession<P> {
     pub fn new(port: P, cfg: SikConfig) -> Self {
-        Self { port, cfg, command_mode: false }
+        Self {
+            port,
+            cfg,
+            command_mode: false,
+        }
     }
 
     pub fn into_inner(self) -> P {
@@ -95,7 +99,11 @@ impl<P: Read + Write> SikSession<P> {
                     }
                 }
                 Ok(_) => {}
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    ) => {}
                 Err(e) => return Err(e.into()),
             }
             let now = Instant::now();
@@ -131,7 +139,10 @@ impl<P: Read + Write> SikSession<P> {
             // maybe already in command mode
             write_all_flush(&mut self.port, b"\r\n")?;
             let _ = self.read_response("\\r\\n", false);
-            if self.command_lines("AT").is_ok_and(|l| l.iter().any(|x| x == "OK")) {
+            if self
+                .command_lines("AT")
+                .is_ok_and(|l| l.iter().any(|x| x == "OK"))
+            {
                 self.command_mode = true;
                 return Ok(());
             }
@@ -143,9 +154,16 @@ impl<P: Read + Write> SikSession<P> {
     pub fn command_lines(&mut self, cmd: &str) -> Result<Vec<String>, SikError> {
         let _ = drain_input(&mut self.port);
         write_all_flush(&mut self.port, format!("{cmd}\r\n").as_bytes())?;
-        let stop = !(cmd.ends_with("I5") || cmd.ends_with("I6") || cmd.ends_with("I7") || cmd.ends_with("I8"));
+        let stop = !(cmd.ends_with("I5")
+            || cmd.ends_with("I6")
+            || cmd.ends_with("I7")
+            || cmd.ends_with("I8"));
         let text = self.read_response(cmd, stop)?;
-        let mut lines: Vec<String> = text.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let mut lines: Vec<String> = text
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
         if lines.first().is_some_and(|l| l.eq_ignore_ascii_case(cmd)) {
             lines.remove(0);
         }
@@ -181,7 +199,10 @@ impl<P: Read + Write> SikSession<P> {
     pub fn identify(&mut self, side: Side) -> Result<RadioIdentity, SikError> {
         let p = side.prefix();
         let version = self.single(&format!("{p}I"), side)?;
-        let mut id = RadioIdentity { version, ..Default::default() };
+        let mut id = RadioIdentity {
+            version,
+            ..Default::default()
+        };
         id.board_type = self.single(&format!("{p}I2"), side).ok();
         id.board_frequency = self.single(&format!("{p}I3"), side).ok();
         id.board_version = self.single(&format!("{p}I4"), side).ok();
@@ -206,14 +227,25 @@ impl<P: Read + Write> SikSession<P> {
     }
 
     /// ATSn=v / RTSn=v (validated against the register metadata first).
-    pub fn set_param(&mut self, side: Side, reg: u8, name: &str, value: i64) -> Result<(), SikError> {
+    pub fn set_param(
+        &mut self,
+        side: Side,
+        reg: u8,
+        name: &str,
+        value: i64,
+    ) -> Result<(), SikError> {
         validate(name, value)?;
         self.command_ok(&format!("{}S{reg}={value}", side.prefix()))
     }
 
     /// Write every register that differs from `current` to `desired`, then save to EEPROM (`AT&W`).
     /// Returns the number of registers changed. Takes effect after [`reboot`](Self::reboot).
-    pub fn apply(&mut self, side: Side, current: &SikParams, desired: &SikParams) -> Result<usize, SikError> {
+    pub fn apply(
+        &mut self,
+        side: Side,
+        current: &SikParams,
+        desired: &SikParams,
+    ) -> Result<usize, SikError> {
         let changes = current.changes_to(desired);
         for c in &changes {
             self.set_param(side, c.reg, &c.name, c.value)?;
@@ -319,7 +351,10 @@ pub fn normalize_aes_key(key: &str, bits: AesKeyBits) -> Result<String, SikError
         return Err(SikError::InvalidKey("key must be hexadecimal".into()));
     }
     if k.len() > bits.hex_len() {
-        return Err(SikError::InvalidKey(format!("key longer than {} hex digits", bits.hex_len())));
+        return Err(SikError::InvalidKey(format!(
+            "key longer than {} hex digits",
+            bits.hex_len()
+        )));
     }
     let mut s = k.to_ascii_uppercase();
     while s.len() < bits.hex_len() {
@@ -375,13 +410,23 @@ mod tests {
         let id = s.identify(Side::Local).unwrap();
         assert_eq!(id.version, "SiK 2.0 on HM-TRP");
         assert_eq!(id.board_type.as_deref(), Some("130"));
-        assert_eq!(id.firmware_version(), Some(("SiK".to_string(), "2.0".to_string())));
+        assert_eq!(
+            id.firmware_version(),
+            Some(("SiK".to_string(), "2.0".to_string()))
+        );
         let rid = s.identify(Side::Remote).unwrap();
         assert_eq!(rid.version, "SiK 2.0 on HM-TRP");
         let mut s = session(false);
         assert_eq!(s.identify(Side::Remote), Err(SikError::NoRemote));
         assert_eq!(s.read_params(Side::Remote), Err(SikError::NoRemote));
-        assert_eq!(RadioIdentity { version: "garbage".into(), ..Default::default() }.firmware_version(), None);
+        assert_eq!(
+            RadioIdentity {
+                version: "garbage".into(),
+                ..Default::default()
+            }
+            .firmware_version(),
+            None
+        );
     }
 
     #[test]
@@ -409,9 +454,18 @@ mod tests {
         s.reboot(Side::Local).unwrap();
         s.enter_command_mode().unwrap();
         assert_eq!(s.read_params(Side::Local).unwrap().value("NETID"), Some(25));
-        assert!(matches!(s.set_param(Side::Local, 3, "NETID", 1000), Err(SikError::InvalidValue { .. })));
-        assert_eq!(s.command_ok("ATS99=1"), Err(SikError::CommandFailed("ATS99=1".into())));
-        assert_eq!(s.command_ok("ATBOGUS"), Err(SikError::CommandFailed("ATBOGUS".into())));
+        assert!(matches!(
+            s.set_param(Side::Local, 3, "NETID", 1000),
+            Err(SikError::InvalidValue { .. })
+        ));
+        assert_eq!(
+            s.command_ok("ATS99=1"),
+            Err(SikError::CommandFailed("ATS99=1".into()))
+        );
+        assert_eq!(
+            s.command_ok("ATBOGUS"),
+            Err(SikError::CommandFailed("ATBOGUS".into()))
+        );
         s.factory_reset(Side::Local).unwrap();
     }
 
@@ -423,13 +477,21 @@ mod tests {
         assert_eq!(s.copy_local_to_remote().unwrap(), 2);
         let r = s.read_params(Side::Remote).unwrap();
         assert_eq!(r.value("NETID"), Some(55));
-        assert!(s.read_params(Side::Local).unwrap().link_mismatches(&r).is_empty());
+        assert!(
+            s.read_params(Side::Local)
+                .unwrap()
+                .link_mismatches(&r)
+                .is_empty()
+        );
         s.reboot(Side::Remote).unwrap();
         assert!(s.in_command_mode());
         let fake = s.into_inner();
         let remote = fake.remote.unwrap();
         assert_eq!(remote.reboots, 1);
-        assert_eq!(remote.eeprom.iter().find(|p| p.1 == "NETID").map(|p| p.2), Some(55));
+        assert_eq!(
+            remote.eeprom.iter().find(|p| p.1 == "NETID").map(|p| p.2),
+            Some(55)
+        );
         let mut s = session(true);
         let rssi = s.rssi(Side::Local).unwrap();
         assert_eq!(rssi.local_rssi, 200);
@@ -438,8 +500,16 @@ mod tests {
 
     #[test]
     fn aes_key_normalisation() {
-        assert_eq!(normalize_aes_key("abc", AesKeyBits::Aes128).unwrap(), format!("ABC{}", "0".repeat(29)));
-        assert_eq!(normalize_aes_key(&"f".repeat(64), AesKeyBits::Aes256).unwrap().len(), 64);
+        assert_eq!(
+            normalize_aes_key("abc", AesKeyBits::Aes128).unwrap(),
+            format!("ABC{}", "0".repeat(29))
+        );
+        assert_eq!(
+            normalize_aes_key(&"f".repeat(64), AesKeyBits::Aes256)
+                .unwrap()
+                .len(),
+            64
+        );
         assert!(normalize_aes_key(&"f".repeat(33), AesKeyBits::Aes128).is_err());
         assert!(normalize_aes_key("xyz", AesKeyBits::Aes128).is_err());
         assert!(normalize_aes_key("", AesKeyBits::Aes128).is_err());
@@ -456,17 +526,25 @@ mod tests {
         let mut s = SikSession::new(m, cfg());
         s.enter_command_mode().unwrap();
         assert_eq!(s.get_aes_key(Side::Local).unwrap(), "0".repeat(32));
-        s.set_aes_key(Side::Local, "deadbeef", AesKeyBits::Aes128).unwrap();
-        s.set_aes_key(Side::Remote, "deadbeef", AesKeyBits::Aes128).unwrap();
+        s.set_aes_key(Side::Local, "deadbeef", AesKeyBits::Aes128)
+            .unwrap();
+        s.set_aes_key(Side::Remote, "deadbeef", AesKeyBits::Aes128)
+            .unwrap();
         let want = format!("DEADBEEF{}", "0".repeat(24));
         assert_eq!(s.get_aes_key(Side::Local).unwrap(), want);
         assert_eq!(s.get_aes_key(Side::Remote).unwrap(), want);
-        assert!(matches!(s.set_aes_key(Side::Local, "zz", AesKeyBits::Aes128), Err(SikError::InvalidKey(_))));
+        assert!(matches!(
+            s.set_aes_key(Side::Local, "zz", AesKeyBits::Aes128),
+            Err(SikError::InvalidKey(_))
+        ));
         // radio without AES support
         let mut s = SikSession::new(FakeSikModem::new(false), cfg());
         s.enter_command_mode().unwrap();
         assert!(s.get_aes_key(Side::Local).is_err());
-        assert!(s.set_aes_key(Side::Local, "01", AesKeyBits::Aes128).is_err());
+        assert!(
+            s.set_aes_key(Side::Local, "01", AesKeyBits::Aes128)
+                .is_err()
+        );
     }
 
     #[test]

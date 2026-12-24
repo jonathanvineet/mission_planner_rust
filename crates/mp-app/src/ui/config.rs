@@ -73,37 +73,239 @@ impl ConfigPage {
 pub fn tuning_groups(page: ConfigPage) -> Vec<(&'static str, Vec<&'static str>)> {
     match page {
         ConfigPage::ExtendedTuning => vec![
-            ("Stabilize Roll / Pitch / Yaw (angle P)", vec!["ATC_ANG_RLL_P", "ATC_ANG_PIT_P", "ATC_ANG_YAW_P"]),
-            ("Rate Roll", vec!["ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D", "ATC_RAT_RLL_IMAX", "ATC_RAT_RLL_FF", "ATC_RAT_RLL_FLTD", "ATC_RAT_RLL_FLTT"]),
-            ("Rate Pitch", vec!["ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D", "ATC_RAT_PIT_IMAX", "ATC_RAT_PIT_FF", "ATC_RAT_PIT_FLTD", "ATC_RAT_PIT_FLTT"]),
-            ("Rate Yaw", vec!["ATC_RAT_YAW_P", "ATC_RAT_YAW_I", "ATC_RAT_YAW_D", "ATC_RAT_YAW_IMAX", "ATC_RAT_YAW_FF", "ATC_RAT_YAW_FLTE"]),
-            ("Position XY / Velocity XY", vec!["PSC_POSXY_P", "PSC_VELXY_P", "PSC_VELXY_I", "PSC_VELXY_D"]),
-            ("Altitude hold / Throttle rate / accel", vec!["PSC_POSZ_P", "PSC_VELZ_P", "PSC_ACCZ_P", "PSC_ACCZ_I", "PSC_ACCZ_D"]),
-            ("WPNav", vec!["WPNAV_SPEED", "WPNAV_RADIUS", "WPNAV_SPEED_UP", "WPNAV_SPEED_DN", "WPNAV_ACCEL"]),
-            ("Loiter / Acceleration limits", vec!["LOIT_SPEED", "LOIT_ACC_MAX", "ATC_ACCEL_R_MAX", "ATC_ACCEL_P_MAX", "ATC_ACCEL_Y_MAX"]),
+            (
+                "Stabilize Roll / Pitch / Yaw (angle P)",
+                vec!["ATC_ANG_RLL_P", "ATC_ANG_PIT_P", "ATC_ANG_YAW_P"],
+            ),
+            (
+                "Rate Roll",
+                vec![
+                    "ATC_RAT_RLL_P",
+                    "ATC_RAT_RLL_I",
+                    "ATC_RAT_RLL_D",
+                    "ATC_RAT_RLL_IMAX",
+                    "ATC_RAT_RLL_FF",
+                    "ATC_RAT_RLL_FLTD",
+                    "ATC_RAT_RLL_FLTT",
+                ],
+            ),
+            (
+                "Rate Pitch",
+                vec![
+                    "ATC_RAT_PIT_P",
+                    "ATC_RAT_PIT_I",
+                    "ATC_RAT_PIT_D",
+                    "ATC_RAT_PIT_IMAX",
+                    "ATC_RAT_PIT_FF",
+                    "ATC_RAT_PIT_FLTD",
+                    "ATC_RAT_PIT_FLTT",
+                ],
+            ),
+            (
+                "Rate Yaw",
+                vec![
+                    "ATC_RAT_YAW_P",
+                    "ATC_RAT_YAW_I",
+                    "ATC_RAT_YAW_D",
+                    "ATC_RAT_YAW_IMAX",
+                    "ATC_RAT_YAW_FF",
+                    "ATC_RAT_YAW_FLTE",
+                ],
+            ),
+            (
+                "Position XY / Velocity XY",
+                vec!["PSC_POSXY_P", "PSC_VELXY_P", "PSC_VELXY_I", "PSC_VELXY_D"],
+            ),
+            (
+                "Altitude hold / Throttle rate / accel",
+                vec![
+                    "PSC_POSZ_P",
+                    "PSC_VELZ_P",
+                    "PSC_ACCZ_P",
+                    "PSC_ACCZ_I",
+                    "PSC_ACCZ_D",
+                ],
+            ),
+            (
+                "WPNav",
+                vec![
+                    "WPNAV_SPEED",
+                    "WPNAV_RADIUS",
+                    "WPNAV_SPEED_UP",
+                    "WPNAV_SPEED_DN",
+                    "WPNAV_ACCEL",
+                ],
+            ),
+            (
+                "Loiter / Acceleration limits",
+                vec![
+                    "LOIT_SPEED",
+                    "LOIT_ACC_MAX",
+                    "ATC_ACCEL_R_MAX",
+                    "ATC_ACCEL_P_MAX",
+                    "ATC_ACCEL_Y_MAX",
+                ],
+            ),
         ],
         ConfigPage::PlaneTuning => vec![
-            ("Roll rate", vec!["RLL_RATE_P", "RLL_RATE_I", "RLL_RATE_D", "RLL_RATE_FF", "RLL_RATE_IMAX", "RLL2SRV_TCONST"]),
-            ("Pitch rate", vec!["PTCH_RATE_P", "PTCH_RATE_I", "PTCH_RATE_D", "PTCH_RATE_FF", "PTCH_RATE_IMAX", "PTCH2SRV_TCONST"]),
-            ("Yaw / limits", vec!["YAW2SRV_DAMP", "LIM_ROLL_CD", "LIM_PITCH_MAX", "LIM_PITCH_MIN"]),
-            ("TECS (energy / altitude)", vec!["TECS_CLMB_MAX", "TECS_SINK_MIN", "TECS_SINK_MAX", "TECS_TIME_CONST", "TECS_THR_DAMP", "TECS_INTEG_GAIN", "TECS_PTCH_DAMP", "TECS_SPDWEIGHT", "TECS_PITCH_MAX", "TECS_PITCH_MIN"]),
-            ("L1 navigation", vec!["NAVL1_PERIOD", "NAVL1_DAMPING", "NAVL1_XTRACK_I", "WP_RADIUS", "WP_LOITER_RAD"]),
-            ("Airspeed & throttle", vec!["ARSPD_FBW_MIN", "ARSPD_FBW_MAX", "TRIM_ARSPD_CM", "TRIM_THROTTLE", "THR_MIN", "THR_MAX"]),
+            (
+                "Roll rate",
+                vec![
+                    "RLL_RATE_P",
+                    "RLL_RATE_I",
+                    "RLL_RATE_D",
+                    "RLL_RATE_FF",
+                    "RLL_RATE_IMAX",
+                    "RLL2SRV_TCONST",
+                ],
+            ),
+            (
+                "Pitch rate",
+                vec![
+                    "PTCH_RATE_P",
+                    "PTCH_RATE_I",
+                    "PTCH_RATE_D",
+                    "PTCH_RATE_FF",
+                    "PTCH_RATE_IMAX",
+                    "PTCH2SRV_TCONST",
+                ],
+            ),
+            (
+                "Yaw / limits",
+                vec![
+                    "YAW2SRV_DAMP",
+                    "LIM_ROLL_CD",
+                    "LIM_PITCH_MAX",
+                    "LIM_PITCH_MIN",
+                ],
+            ),
+            (
+                "TECS (energy / altitude)",
+                vec![
+                    "TECS_CLMB_MAX",
+                    "TECS_SINK_MIN",
+                    "TECS_SINK_MAX",
+                    "TECS_TIME_CONST",
+                    "TECS_THR_DAMP",
+                    "TECS_INTEG_GAIN",
+                    "TECS_PTCH_DAMP",
+                    "TECS_SPDWEIGHT",
+                    "TECS_PITCH_MAX",
+                    "TECS_PITCH_MIN",
+                ],
+            ),
+            (
+                "L1 navigation",
+                vec![
+                    "NAVL1_PERIOD",
+                    "NAVL1_DAMPING",
+                    "NAVL1_XTRACK_I",
+                    "WP_RADIUS",
+                    "WP_LOITER_RAD",
+                ],
+            ),
+            (
+                "Airspeed & throttle",
+                vec![
+                    "ARSPD_FBW_MIN",
+                    "ARSPD_FBW_MAX",
+                    "TRIM_ARSPD_CM",
+                    "TRIM_THROTTLE",
+                    "THR_MIN",
+                    "THR_MAX",
+                ],
+            ),
         ],
         ConfigPage::QuadPlaneTuning => vec![
-            ("VTOL", vec!["Q_ENABLE", "Q_FRAME_CLASS", "Q_FRAME_TYPE", "Q_M_SPIN_MIN", "Q_A_RAT_RLL_P", "Q_A_RAT_PIT_P"]),
-            ("Transition & assistance", vec!["Q_ASSIST_SPEED", "Q_TRANSITION_MS", "Q_RTL_MODE"]),
+            (
+                "VTOL",
+                vec![
+                    "Q_ENABLE",
+                    "Q_FRAME_CLASS",
+                    "Q_FRAME_TYPE",
+                    "Q_M_SPIN_MIN",
+                    "Q_A_RAT_RLL_P",
+                    "Q_A_RAT_PIT_P",
+                ],
+            ),
+            (
+                "Transition & assistance",
+                vec!["Q_ASSIST_SPEED", "Q_TRANSITION_MS", "Q_RTL_MODE"],
+            ),
         ],
         ConfigPage::RoverTuning => vec![
-            ("Steering rate", vec!["ATC_STR_RAT_P", "ATC_STR_RAT_I", "ATC_STR_RAT_D", "ATC_STR_RAT_FF", "ATC_STR_RAT_MAX", "ATC_STR_ACC_MAX"]),
-            ("Speed / throttle", vec!["ATC_SPEED_P", "ATC_SPEED_I", "ATC_SPEED_D", "ATC_ACCEL_MAX", "CRUISE_SPEED", "CRUISE_THROTTLE", "MOT_THR_MIN", "MOT_THR_MAX", "MOT_SLEWRATE"]),
-            ("Navigation", vec!["WP_SPEED", "WP_RADIUS", "TURN_MAX_G", "PIVOT_TURN_ANGLE", "NAVL1_PERIOD"]),
+            (
+                "Steering rate",
+                vec![
+                    "ATC_STR_RAT_P",
+                    "ATC_STR_RAT_I",
+                    "ATC_STR_RAT_D",
+                    "ATC_STR_RAT_FF",
+                    "ATC_STR_RAT_MAX",
+                    "ATC_STR_ACC_MAX",
+                ],
+            ),
+            (
+                "Speed / throttle",
+                vec![
+                    "ATC_SPEED_P",
+                    "ATC_SPEED_I",
+                    "ATC_SPEED_D",
+                    "ATC_ACCEL_MAX",
+                    "CRUISE_SPEED",
+                    "CRUISE_THROTTLE",
+                    "MOT_THR_MIN",
+                    "MOT_THR_MAX",
+                    "MOT_SLEWRATE",
+                ],
+            ),
+            (
+                "Navigation",
+                vec![
+                    "WP_SPEED",
+                    "WP_RADIUS",
+                    "TURN_MAX_G",
+                    "PIVOT_TURN_ANGLE",
+                    "NAVL1_PERIOD",
+                ],
+            ),
         ],
         ConfigPage::HeliTuning => vec![
-            ("Collective & swash", vec!["H_COL_MIN", "H_COL_MAX", "H_COL_HOVER", "H_CYC_MAX"]),
-            ("Rotor speed", vec!["H_RSC_MODE", "H_RSC_SETPOINT", "H_RSC_RUNUP_TIME", "H_RSC_RAMP_TIME"]),
-            ("Rate Roll / Pitch", vec!["ATC_RAT_RLL_P", "ATC_RAT_RLL_I", "ATC_RAT_RLL_D", "ATC_RAT_RLL_FF", "ATC_RAT_PIT_P", "ATC_RAT_PIT_I", "ATC_RAT_PIT_D", "ATC_RAT_PIT_FF"]),
-            ("Tail", vec!["H_TAIL_TYPE", "H_GYR_GAIN", "ATC_RAT_YAW_P", "ATC_RAT_YAW_I"]),
+            (
+                "Collective & swash",
+                vec!["H_COL_MIN", "H_COL_MAX", "H_COL_HOVER", "H_CYC_MAX"],
+            ),
+            (
+                "Rotor speed",
+                vec![
+                    "H_RSC_MODE",
+                    "H_RSC_SETPOINT",
+                    "H_RSC_RUNUP_TIME",
+                    "H_RSC_RAMP_TIME",
+                ],
+            ),
+            (
+                "Rate Roll / Pitch",
+                vec![
+                    "ATC_RAT_RLL_P",
+                    "ATC_RAT_RLL_I",
+                    "ATC_RAT_RLL_D",
+                    "ATC_RAT_RLL_FF",
+                    "ATC_RAT_PIT_P",
+                    "ATC_RAT_PIT_I",
+                    "ATC_RAT_PIT_D",
+                    "ATC_RAT_PIT_FF",
+                ],
+            ),
+            (
+                "Tail",
+                vec![
+                    "H_TAIL_TYPE",
+                    "H_GYR_GAIN",
+                    "ATC_RAT_YAW_P",
+                    "ATC_RAT_YAW_I",
+                ],
+            ),
         ],
         _ => Vec::new(),
     }
@@ -161,9 +363,22 @@ impl ConfigState {
 
     /// Indices of entries to show, cached on (generation, len, search, flags, edit count).
     pub fn filtered(&mut self, params: &ParamSet) -> &[usize] {
-        let key = (params.generation, params.entries.len(), self.search.clone(), self.only_modified, self.show_advanced, self.edits.len());
+        let key = (
+            params.generation,
+            params.entries.len(),
+            self.search.clone(),
+            self.only_modified,
+            self.show_advanced,
+            self.edits.len(),
+        );
         if self.cache_key.as_ref() != Some(&key) {
-            self.cache = filter_params(&params.entries, &self.search, self.only_modified, self.show_advanced, &self.edits);
+            self.cache = filter_params(
+                &params.entries,
+                &self.search,
+                self.only_modified,
+                self.show_advanced,
+                &self.edits,
+            );
             self.cache_key = Some(key);
         }
         &self.cache
@@ -171,15 +386,31 @@ impl ConfigState {
 
     /// Queue every pending edit for writing; returns the commands.
     pub fn write_all(&mut self) -> Vec<Command> {
-        let cmds: Vec<Command> = self.edits.iter().map(|(n, v)| Command::SetParam { name: n.clone(), value: *v }).collect();
+        let cmds: Vec<Command> = self
+            .edits
+            .iter()
+            .map(|(n, v)| Command::SetParam {
+                name: n.clone(),
+                value: *v,
+            })
+            .collect();
         self.writing.extend(self.edits.keys().cloned());
         cmds
     }
 }
 
 /// Search matches name, display name or description (case-insensitive, all words must match).
-pub fn filter_params(entries: &[ParamEntry], search: &str, only_modified: bool, show_advanced: bool, edits: &BTreeMap<String, f64>) -> Vec<usize> {
-    let words: Vec<String> = search.split_whitespace().map(|w| w.to_lowercase()).collect();
+pub fn filter_params(
+    entries: &[ParamEntry],
+    search: &str,
+    only_modified: bool,
+    show_advanced: bool,
+    edits: &BTreeMap<String, f64>,
+) -> Vec<usize> {
+    let words: Vec<String> = search
+        .split_whitespace()
+        .map(|w| w.to_lowercase())
+        .collect();
     entries
         .iter()
         .enumerate()
@@ -193,7 +424,8 @@ pub fn filter_params(entries: &[ParamEntry], search: &str, only_modified: bool, 
             if words.is_empty() {
                 return true;
             }
-            let hay = format!("{} {} {}", e.name, e.meta.display_name, e.meta.description).to_lowercase();
+            let hay =
+                format!("{} {} {}", e.name, e.meta.display_name, e.meta.description).to_lowercase();
             words.iter().all(|w| hay.contains(w))
         })
         .map(|(i, _)| i)
@@ -213,7 +445,9 @@ pub fn parse_param_file(text: &str) -> Result<Vec<(String, f64)>, String> {
         let (Some(name), Some(val)) = (it.next(), it.next()) else {
             return Err(format!("line {}: expected NAME,VALUE", n + 1));
         };
-        let v: f64 = val.parse().map_err(|e| format!("line {}: {name}: {e}", n + 1))?;
+        let v: f64 = val
+            .parse()
+            .map_err(|e| format!("line {}: {name}: {e}", n + 1))?;
         if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || name.len() > 16 {
             return Err(format!("line {}: invalid parameter name {name}", n + 1));
         }
@@ -247,7 +481,12 @@ pub fn compare(file: &[(String, f64)], params: &ParamSet) -> Vec<CompareRow> {
             let cur = params.value(n);
             match cur {
                 Some(c) if (c - v).abs() < 1e-6 => None,
-                _ => Some(CompareRow { name: n.clone(), file: *v, current: cur, apply: cur.is_some() }),
+                _ => Some(CompareRow {
+                    name: n.clone(),
+                    file: *v,
+                    current: cur,
+                    apply: cur.is_some(),
+                }),
             }
         })
         .collect()
@@ -256,11 +495,21 @@ pub fn compare(file: &[(String, f64)], params: &ParamSet) -> Vec<CompareRow> {
 /// Labels of set bits.
 pub fn bitmask_labels(value: f64, bits: &[(u32, String)]) -> Vec<String> {
     let v = value.max(0.0) as u64;
-    bits.iter().filter(|(b, _)| *b < 64 && v & (1u64 << b) != 0).map(|(_, l)| l.clone()).collect()
+    bits.iter()
+        .filter(|(b, _)| *b < 64 && v & (1u64 << b) != 0)
+        .map(|(_, l)| l.clone())
+        .collect()
 }
 
 pub fn on_file(app: &mut MpApp, r: FileResult) {
-    let FileResult::Opened { purpose, path, bytes } = r else { return };
+    let FileResult::Opened {
+        purpose,
+        path,
+        bytes,
+    } = r
+    else {
+        return;
+    };
     let text = match bytes {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) => return app.toasts.error(format!("{}: {e}", path.display())),
@@ -270,13 +519,20 @@ pub fn on_file(app: &mut MpApp, r: FileResult) {
             FilePurpose::LoadParams => {
                 let mut n = 0;
                 for (name, v) in list {
-                    if app.params.get(&name).is_some_and(|e| (e.value - v).abs() > 1e-9) {
+                    if app
+                        .params
+                        .get(&name)
+                        .is_some_and(|e| (e.value - v).abs() > 1e-9)
+                    {
                         app.config.edits.insert(name, v);
                         n += 1;
                     }
                 }
                 app.config.only_modified = n > 0;
-                app.toasts.ok(format!("Loaded {}: {n} values differ — review and press Write Params", path.display()));
+                app.toasts.ok(format!(
+                    "Loaded {}: {n} values differ — review and press Write Params",
+                    path.display()
+                ));
             }
             FilePurpose::CompareParams => {
                 app.config.compare = Some(compare(&list, &app.params));
@@ -308,11 +564,23 @@ pub fn meta_tooltip(e: &ParamEntry) -> String {
     }
     if !m.values.is_empty() {
         s.push_str("\nValues: ");
-        s.push_str(&m.values.iter().map(|(v, l)| format!("{}={l}", fmt_value(*v))).collect::<Vec<_>>().join(", "));
+        s.push_str(
+            &m.values
+                .iter()
+                .map(|(v, l)| format!("{}={l}", fmt_value(*v)))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
     if !m.bitmask.is_empty() {
         s.push_str("\nBitmask: ");
-        s.push_str(&m.bitmask.iter().map(|(b, l)| format!("{b}:{l}")).collect::<Vec<_>>().join(", "));
+        s.push_str(
+            &m.bitmask
+                .iter()
+                .map(|(b, l)| format!("{b}:{l}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
     }
     if m.reboot_required {
         s.push_str("\n\n⚠ Reboot required after change");
@@ -325,7 +593,8 @@ pub fn meta_tooltip(e: &ParamEntry) -> String {
 pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
     let params = app.params.clone();
     let Some(e) = params.get(name) else {
-        ui.label(RichText::new("n/a").color(MUTED)).on_hover_text(format!("{name} is not available on this vehicle"));
+        ui.label(RichText::new("n/a").color(MUTED))
+            .on_hover_text(format!("{name} is not available on this vehicle"));
         return;
     };
     let cur = app.config.edits.get(name).copied().unwrap_or(e.value);
@@ -333,7 +602,11 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
     let commit = if !e.meta.bitmask.is_empty() {
         let mut bits = v.max(0.0) as u64;
         let set = bitmask_labels(v, &e.meta.bitmask);
-        let summary = if set.is_empty() { "none".to_owned() } else { set.join(", ") };
+        let summary = if set.is_empty() {
+            "none".to_owned()
+        } else {
+            set.join(", ")
+        };
         ui.menu_button(format!("{} ▾", fmt_value(v)), |ui| {
             for (b, l) in &e.meta.bitmask {
                 if *b >= 64 {
@@ -354,15 +627,29 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
         v = bits as f64;
         v != cur
     } else if !e.meta.values.is_empty() {
-        let label = e.meta.values.iter().find(|(x, _)| (*x - v).abs() < 1e-6).map(|(x, l)| format!("{}: {l}", fmt_value(*x))).unwrap_or_else(|| fmt_value(v));
-        egui::ComboBox::from_id_salt(("pv", name)).width(170.0).selected_text(label).show_ui(ui, |ui| {
-            for (x, l) in &e.meta.values {
-                ui.selectable_value(&mut v, *x, format!("{}: {l}", fmt_value(*x)));
-            }
-        });
+        let label = e
+            .meta
+            .values
+            .iter()
+            .find(|(x, _)| (*x - v).abs() < 1e-6)
+            .map(|(x, l)| format!("{}: {l}", fmt_value(*x)))
+            .unwrap_or_else(|| fmt_value(v));
+        egui::ComboBox::from_id_salt(("pv", name))
+            .width(170.0)
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for (x, l) in &e.meta.values {
+                    ui.selectable_value(&mut v, *x, format!("{}: {l}", fmt_value(*x)));
+                }
+            });
         v != cur
     } else {
-        let speed = e.meta.increment.or(e.meta.range.map(|(a, b)| (b - a) / 200.0)).unwrap_or(0.01).max(1e-4);
+        let speed = e
+            .meta
+            .increment
+            .or(e.meta.range.map(|(a, b)| (b - a) / 200.0))
+            .unwrap_or(0.01)
+            .max(1e-4);
         let range = e.meta.range.map(|(lo, hi)| lo.min(v)..=hi.max(v));
         let mut dv = egui::DragValue::new(&mut v).speed(speed).max_decimals(6);
         if let Some(r) = range {
@@ -387,7 +674,10 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
         if commit {
             app.config.edits.insert(name.to_owned(), v);
             app.config.writing.insert(name.to_owned());
-            app.send(Command::SetParam { name: name.to_owned(), value: v });
+            app.send(Command::SetParam {
+                name: name.to_owned(),
+                value: v,
+            });
         }
     } else {
         app.config.edits.insert(name.to_owned(), v);
@@ -398,13 +688,27 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
 pub fn param_row(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
     let params = app.params.clone();
     let (label, tip) = match params.get(name) {
-        Some(e) => (if e.meta.display_name.is_empty() { name.to_owned() } else { e.meta.display_name.clone() }, meta_tooltip(e)),
-        None => (name.to_owned(), format!("{name} not reported by the vehicle")),
+        Some(e) => (
+            if e.meta.display_name.is_empty() {
+                name.to_owned()
+            } else {
+                e.meta.display_name.clone()
+            },
+            meta_tooltip(e),
+        ),
+        None => (
+            name.to_owned(),
+            format!("{name} not reported by the vehicle"),
+        ),
     };
     ui.label(label).on_hover_text(tip);
     param_widget(ui, app, name, immediate);
     let modified = app.config.edits.contains_key(name);
-    ui.label(RichText::new(name).monospace().color(if modified { WARN } else { MUTED }));
+    ui.label(
+        RichText::new(name)
+            .monospace()
+            .color(if modified { WARN } else { MUTED }),
+    );
     ui.end_row();
 }
 
@@ -413,18 +717,31 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     if !pages.contains(&app.config.page) {
         app.config.page = ConfigPage::FullList;
     }
-    egui::Panel::left("config_nav").resizable(false).exact_size(190.0).show(ui, |ui| {
-        ui.add_space(6.0);
-        for p in pages {
-            if ui.add_sized([180.0, 28.0], egui::Button::selectable(app.config.page == p, p.label())).clicked() {
-                app.config.page = p;
+    egui::Panel::left("config_nav")
+        .resizable(false)
+        .exact_size(190.0)
+        .show(ui, |ui| {
+            ui.add_space(6.0);
+            for p in pages {
+                if ui
+                    .add_sized(
+                        [180.0, 28.0],
+                        egui::Button::selectable(app.config.page == p, p.label()),
+                    )
+                    .clicked()
+                {
+                    app.config.page = p;
+                }
             }
-        }
-    });
+        });
     egui::CentralPanel::default_margins().show(ui, |ui| match app.config.page {
         ConfigPage::FullList => full_list(ui, app),
         ConfigPage::BasicTuning => basic_tuning(ui, app),
-        ConfigPage::ExtendedTuning | ConfigPage::PlaneTuning | ConfigPage::QuadPlaneTuning | ConfigPage::RoverTuning | ConfigPage::HeliTuning => grouped_tuning(ui, app),
+        ConfigPage::ExtendedTuning
+        | ConfigPage::PlaneTuning
+        | ConfigPage::QuadPlaneTuning
+        | ConfigPage::RoverTuning
+        | ConfigPage::HeliTuning => grouped_tuning(ui, app),
         ConfigPage::ServoOutput => servo_output(ui, app),
         ConfigPage::Standard => standard(ui, app),
         ConfigPage::Geofence => geofence(ui, app),
@@ -472,74 +789,156 @@ fn full_list(ui: &mut Ui, app: &mut MpApp) {
     let params = app.params.clone();
     ui.horizontal(|ui| {
         ui.label("🔍");
-        ui.add(egui::TextEdit::singleline(&mut app.config.search).hint_text("search name / description").desired_width(260.0));
+        ui.add(
+            egui::TextEdit::singleline(&mut app.config.search)
+                .hint_text("search name / description")
+                .desired_width(260.0),
+        );
         ui.checkbox(&mut app.config.only_modified, "Modified only");
         ui.checkbox(&mut app.config.show_advanced, "Show advanced");
         if params.fetching {
-            ui.add(egui::ProgressBar::new(params.entries.len() as f32 / params.expected.max(1) as f32).text(format!("Fetching {}/{}", params.entries.len(), params.expected)).desired_width(220.0));
+            ui.add(
+                egui::ProgressBar::new(params.entries.len() as f32 / params.expected.max(1) as f32)
+                    .text(format!(
+                        "Fetching {}/{}",
+                        params.entries.len(),
+                        params.expected
+                    ))
+                    .desired_width(220.0),
+            );
         } else {
             ui.label(RichText::new(format!("{} parameters", params.entries.len())).color(MUTED));
         }
     });
     if params.entries.is_empty() {
         ui.add_space(30.0);
-        ui.vertical_centered(|ui| ui.label(RichText::new(if app.connected() { "Waiting for parameters…" } else { "Connect to a vehicle to load its parameters" }).size(16.0).color(MUTED)));
+        ui.vertical_centered(|ui| {
+            ui.label(
+                RichText::new(if app.connected() {
+                    "Waiting for parameters…"
+                } else {
+                    "Connect to a vehicle to load its parameters"
+                })
+                .size(16.0)
+                .color(MUTED),
+            )
+        });
         return;
     }
     let idx: Vec<usize> = app.config.filtered(&params).to_vec();
     let row_h = 24.0;
     // header
     ui.horizontal(|ui| {
-        for (t, w) in [("Command", 200.0), ("Value", 180.0), ("Units", 70.0), ("Options", 230.0), ("Desc", 300.0)] {
-            ui.add_sized([w, 18.0], egui::Label::new(RichText::new(t).strong().color(MP_GREEN)));
+        for (t, w) in [
+            ("Command", 200.0),
+            ("Value", 180.0),
+            ("Units", 70.0),
+            ("Options", 230.0),
+            ("Desc", 300.0),
+        ] {
+            ui.add_sized(
+                [w, 18.0],
+                egui::Label::new(RichText::new(t).strong().color(MP_GREEN)),
+            );
         }
     });
     ui.separator();
-    egui::ScrollArea::both().id_salt("param_rows").auto_shrink([false, false]).show_rows(ui, row_h, idx.len(), |ui, range| {
-        for k in range {
-            let Some(&i) = idx.get(k) else { continue };
-            let Some(e) = params.entries.get(i) else { continue };
-            let modified = app.config.edits.contains_key(&e.name);
-            let row_rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width().max(1000.0), row_h));
-            if modified {
-                ui.painter().rect_filled(row_rect, 0.0, Color32::from_rgb(0x55, 0x48, 0x10));
-            } else if k % 2 == 1 {
-                ui.painter().rect_filled(row_rect, 0.0, Color32::from_white_alpha(6));
-            }
-            ui.horizontal(|ui| {
-                ui.set_height(row_h);
-                let name_col = if app.config.writing.contains(&e.name) { WARN } else if modified { Color32::YELLOW } else { Color32::WHITE };
-                ui.add_sized([200.0, row_h], egui::Label::new(RichText::new(&e.name).monospace().color(name_col)).truncate()).on_hover_text(meta_tooltip(e));
-                ui.allocate_ui(vec2(180.0, row_h), |ui| param_widget(ui, app, &e.name, false));
-                ui.add_sized([70.0, row_h], egui::Label::new(RichText::new(&e.meta.units).color(MUTED)));
-                let opts = if let Some((lo, hi)) = e.meta.range {
-                    format!("{} .. {}", fmt_value(lo), fmt_value(hi))
-                } else if !e.meta.values.is_empty() {
-                    e.meta.values.iter().take(4).map(|(v, l)| format!("{}:{l}", fmt_value(*v))).collect::<Vec<_>>().join(" ")
-                } else if !e.meta.bitmask.is_empty() {
-                    format!("bitmask ({} bits)", e.meta.bitmask.len())
-                } else {
-                    String::new()
+    egui::ScrollArea::both()
+        .id_salt("param_rows")
+        .auto_shrink([false, false])
+        .show_rows(ui, row_h, idx.len(), |ui, range| {
+            for k in range {
+                let Some(&i) = idx.get(k) else { continue };
+                let Some(e) = params.entries.get(i) else {
+                    continue;
                 };
-                ui.add_sized([230.0, row_h], egui::Label::new(RichText::new(opts).color(MUTED)).truncate());
-                let mut desc = e.meta.description.clone();
-                if e.meta.reboot_required {
-                    desc = format!("⟲ {desc}");
+                let modified = app.config.edits.contains_key(&e.name);
+                let row_rect = Rect::from_min_size(
+                    ui.cursor().min,
+                    vec2(ui.available_width().max(1000.0), row_h),
+                );
+                if modified {
+                    ui.painter()
+                        .rect_filled(row_rect, 0.0, Color32::from_rgb(0x55, 0x48, 0x10));
+                } else if k % 2 == 1 {
+                    ui.painter()
+                        .rect_filled(row_rect, 0.0, Color32::from_white_alpha(6));
                 }
-                ui.add(egui::Label::new(RichText::new(desc).color(Color32::LIGHT_GRAY)).truncate());
-            });
-        }
-    });
+                ui.horizontal(|ui| {
+                    ui.set_height(row_h);
+                    let name_col = if app.config.writing.contains(&e.name) {
+                        WARN
+                    } else if modified {
+                        Color32::YELLOW
+                    } else {
+                        Color32::WHITE
+                    };
+                    ui.add_sized(
+                        [200.0, row_h],
+                        egui::Label::new(RichText::new(&e.name).monospace().color(name_col))
+                            .truncate(),
+                    )
+                    .on_hover_text(meta_tooltip(e));
+                    ui.allocate_ui(vec2(180.0, row_h), |ui| {
+                        param_widget(ui, app, &e.name, false)
+                    });
+                    ui.add_sized(
+                        [70.0, row_h],
+                        egui::Label::new(RichText::new(&e.meta.units).color(MUTED)),
+                    );
+                    let opts = if let Some((lo, hi)) = e.meta.range {
+                        format!("{} .. {}", fmt_value(lo), fmt_value(hi))
+                    } else if !e.meta.values.is_empty() {
+                        e.meta
+                            .values
+                            .iter()
+                            .take(4)
+                            .map(|(v, l)| format!("{}:{l}", fmt_value(*v)))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    } else if !e.meta.bitmask.is_empty() {
+                        format!("bitmask ({} bits)", e.meta.bitmask.len())
+                    } else {
+                        String::new()
+                    };
+                    ui.add_sized(
+                        [230.0, row_h],
+                        egui::Label::new(RichText::new(opts).color(MUTED)).truncate(),
+                    );
+                    let mut desc = e.meta.description.clone();
+                    if e.meta.reboot_required {
+                        desc = format!("⟲ {desc}");
+                    }
+                    ui.add(
+                        egui::Label::new(RichText::new(desc).color(Color32::LIGHT_GRAY)).truncate(),
+                    );
+                });
+            }
+        });
 }
 
 #[allow(clippy::too_many_arguments)]
-fn slider_param(ui: &mut Ui, app: &mut MpApp, label: &str, names: &[&str], lo: f64, hi: f64, left: &str, right: &str) {
+fn slider_param(
+    ui: &mut Ui,
+    app: &mut MpApp,
+    label: &str,
+    names: &[&str],
+    lo: f64,
+    hi: f64,
+    left: &str,
+    right: &str,
+) {
     let params = app.params.clone();
     let Some(first) = names.first().and_then(|n| params.get(n)) else {
         ui.label(format!("{label}: n/a"));
         return;
     };
-    let mut v = app.config.edits.get(&first.name).copied().unwrap_or(first.value);
+    let mut v = app
+        .config
+        .edits
+        .get(&first.name)
+        .copied()
+        .unwrap_or(first.value);
     ui.label(RichText::new(label).strong());
     ui.horizontal(|ui| {
         ui.label(RichText::new(left).color(MUTED));
@@ -553,21 +952,79 @@ fn slider_param(ui: &mut Ui, app: &mut MpApp, label: &str, names: &[&str], lo: f
         if r.drag_stopped() || r.lost_focus() {
             for n in names {
                 app.config.writing.insert((*n).to_owned());
-                app.send(Command::SetParam { name: (*n).to_owned(), value: v });
+                app.send(Command::SetParam {
+                    name: (*n).to_owned(),
+                    value: v,
+                });
             }
         }
     });
-    ui.label(RichText::new(names.join(", ")).monospace().size(10.0).color(MUTED));
+    ui.label(
+        RichText::new(names.join(", "))
+            .monospace()
+            .size(10.0)
+            .color(MUTED),
+    );
     ui.add_space(8.0);
 }
 
 fn basic_tuning(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Basic Tuning (writes on release)");
-    slider_param(ui, app, "Roll/Pitch sensitivity", &["ATC_RAT_RLL_P", "ATC_RAT_PIT_P", "ATC_RAT_RLL_I", "ATC_RAT_PIT_I"], 0.05, 0.5, "less", "more");
-    slider_param(ui, app, "RC feel (input time constant)", &["ATC_INPUT_TC"], 0.0, 1.0, "crisp", "soft");
-    slider_param(ui, app, "Throttle hover", &["MOT_THST_HOVER"], 0.125, 0.6875, "low", "high");
-    slider_param(ui, app, "Climb sensitivity", &["PSC_ACCZ_P"], 0.1, 1.5, "less", "more");
-    slider_param(ui, app, "Yaw rate P", &["ATC_RAT_YAW_P"], 0.05, 1.0, "less", "more");
+    slider_param(
+        ui,
+        app,
+        "Roll/Pitch sensitivity",
+        &[
+            "ATC_RAT_RLL_P",
+            "ATC_RAT_PIT_P",
+            "ATC_RAT_RLL_I",
+            "ATC_RAT_PIT_I",
+        ],
+        0.05,
+        0.5,
+        "less",
+        "more",
+    );
+    slider_param(
+        ui,
+        app,
+        "RC feel (input time constant)",
+        &["ATC_INPUT_TC"],
+        0.0,
+        1.0,
+        "crisp",
+        "soft",
+    );
+    slider_param(
+        ui,
+        app,
+        "Throttle hover",
+        &["MOT_THST_HOVER"],
+        0.125,
+        0.6875,
+        "low",
+        "high",
+    );
+    slider_param(
+        ui,
+        app,
+        "Climb sensitivity",
+        &["PSC_ACCZ_P"],
+        0.1,
+        1.5,
+        "less",
+        "more",
+    );
+    slider_param(
+        ui,
+        app,
+        "Yaw rate P",
+        &["ATC_RAT_YAW_P"],
+        0.05,
+        1.0,
+        "less",
+        "more",
+    );
 }
 
 fn grouped_tuning(ui: &mut Ui, app: &mut MpApp) {
@@ -592,40 +1049,63 @@ fn servo_output(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Servo Output (writes immediately)");
     let out = app.snap.vehicle.servo_out;
     egui::ScrollArea::vertical().show(ui, |ui| {
-        egui::Grid::new("servo_out").num_columns(7).striped(true).spacing(vec2(10.0, 4.0)).show(ui, |ui| {
-            for h in ["#", "Position", "Reverse", "Function", "Min", "Trim", "Max"] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
-            for n in 1..=16usize {
-                ui.label(n.to_string());
-                let pwm = out.get(n - 1).copied().unwrap_or(0);
-                let (rect, _) = ui.allocate_exact_size(vec2(140.0, 16.0), egui::Sense::hover());
-                let p = ui.painter_at(rect);
-                p.rect_filled(rect, 2.0, common::DARKER);
-                let f = ((pwm as f32 - 800.0) / 1400.0).clamp(0.0, 1.0);
-                p.rect_filled(Rect::from_min_max(rect.min, egui::pos2(rect.left() + rect.width() * f, rect.bottom())), 2.0, MP_GREEN);
-                p.text(rect.center(), egui::Align2::CENTER_CENTER, pwm.to_string(), egui::FontId::monospace(10.0), Color32::WHITE);
-                for f in ["REVERSED", "FUNCTION", "MIN", "TRIM", "MAX"] {
-                    param_widget(ui, app, &format!("SERVO{n}_{f}"), true);
+        egui::Grid::new("servo_out")
+            .num_columns(7)
+            .striped(true)
+            .spacing(vec2(10.0, 4.0))
+            .show(ui, |ui| {
+                for h in ["#", "Position", "Reverse", "Function", "Min", "Trim", "Max"] {
+                    ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
-            }
-        });
+                for n in 1..=16usize {
+                    ui.label(n.to_string());
+                    let pwm = out.get(n - 1).copied().unwrap_or(0);
+                    let (rect, _) = ui.allocate_exact_size(vec2(140.0, 16.0), egui::Sense::hover());
+                    let p = ui.painter_at(rect);
+                    p.rect_filled(rect, 2.0, common::DARKER);
+                    let f = ((pwm as f32 - 800.0) / 1400.0).clamp(0.0, 1.0);
+                    p.rect_filled(
+                        Rect::from_min_max(
+                            rect.min,
+                            egui::pos2(rect.left() + rect.width() * f, rect.bottom()),
+                        ),
+                        2.0,
+                        MP_GREEN,
+                    );
+                    p.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        pwm.to_string(),
+                        egui::FontId::monospace(10.0),
+                        Color32::WHITE,
+                    );
+                    for f in ["REVERSED", "FUNCTION", "MIN", "TRIM", "MAX"] {
+                        param_widget(ui, app, &format!("SERVO{n}_{f}"), true);
+                    }
+                    ui.end_row();
+                }
+            });
     });
 }
 
 fn standard(ui: &mut Ui, app: &mut MpApp) {
     write_bar(ui, app);
     let params = app.params.clone();
-    let names: Vec<String> = params.entries.iter().filter(|e| e.meta.user_level == "Standard").map(|e| e.name.clone()).collect();
+    let names: Vec<String> = params
+        .entries
+        .iter()
+        .filter(|e| e.meta.user_level == "Standard")
+        .map(|e| e.name.clone())
+        .collect();
     egui::ScrollArea::vertical().show(ui, |ui| {
         for n in names {
             let Some(e) = params.get(&n) else { continue };
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(360.0);
-                    ui.label(RichText::new(&e.meta.display_name).strong()).on_hover_text(meta_tooltip(e));
+                    ui.label(RichText::new(&e.meta.display_name).strong())
+                        .on_hover_text(meta_tooltip(e));
                     ui.label(RichText::new(&e.name).monospace().size(10.0).color(MUTED));
                 });
                 param_widget(ui, app, &n, false);
@@ -638,11 +1118,23 @@ fn standard(ui: &mut Ui, app: &mut MpApp) {
 
 fn geofence(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "GeoFence (writes immediately)");
-    egui::Grid::new("fence_params").num_columns(3).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-        for n in ["FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "FENCE_ALT_MAX", "FENCE_ALT_MIN", "FENCE_RADIUS", "FENCE_MARGIN", "FENCE_AUTOENABLE"] {
-            param_row(ui, app, n, true);
-        }
-    });
+    egui::Grid::new("fence_params")
+        .num_columns(3)
+        .spacing(vec2(12.0, 8.0))
+        .show(ui, |ui| {
+            for n in [
+                "FENCE_ENABLE",
+                "FENCE_TYPE",
+                "FENCE_ACTION",
+                "FENCE_ALT_MAX",
+                "FENCE_ALT_MIN",
+                "FENCE_RADIUS",
+                "FENCE_MARGIN",
+                "FENCE_AUTOENABLE",
+            ] {
+                param_row(ui, app, n, true);
+            }
+        });
     ui.add_space(8.0);
     ui.label(RichText::new("Polygon and circle fences are drawn on the PLAN screen (Fence list) and uploaded with Write.").color(MUTED));
 }
@@ -650,82 +1142,107 @@ fn geofence(ui: &mut Ui, app: &mut MpApp) {
 fn planner(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Planner settings");
     let s = &mut app.settings;
-    egui::Grid::new("planner").num_columns(2).spacing(vec2(12.0, 8.0)).show(ui, |ui| {
-        ui.label("Unit system");
-        ui.horizontal(|ui| {
-            let sys = s.units.system();
-            if ui.selectable_label(sys == UnitSystem::Metric, "Metric").clicked() {
-                s.units = Units::metric();
+    egui::Grid::new("planner")
+        .num_columns(2)
+        .spacing(vec2(12.0, 8.0))
+        .show(ui, |ui| {
+            ui.label("Unit system");
+            ui.horizontal(|ui| {
+                let sys = s.units.system();
+                if ui
+                    .selectable_label(sys == UnitSystem::Metric, "Metric")
+                    .clicked()
+                {
+                    s.units = Units::metric();
+                }
+                if ui
+                    .selectable_label(sys == UnitSystem::Imperial, "Imperial")
+                    .clicked()
+                {
+                    s.units = Units::imperial();
+                }
+                if sys == UnitSystem::Custom {
+                    ui.label(RichText::new("custom").color(MUTED));
+                }
+            });
+            ui.end_row();
+            ui.label("Distance units");
+            egui::ComboBox::from_id_salt("dist_units")
+                .selected_text(s.units.distance.suffix())
+                .show_ui(ui, |ui| {
+                    for d in DistanceUnit::ALL {
+                        ui.selectable_value(&mut s.units.distance, d, d.suffix());
+                    }
+                });
+            ui.end_row();
+            ui.label("Altitude units");
+            egui::ComboBox::from_id_salt("alt_units")
+                .selected_text(s.units.altitude.suffix())
+                .show_ui(ui, |ui| {
+                    for d in DistanceUnit::ALL {
+                        ui.selectable_value(&mut s.units.altitude, d, d.suffix());
+                    }
+                });
+            ui.end_row();
+            ui.label("Speed units");
+            egui::ComboBox::from_id_salt("speed_units")
+                .selected_text(s.units.speed.suffix())
+                .show_ui(ui, |ui| {
+                    for d in SpeedUnit::ALL {
+                        ui.selectable_value(&mut s.units.speed, d, d.suffix());
+                    }
+                });
+            ui.end_row();
+            ui.label("Default waypoint altitude");
+            let u = s.units;
+            common::unit_drag(
+                ui,
+                &mut s.default_alt,
+                &u,
+                Quantity::Altitude,
+                0.0..=10_000.0,
+            );
+            ui.end_row();
+            ui.label("Show ADS-B traffic on maps");
+            ui.checkbox(&mut s.show_adsb, "");
+            ui.end_row();
+            ui.label("Online map tiles (OpenStreetMap)");
+            ui.checkbox(&mut s.map_online, "");
+            ui.end_row();
+            ui.label("Show vehicle trail");
+            ui.checkbox(&mut s.show_trail, "");
+            ui.end_row();
+            ui.label("Trail length (points)");
+            ui.add(egui::DragValue::new(&mut s.trail_len).range(10..=100_000));
+            ui.end_row();
+            ui.label("HUD health badges");
+            ui.checkbox(&mut s.hud_show_badges, "");
+            ui.end_row();
+            ui.label("UI scale");
+            let r = ui.add(egui::Slider::new(&mut s.ui_scale, 0.6..=2.0));
+            if r.drag_stopped() {
+                ui.ctx().set_zoom_factor(s.ui_scale);
             }
-            if ui.selectable_label(sys == UnitSystem::Imperial, "Imperial").clicked() {
-                s.units = Units::imperial();
+            ui.end_row();
+            ui.label("Speech announcements");
+            ui.checkbox(&mut s.speech, "");
+            ui.end_row();
+            ui.label("Reset Quick tab fields");
+            if ui.button("Reset").clicked() {
+                s.quick_fields = crate::settings::Settings::default().quick_fields;
             }
-            if sys == UnitSystem::Custom {
-                ui.label(RichText::new("custom").color(MUTED));
-            }
+            ui.end_row();
         });
-        ui.end_row();
-        ui.label("Distance units");
-        egui::ComboBox::from_id_salt("dist_units").selected_text(s.units.distance.suffix()).show_ui(ui, |ui| {
-            for d in DistanceUnit::ALL {
-                ui.selectable_value(&mut s.units.distance, d, d.suffix());
-            }
-        });
-        ui.end_row();
-        ui.label("Altitude units");
-        egui::ComboBox::from_id_salt("alt_units").selected_text(s.units.altitude.suffix()).show_ui(ui, |ui| {
-            for d in DistanceUnit::ALL {
-                ui.selectable_value(&mut s.units.altitude, d, d.suffix());
-            }
-        });
-        ui.end_row();
-        ui.label("Speed units");
-        egui::ComboBox::from_id_salt("speed_units").selected_text(s.units.speed.suffix()).show_ui(ui, |ui| {
-            for d in SpeedUnit::ALL {
-                ui.selectable_value(&mut s.units.speed, d, d.suffix());
-            }
-        });
-        ui.end_row();
-        ui.label("Default waypoint altitude");
-        let u = s.units;
-        common::unit_drag(ui, &mut s.default_alt, &u, Quantity::Altitude, 0.0..=10_000.0);
-        ui.end_row();
-        ui.label("Show ADS-B traffic on maps");
-        ui.checkbox(&mut s.show_adsb, "");
-        ui.end_row();
-        ui.label("Online map tiles (OpenStreetMap)");
-        ui.checkbox(&mut s.map_online, "");
-        ui.end_row();
-        ui.label("Show vehicle trail");
-        ui.checkbox(&mut s.show_trail, "");
-        ui.end_row();
-        ui.label("Trail length (points)");
-        ui.add(egui::DragValue::new(&mut s.trail_len).range(10..=100_000));
-        ui.end_row();
-        ui.label("HUD health badges");
-        ui.checkbox(&mut s.hud_show_badges, "");
-        ui.end_row();
-        ui.label("UI scale");
-        let r = ui.add(egui::Slider::new(&mut s.ui_scale, 0.6..=2.0));
-        if r.drag_stopped() {
-            ui.ctx().set_zoom_factor(s.ui_scale);
-        }
-        ui.end_row();
-        ui.label("Speech announcements");
-        ui.checkbox(&mut s.speech, "");
-        ui.end_row();
-        ui.label("Reset Quick tab fields");
-        if ui.button("Reset").clicked() {
-            s.quick_fields = crate::settings::Settings::default().quick_fields;
-        }
-        ui.end_row();
-    });
     ui.add_space(10.0);
-    ui.label(RichText::new(format!(
-        "Settings file: {}",
-        crate::settings::config_dir().map(|d| d.join("settings.json").display().to_string()).unwrap_or_else(|| "(memory only)".into())
-    ))
-    .color(MUTED));
+    ui.label(
+        RichText::new(format!(
+            "Settings file: {}",
+            crate::settings::config_dir()
+                .map(|d| d.join("settings.json").display().to_string())
+                .unwrap_or_else(|| "(memory only)".into())
+        ))
+        .color(MUTED),
+    );
     if ui.button("Save settings now").clicked() {
         app.save_settings_now();
         app.toasts.ok("Settings saved");
@@ -733,40 +1250,60 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn compare_window(ctx: &egui::Context, app: &mut MpApp) {
-    let Some(rows) = app.config.compare.as_mut() else { return };
+    let Some(rows) = app.config.compare.as_mut() else {
+        return;
+    };
     let mut open = true;
     let mut apply = false;
-    egui::Window::new("Compare parameters").open(&mut open).default_size([520.0, 420.0]).show(ctx, |ui| {
-        if rows.is_empty() {
-            ui.label(RichText::new("No differences").color(OK));
-            return;
-        }
-        ui.label(format!("{} differences", rows.len()));
-        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-            egui::Grid::new("cmp").striped(true).num_columns(4).show(ui, |ui| {
-                ui.label("");
-                ui.label(RichText::new("Name").strong());
-                ui.label(RichText::new("Vehicle").strong());
-                ui.label(RichText::new("File").strong());
-                ui.end_row();
-                for r in rows.iter_mut() {
-                    ui.add_enabled(r.current.is_some(), egui::Checkbox::without_text(&mut r.apply));
-                    ui.label(RichText::new(&r.name).monospace());
-                    ui.label(r.current.map(fmt_value).unwrap_or_else(|| "missing".into()));
-                    ui.label(fmt_value(r.file));
-                    ui.end_row();
-                }
-            });
+    egui::Window::new("Compare parameters")
+        .open(&mut open)
+        .default_size([520.0, 420.0])
+        .show(ctx, |ui| {
+            if rows.is_empty() {
+                ui.label(RichText::new("No differences").color(OK));
+                return;
+            }
+            ui.label(format!("{} differences", rows.len()));
+            egui::ScrollArea::vertical()
+                .max_height(320.0)
+                .show(ui, |ui| {
+                    egui::Grid::new("cmp")
+                        .striped(true)
+                        .num_columns(4)
+                        .show(ui, |ui| {
+                            ui.label("");
+                            ui.label(RichText::new("Name").strong());
+                            ui.label(RichText::new("Vehicle").strong());
+                            ui.label(RichText::new("File").strong());
+                            ui.end_row();
+                            for r in rows.iter_mut() {
+                                ui.add_enabled(
+                                    r.current.is_some(),
+                                    egui::Checkbox::without_text(&mut r.apply),
+                                );
+                                ui.label(RichText::new(&r.name).monospace());
+                                ui.label(
+                                    r.current.map(fmt_value).unwrap_or_else(|| "missing".into()),
+                                );
+                                ui.label(fmt_value(r.file));
+                                ui.end_row();
+                            }
+                        });
+                });
+            apply = ui.button("Load selected into edits").clicked();
         });
-        apply = ui.button("Load selected into edits").clicked();
-    });
     if apply {
-        let sel: Vec<(String, f64)> = rows.iter().filter(|r| r.apply).map(|r| (r.name.clone(), r.file)).collect();
+        let sel: Vec<(String, f64)> = rows
+            .iter()
+            .filter(|r| r.apply)
+            .map(|r| (r.name.clone(), r.file))
+            .collect();
         let n = sel.len();
         for (k, v) in sel {
             app.config.edits.insert(k, v);
         }
-        app.toasts.info(format!("{n} values staged — press Write Params"));
+        app.toasts
+            .info(format!("{n} values staged — press Write Params"));
         app.config.compare = None;
     } else if !open {
         app.config.compare = None;
@@ -779,12 +1316,28 @@ mod tests {
     use crate::backend::ParamMeta;
 
     fn entry(name: &str, v: f64, desc: &str, adv: bool) -> ParamEntry {
-        ParamEntry { name: name.into(), value: v, meta: ParamMeta { description: desc.into(), user_level: if adv { "Advanced".into() } else { "Standard".into() }, ..Default::default() } }
+        ParamEntry {
+            name: name.into(),
+            value: v,
+            meta: ParamMeta {
+                description: desc.into(),
+                user_level: if adv {
+                    "Advanced".into()
+                } else {
+                    "Standard".into()
+                },
+                ..Default::default()
+            },
+        }
     }
 
     #[test]
     fn filter_by_words_modified_and_level() {
-        let e = vec![entry("ATC_RAT_RLL_P", 0.1, "roll rate", false), entry("BATT_CAPACITY", 5000.0, "battery", false), entry("INS_ACCOFFS_X", 0.0, "accel offsets", true)];
+        let e = vec![
+            entry("ATC_RAT_RLL_P", 0.1, "roll rate", false),
+            entry("BATT_CAPACITY", 5000.0, "battery", false),
+            entry("INS_ACCOFFS_X", 0.0, "accel offsets", true),
+        ];
         let none = BTreeMap::new();
         assert_eq!(filter_params(&e, "", false, true, &none), vec![0, 1, 2]);
         assert_eq!(filter_params(&e, "roll RATE", false, true, &none), vec![0]);
@@ -813,22 +1366,43 @@ mod tests {
         assert_eq!(fmt_value(5.0), "5");
         assert_eq!(fmt_value(0.135), "0.135");
         assert_eq!(fmt_value(-1.5), "-1.5");
-        let bits = vec![(0, "A".to_owned()), (2, "C".to_owned()), (70, "X".to_owned())];
-        assert_eq!(bitmask_labels(5.0, &bits), vec!["A".to_owned(), "C".to_owned()]);
+        let bits = vec![
+            (0, "A".to_owned()),
+            (2, "C".to_owned()),
+            (70, "X".to_owned()),
+        ];
+        assert_eq!(
+            bitmask_labels(5.0, &bits),
+            vec!["A".to_owned(), "C".to_owned()]
+        );
         assert!(bitmask_labels(-3.0, &bits).is_empty());
     }
 
     #[test]
     fn compare_and_write_all() {
-        let ps = ParamSet { generation: 1, entries: vec![entry("A", 1.0, "", false), entry("B", 2.0, "", false)], expected: 2, fetching: false };
-        let rows = compare(&[("A".into(), 1.0), ("B".into(), 3.0), ("Z".into(), 1.0)], &ps);
+        let ps = ParamSet {
+            generation: 1,
+            entries: vec![entry("A", 1.0, "", false), entry("B", 2.0, "", false)],
+            expected: 2,
+            fetching: false,
+        };
+        let rows = compare(
+            &[("A".into(), 1.0), ("B".into(), 3.0), ("Z".into(), 1.0)],
+            &ps,
+        );
         assert_eq!(rows.len(), 2);
         assert!(rows[0].apply);
         assert!(!rows[1].apply);
         let mut st = ConfigState::default();
         st.edits.insert("A".into(), 9.0);
         let cmds = st.write_all();
-        assert_eq!(cmds, vec![Command::SetParam { name: "A".into(), value: 9.0 }]);
+        assert_eq!(
+            cmds,
+            vec![Command::SetParam {
+                name: "A".into(),
+                value: 9.0
+            }]
+        );
         assert!(st.writing.contains("A"));
         let mut t = Toasts::default();
         st.on_param_written("A", true, &mut t);
@@ -840,7 +1414,12 @@ mod tests {
 
     #[test]
     fn filter_cache_invalidates() {
-        let ps = ParamSet { generation: 1, entries: vec![entry("A", 1.0, "", false), entry("B", 2.0, "", false)], expected: 2, fetching: false };
+        let ps = ParamSet {
+            generation: 1,
+            entries: vec![entry("A", 1.0, "", false), entry("B", 2.0, "", false)],
+            expected: 2,
+            fetching: false,
+        };
         let mut st = ConfigState::default();
         assert_eq!(st.filtered(&ps).len(), 2);
         st.search = "B".into();

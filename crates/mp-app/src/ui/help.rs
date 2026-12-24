@@ -20,7 +20,10 @@ pub const SHORTCUTS: [(&str, &str); 13] = [
     ("Ctrl/Cmd + Z", "Undo (PLAN)"),
     ("Ctrl/Cmd + Y / Shift+Z", "Redo (PLAN)"),
     ("Delete", "Delete selected waypoint (PLAN)"),
-    ("Right click map", "Fly to here / Set home / insert waypoint"),
+    (
+        "Right click map",
+        "Fly to here / Set home / insert waypoint",
+    ),
     ("Scroll / drag", "Zoom / pan map and plots"),
     ("Double click map", "Zoom in"),
 ];

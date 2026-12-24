@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use mavlink::dialects::ardupilotmega::{
-    CAMERA_INFORMATION_DATA, COMMAND_LONG_DATA, CameraCapFlags, MavCmd, MavMessage, VIDEO_STREAM_INFORMATION_DATA,
-    VideoStreamEncoding, VideoStreamStatusFlags, VideoStreamType,
+    CAMERA_INFORMATION_DATA, COMMAND_LONG_DATA, CameraCapFlags, MavCmd, MavMessage,
+    VIDEO_STREAM_INFORMATION_DATA, VideoStreamEncoding, VideoStreamStatusFlags, VideoStreamType,
 };
 use mp_mavlink::{Frame, MavMsg};
 
@@ -39,7 +39,13 @@ pub struct CameraInfo {
 
 /// Decode the packed firmware version (`(dev<<24)|(patch<<16)|(minor<<8)|major`).
 pub fn decode_firmware_version(v: u32) -> String {
-    format!("{}.{}.{}.{}", v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff)
+    format!(
+        "{}.{}.{}.{}",
+        v & 0xff,
+        (v >> 8) & 0xff,
+        (v >> 16) & 0xff,
+        (v >> 24) & 0xff
+    )
 }
 
 impl CameraInfo {
@@ -62,7 +68,8 @@ impl CameraInfo {
             has_modes: f.contains(CameraCapFlags::CAMERA_CAP_FLAGS_HAS_MODES),
             has_video_stream: f.contains(CameraCapFlags::CAMERA_CAP_FLAGS_HAS_VIDEO_STREAM),
             has_tracking: f.intersects(
-                CameraCapFlags::CAMERA_CAP_FLAGS_HAS_TRACKING_POINT | CameraCapFlags::CAMERA_CAP_FLAGS_HAS_TRACKING_RECTANGLE,
+                CameraCapFlags::CAMERA_CAP_FLAGS_HAS_TRACKING_POINT
+                    | CameraCapFlags::CAMERA_CAP_FLAGS_HAS_TRACKING_RECTANGLE,
             ),
             gimbal_device_id: d.gimbal_device_id,
         }
@@ -70,8 +77,11 @@ impl CameraInfo {
 
     /// Horizontal field of view from focal length and sensor width (degrees), when known.
     pub fn hfov_deg(&self) -> Option<f32> {
-        (self.focal_length_mm > 0.0 && self.sensor_size_mm.0 > 0.0)
-            .then(|| 2.0 * (self.sensor_size_mm.0 / (2.0 * self.focal_length_mm)).atan().to_degrees())
+        (self.focal_length_mm > 0.0 && self.sensor_size_mm.0 > 0.0).then(|| {
+            2.0 * (self.sensor_size_mm.0 / (2.0 * self.focal_length_mm))
+                .atan()
+                .to_degrees()
+        })
     }
 }
 
@@ -139,8 +149,12 @@ impl VideoStream {
             bitrate_bps: d.bitrate,
             rotation_deg: d.rotation,
             hfov_deg: d.hfov,
-            running: d.flags.contains(VideoStreamStatusFlags::VIDEO_STREAM_STATUS_FLAGS_RUNNING),
-            thermal: d.flags.contains(VideoStreamStatusFlags::VIDEO_STREAM_STATUS_FLAGS_THERMAL),
+            running: d
+                .flags
+                .contains(VideoStreamStatusFlags::VIDEO_STREAM_STATUS_FLAGS_RUNNING),
+            thermal: d
+                .flags
+                .contains(VideoStreamStatusFlags::VIDEO_STREAM_STATUS_FLAGS_THERMAL),
         }
     }
 
@@ -156,7 +170,11 @@ impl VideoStream {
                     Some(uri.to_string())
                 } else {
                     let port = uri.rsplit(':').next()?.trim().parse::<u16>().ok()?;
-                    Some(if self.kind == StreamKind::RtpUdp { format!("udp://0.0.0.0:{port}") } else { format!("udp://@:{port}") })
+                    Some(if self.kind == StreamKind::RtpUdp {
+                        format!("udp://0.0.0.0:{port}")
+                    } else {
+                        format!("udp://@:{port}")
+                    })
                 }
             }
             StreamKind::TcpMpeg if !uri.contains("://") => Some(format!("tcp://{uri}")),
@@ -166,7 +184,12 @@ impl VideoStream {
 }
 
 /// `MAV_CMD_REQUEST_MESSAGE` for a message id (param2 = stream id for video stream info, 0 = all).
-pub fn request_message(target_system: u8, target_component: u8, message_id: u32, param2: f32) -> MavMsg {
+pub fn request_message(
+    target_system: u8,
+    target_component: u8,
+    message_id: u32,
+    param2: f32,
+) -> MavMsg {
     MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
         command: MavCmd::MAV_CMD_REQUEST_MESSAGE,
         param1: message_id as f32,
@@ -179,12 +202,22 @@ pub fn request_message(target_system: u8, target_component: u8, message_id: u32,
 
 /// Request CAMERA_INFORMATION.
 pub fn request_camera_information(target_system: u8, target_component: u8) -> MavMsg {
-    request_message(target_system, target_component, MSG_ID_CAMERA_INFORMATION, 0.0)
+    request_message(
+        target_system,
+        target_component,
+        MSG_ID_CAMERA_INFORMATION,
+        0.0,
+    )
 }
 
 /// Request VIDEO_STREAM_INFORMATION (stream 0 = all streams).
 pub fn request_video_streams(target_system: u8, target_component: u8, stream_id: u8) -> MavMsg {
-    request_message(target_system, target_component, MSG_ID_VIDEO_STREAM_INFORMATION, f32::from(stream_id))
+    request_message(
+        target_system,
+        target_component,
+        MSG_ID_VIDEO_STREAM_INFORMATION,
+        f32::from(stream_id),
+    )
 }
 
 /// All cameras and streams seen on a link.
@@ -201,14 +234,19 @@ impl CameraRegistry {
 
     /// Feed a frame; returns true if it updated the registry.
     pub fn handle_frame(&mut self, f: &Frame) -> bool {
-        let (s, c) = (u8::try_from(f.header.system_id).unwrap_or(u8::MAX), f.header.component_id);
+        let (s, c) = (
+            u8::try_from(f.header.system_id).unwrap_or(u8::MAX),
+            f.header.component_id,
+        );
         match &f.msg {
             MavMessage::CAMERA_INFORMATION(d) => {
-                self.cameras.insert((s, c), CameraInfo::from_mavlink(d, s, c));
+                self.cameras
+                    .insert((s, c), CameraInfo::from_mavlink(d, s, c));
                 true
             }
             MavMessage::VIDEO_STREAM_INFORMATION(d) => {
-                self.streams.insert((s, c, d.stream_id), VideoStream::from_mavlink(d, s, c));
+                self.streams
+                    .insert((s, c, d.stream_id), VideoStream::from_mavlink(d, s, c));
                 true
             }
             _ => false,
@@ -217,7 +255,10 @@ impl CameraRegistry {
 
     /// Streams belonging to one camera component, by stream id.
     pub fn streams_for(&self, sysid: u8, compid: u8) -> Vec<&VideoStream> {
-        self.streams.values().filter(|v| v.sysid == sysid && v.compid == compid).collect()
+        self.streams
+            .values()
+            .filter(|v| v.sysid == sysid && v.compid == compid)
+            .collect()
     }
 }
 
@@ -228,7 +269,16 @@ mod tests {
     use std::time::Instant;
 
     fn frame(msg: MavMsg) -> Frame {
-        Frame { header: MavHeader { system_id: 1, component_id: 100, sequence: 0 }, msg, link_id: 0, rx_time: Instant::now() }
+        Frame {
+            header: MavHeader {
+                system_id: 1,
+                component_id: 100,
+                sequence: 0,
+            },
+            msg,
+            link_id: 0,
+            rx_time: Instant::now(),
+        }
     }
 
     fn cam() -> CAMERA_INFORMATION_DATA {
@@ -241,7 +291,8 @@ mod tests {
             focal_length: 35.0,
             sensor_size_h: 35.7,
             sensor_size_v: 23.8,
-            flags: CameraCapFlags::CAMERA_CAP_FLAGS_CAPTURE_IMAGE | CameraCapFlags::CAMERA_CAP_FLAGS_HAS_VIDEO_STREAM,
+            flags: CameraCapFlags::CAMERA_CAP_FLAGS_CAPTURE_IMAGE
+                | CameraCapFlags::CAMERA_CAP_FLAGS_HAS_VIDEO_STREAM,
             resolution_h: 9504,
             resolution_v: 6336,
             vendor_name: vendor,
@@ -257,10 +308,19 @@ mod tests {
         assert_eq!(c.vendor, "Sony");
         assert_eq!(c.model, "A7R4");
         assert_eq!(c.firmware_version, "1.2.3.4");
-        assert!(c.can_capture_image && c.has_video_stream && !c.can_capture_video && !c.has_tracking && !c.has_modes);
+        assert!(
+            c.can_capture_image
+                && c.has_video_stream
+                && !c.can_capture_video
+                && !c.has_tracking
+                && !c.has_modes
+        );
         assert_eq!(c.definition_uri, "http://cam/def.xml");
         assert!((c.hfov_deg().unwrap() - 54.0).abs() < 1.0);
-        let no_lens = CameraInfo { focal_length_mm: 0.0, ..c };
+        let no_lens = CameraInfo {
+            focal_length_mm: 0.0,
+            ..c
+        };
         assert!(no_lens.hfov_deg().is_none());
         assert_eq!(decode_firmware_version(0), "0.0.0.0");
     }
@@ -284,24 +344,55 @@ mod tests {
 
     #[test]
     fn video_stream_urls() {
-        let v = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_RTSP, "rtsp://192.168.1.10:8554/main"), 1, 100);
+        let v = VideoStream::from_mavlink(
+            &stream(
+                VideoStreamType::VIDEO_STREAM_TYPE_RTSP,
+                "rtsp://192.168.1.10:8554/main",
+            ),
+            1,
+            100,
+        );
         assert_eq!(v.kind, StreamKind::Rtsp);
         assert_eq!(v.encoding, StreamEncoding::H264);
         assert!(v.running && !v.thermal);
         assert_eq!(v.resolution, (1920, 1080));
-        assert_eq!(v.playback_url().as_deref(), Some("rtsp://192.168.1.10:8554/main"));
-        let u = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "5600"), 1, 100);
+        assert_eq!(
+            v.playback_url().as_deref(),
+            Some("rtsp://192.168.1.10:8554/main")
+        );
+        let u = VideoStream::from_mavlink(
+            &stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "5600"),
+            1,
+            100,
+        );
         assert_eq!(u.playback_url().as_deref(), Some("udp://0.0.0.0:5600"));
-        let ts = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_MPEG_TS, "0.0.0.0:5601"), 1, 100);
+        let ts = VideoStream::from_mavlink(
+            &stream(VideoStreamType::VIDEO_STREAM_TYPE_MPEG_TS, "0.0.0.0:5601"),
+            1,
+            100,
+        );
         assert_eq!(ts.playback_url().as_deref(), Some("udp://@:5601"));
-        let tcp = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_TCP_MPEG, "10.0.0.1:5000"), 1, 100);
+        let tcp = VideoStream::from_mavlink(
+            &stream(VideoStreamType::VIDEO_STREAM_TYPE_TCP_MPEG, "10.0.0.1:5000"),
+            1,
+            100,
+        );
         assert_eq!(tcp.playback_url().as_deref(), Some("tcp://10.0.0.1:5000"));
-        let bad = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "port"), 1, 100);
+        let bad = VideoStream::from_mavlink(
+            &stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "port"),
+            1,
+            100,
+        );
         assert_eq!(bad.playback_url(), None);
-        let empty = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_WHEP, ""), 1, 100);
+        let empty =
+            VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_WHEP, ""), 1, 100);
         assert_eq!(empty.kind, StreamKind::Whep);
         assert_eq!(empty.playback_url(), None);
-        let full = VideoStream::from_mavlink(&stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "udp://1.2.3.4:5"), 1, 100);
+        let full = VideoStream::from_mavlink(
+            &stream(VideoStreamType::VIDEO_STREAM_TYPE_RTPUDP, "udp://1.2.3.4:5"),
+            1,
+            100,
+        );
         assert_eq!(full.playback_url().as_deref(), Some("udp://1.2.3.4:5"));
     }
 
@@ -309,7 +400,12 @@ mod tests {
     fn registry_and_requests() {
         let mut r = CameraRegistry::new();
         assert!(r.handle_frame(&frame(MavMessage::CAMERA_INFORMATION(cam()))));
-        assert!(r.handle_frame(&frame(MavMessage::VIDEO_STREAM_INFORMATION(stream(VideoStreamType::VIDEO_STREAM_TYPE_RTSP, "rtsp://x")))));
+        assert!(
+            r.handle_frame(&frame(MavMessage::VIDEO_STREAM_INFORMATION(stream(
+                VideoStreamType::VIDEO_STREAM_TYPE_RTSP,
+                "rtsp://x"
+            ))))
+        );
         assert!(!r.handle_frame(&frame(MavMessage::HEARTBEAT(Default::default()))));
         assert_eq!(r.cameras.len(), 1);
         assert_eq!(r.streams_for(1, 100).len(), 1);

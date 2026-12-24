@@ -2,8 +2,8 @@
 
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, WARN, check_icon};
 use super::config::param_row;
-use crate::app::MpApp;
 use super::frame_view;
+use crate::app::MpApp;
 use crate::backend::{AccelPosition, CheckState, Command, CompassCalStatus, VehicleType};
 use crate::frames::{self, FrameLayout};
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -88,15 +88,63 @@ impl SetupPage {
     pub fn pages_for(vt: VehicleType) -> (Vec<SetupPage>, Vec<SetupPage>) {
         use SetupPage::*;
         let mandatory = match vt {
-            VehicleType::Copter => vec![Frame, Accel, Compass, Radio, Esc, FlightModes, Failsafe, Firmware],
-            VehicleType::Heli => vec![Frame, HeliSetup, Accel, Compass, Radio, FlightModes, Failsafe, Firmware],
-            VehicleType::Plane => vec![Frame, Accel, Compass, Radio, Airspeed, FlightModes, Failsafe, Firmware],
-            VehicleType::QuadPlane => vec![Frame, Accel, Compass, Radio, Airspeed, Esc, FlightModes, Failsafe, Firmware],
-            VehicleType::Rover => vec![Frame, Accel, Compass, Radio, FlightModes, Failsafe, Firmware],
+            VehicleType::Copter => vec![
+                Frame,
+                Accel,
+                Compass,
+                Radio,
+                Esc,
+                FlightModes,
+                Failsafe,
+                Firmware,
+            ],
+            VehicleType::Heli => vec![
+                Frame,
+                HeliSetup,
+                Accel,
+                Compass,
+                Radio,
+                FlightModes,
+                Failsafe,
+                Firmware,
+            ],
+            VehicleType::Plane => vec![
+                Frame,
+                Accel,
+                Compass,
+                Radio,
+                Airspeed,
+                FlightModes,
+                Failsafe,
+                Firmware,
+            ],
+            VehicleType::QuadPlane => vec![
+                Frame,
+                Accel,
+                Compass,
+                Radio,
+                Airspeed,
+                Esc,
+                FlightModes,
+                Failsafe,
+                Firmware,
+            ],
+            VehicleType::Rover => vec![
+                Frame,
+                Accel,
+                Compass,
+                Radio,
+                FlightModes,
+                Failsafe,
+                Firmware,
+            ],
             VehicleType::Sub => vec![Frame, Accel, Compass, Joystick, Failsafe, Firmware],
         };
         let mut optional = vec![Battery, Rangefinder];
-        if !matches!(vt, VehicleType::Plane | VehicleType::QuadPlane | VehicleType::Rover | VehicleType::Sub) {
+        if !matches!(
+            vt,
+            VehicleType::Plane | VehicleType::QuadPlane | VehicleType::Rover | VehicleType::Sub
+        ) {
             optional.push(Airspeed);
         }
         if vt != VehicleType::Sub {
@@ -127,7 +175,13 @@ pub struct SetupState {
 
 impl Default for SetupState {
     fn default() -> Self {
-        SetupState { page: SetupPage::Frame, motor_throttle: 5.0, motor_duration: 2.0, motor_hover: None, hw: Default::default() }
+        SetupState {
+            page: SetupPage::Frame,
+            motor_throttle: 5.0,
+            motor_duration: 2.0,
+            motor_hover: None,
+            hw: Default::default(),
+        }
     }
 }
 
@@ -149,23 +203,42 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         app.setup.page = SetupPage::Frame;
     }
     let (mandatory, optional) = SetupPage::pages_for(vt);
-    egui::Panel::left("setup_nav").resizable(false).exact_size(200.0).show(ui, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.label(RichText::new(format!("{} — Mandatory", vt.label())).strong().color(MP_GREEN));
-            for p in mandatory {
-                if ui.add_sized([190.0, 26.0], egui::Button::selectable(app.setup.page == p, p.label())).clicked() {
-                    app.setup.page = p;
+    egui::Panel::left("setup_nav")
+        .resizable(false)
+        .exact_size(200.0)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.label(
+                    RichText::new(format!("{} — Mandatory", vt.label()))
+                        .strong()
+                        .color(MP_GREEN),
+                );
+                for p in mandatory {
+                    if ui
+                        .add_sized(
+                            [190.0, 26.0],
+                            egui::Button::selectable(app.setup.page == p, p.label()),
+                        )
+                        .clicked()
+                    {
+                        app.setup.page = p;
+                    }
                 }
-            }
-            ui.add_space(8.0);
-            ui.label(RichText::new("Optional Hardware").strong().color(MP_GREEN));
-            for p in optional {
-                if ui.add_sized([190.0, 26.0], egui::Button::selectable(app.setup.page == p, p.label())).clicked() {
-                    app.setup.page = p;
+                ui.add_space(8.0);
+                ui.label(RichText::new("Optional Hardware").strong().color(MP_GREEN));
+                for p in optional {
+                    if ui
+                        .add_sized(
+                            [190.0, 26.0],
+                            egui::Button::selectable(app.setup.page == p, p.label()),
+                        )
+                        .clicked()
+                    {
+                        app.setup.page = p;
+                    }
                 }
-            }
+            });
         });
-    });
     egui::CentralPanel::default_margins().show(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("setup_page").show(ui, |ui| {
             let local_device = matches!(app.setup.page, SetupPage::Firmware | SetupPage::Joystick | SetupPage::SikRadio | SetupPage::AntennaTracker);
@@ -205,33 +278,63 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Install Firmware");
     egui::Grid::new("fw_info").num_columns(2).show(ui, |ui| {
         ui.label("Board");
-        ui.label(if fw.board.is_empty() { "unknown (connect via USB)".into() } else { fw.board.clone() });
+        ui.label(if fw.board.is_empty() {
+            "unknown (connect via USB)".into()
+        } else {
+            fw.board.clone()
+        });
         ui.end_row();
         ui.label("Installed");
-        ui.label(if fw.installed.is_empty() { "-".into() } else { format!("{} ({})", fw.installed, fw.git_hash) });
+        ui.label(if fw.installed.is_empty() {
+            "-".into()
+        } else {
+            format!("{} ({})", fw.installed, fw.git_hash)
+        });
         ui.end_row();
     });
     if let Some((f, msg)) = &fw.install_progress {
-        ui.add(egui::ProgressBar::new(*f).text(format!("{msg} {:.0}%", f * 100.0)).animate(true));
+        ui.add(
+            egui::ProgressBar::new(*f)
+                .text(format!("{msg} {:.0}%", f * 100.0))
+                .animate(true),
+        );
     }
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         for opt in fw.available.clone() {
-            egui::Frame::new().fill(common::DARKER).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-                ui.set_width(180.0);
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(&opt.vehicle).size(18.0).strong().color(MP_GREEN));
-                    ui.label(&opt.version);
-                    ui.label(RichText::new(&opt.frame).color(MUTED));
-                    if ui.add_enabled(fw.install_progress.is_none(), egui::Button::new("Install")).clicked() {
-                        app.ask(
-                            "Install firmware",
-                            format!("Upload {} {} to the board? Do not unplug until it finishes.", opt.vehicle, opt.version),
-                            vec![Command::InstallFirmware(opt.clone())],
+            egui::Frame::new()
+                .fill(common::DARKER)
+                .corner_radius(6.0)
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.set_width(180.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new(&opt.vehicle)
+                                .size(18.0)
+                                .strong()
+                                .color(MP_GREEN),
                         );
-                    }
+                        ui.label(&opt.version);
+                        ui.label(RichText::new(&opt.frame).color(MUTED));
+                        if ui
+                            .add_enabled(
+                                fw.install_progress.is_none(),
+                                egui::Button::new("Install"),
+                            )
+                            .clicked()
+                        {
+                            app.ask(
+                                "Install firmware",
+                                format!(
+                                    "Upload {} {} to the board? Do not unplug until it finishes.",
+                                    opt.vehicle, opt.version
+                                ),
+                                vec![Command::InstallFirmware(opt.clone())],
+                            );
+                        }
+                    });
                 });
-            });
         }
     });
     ui.add_space(8.0);
@@ -287,23 +390,41 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
     // choices
     match vt {
         VehicleType::Copter | VehicleType::Heli | VehicleType::QuadPlane => {
-            let (cp, tp) = if vt == VehicleType::QuadPlane { ("Q_FRAME_CLASS", "Q_FRAME_TYPE") } else { ("FRAME_CLASS", "FRAME_TYPE") };
+            let (cp, tp) = if vt == VehicleType::QuadPlane {
+                ("Q_FRAME_CLASS", "Q_FRAME_TYPE")
+            } else {
+                ("FRAME_CLASS", "FRAME_TYPE")
+            };
             let class = app.params.value(cp).unwrap_or(1.0) as u8;
             common::section(ui, "Frame class");
             ui.horizontal_wrapped(|ui| {
-                let classes: Vec<u8> = frames::layouts_for_vehicle(vt).iter().map(|l| l.class).fold(Vec::new(), |mut v, c| {
-                    if !v.contains(&c) {
-                        v.push(c);
-                    }
-                    v
-                });
+                let classes: Vec<u8> = frames::layouts_for_vehicle(vt)
+                    .iter()
+                    .map(|l| l.class)
+                    .fold(Vec::new(), |mut v, c| {
+                        if !v.contains(&c) {
+                            v.push(c);
+                        }
+                        v
+                    });
                 for c in classes {
-                    let rep = frames::copter_layout(c, if frames::class_uses_type(c) { 1 } else { 0 }).or_else(|| frames::copter_layout(c, 0));
+                    let rep =
+                        frames::copter_layout(c, if frames::class_uses_type(c) { 1 } else { 0 })
+                            .or_else(|| frames::copter_layout(c, 0));
                     if let Some(l) = rep {
                         let mut shown = l.clone();
                         shown.type_name = String::new();
-                        if frame_view::layout_card(ui, &shown, c == class, 96.0).clicked() && c != class {
-                            app.ask("Change frame class", format!("Set {cp} = {c} ({})? A reboot is required.", l.class_name), vec![Command::SetParam { name: cp.into(), value: c as f64 }]);
+                        if frame_view::layout_card(ui, &shown, c == class, 96.0).clicked()
+                            && c != class
+                        {
+                            app.ask(
+                                "Change frame class",
+                                format!("Set {cp} = {c} ({})? A reboot is required.", l.class_name),
+                                vec![Command::SetParam {
+                                    name: cp.into(),
+                                    value: c as f64,
+                                }],
+                            );
                         }
                     }
                 }
@@ -315,7 +436,10 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
                     for (t, _) in frames::types_for_class(class) {
                         if let Some(l) = frames::copter_layout(class, t) {
                             if frame_view::layout_card(ui, l, t == ft, 120.0).clicked() && t != ft {
-                                app.send(Command::SetParam { name: tp.into(), value: t as f64 });
+                                app.send(Command::SetParam {
+                                    name: tp.into(),
+                                    value: t as f64,
+                                });
                             }
                         }
                     }
@@ -324,12 +448,23 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
         }
         VehicleType::Rover | VehicleType::Sub => {
             common::section(ui, "Available layouts");
-            let pname = if vt == VehicleType::Sub { "FRAME_CONFIG" } else { "FRAME_CLASS" };
+            let pname = if vt == VehicleType::Sub {
+                "FRAME_CONFIG"
+            } else {
+                "FRAME_CLASS"
+            };
             ui.horizontal_wrapped(|ui| {
                 for l in frames::layouts_for_vehicle(vt) {
-                    let value = if vt == VehicleType::Sub { l.frame_type } else { l.class };
+                    let value = if vt == VehicleType::Sub {
+                        l.frame_type
+                    } else {
+                        l.class
+                    };
                     if frame_view::layout_card(ui, l, std::ptr::eq(l, cur), 120.0).clicked() {
-                        app.send(Command::SetParam { name: pname.into(), value: value as f64 });
+                        app.send(Command::SetParam {
+                            name: pname.into(),
+                            value: value as f64,
+                        });
                     }
                 }
             });
@@ -347,21 +482,43 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
 fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Swashplate");
     egui::Grid::new("heli_swash").num_columns(3).show(ui, |ui| {
-        for n in ["H_SW_TYPE", "H_COL_MIN", "H_COL_MAX", "H_COL_HOVER", "H_CYC_MAX", "H_SV_MAN"] {
+        for n in [
+            "H_SW_TYPE",
+            "H_COL_MIN",
+            "H_COL_MAX",
+            "H_COL_HOVER",
+            "H_CYC_MAX",
+            "H_SV_MAN",
+        ] {
             param_row(ui, app, n, true);
         }
     });
     ui.horizontal(|ui| {
         ui.label("Manual servo:");
-        for (v, l) in [(0.0, "Off"), (2.0, "Max collective"), (3.0, "Mid collective"), (4.0, "Min collective")] {
+        for (v, l) in [
+            (0.0, "Off"),
+            (2.0, "Max collective"),
+            (3.0, "Mid collective"),
+            (4.0, "Min collective"),
+        ] {
             if ui.button(l).clicked() {
-                app.send(Command::SetParam { name: "H_SV_MAN".into(), value: v });
+                app.send(Command::SetParam {
+                    name: "H_SV_MAN".into(),
+                    value: v,
+                });
             }
         }
     });
     common::section(ui, "Rotor speed control & tail");
     egui::Grid::new("heli_rsc").num_columns(3).show(ui, |ui| {
-        for n in ["H_RSC_MODE", "H_RSC_SETPOINT", "H_RSC_RUNUP_TIME", "H_RSC_RAMP_TIME", "H_TAIL_TYPE", "H_GYR_GAIN"] {
+        for n in [
+            "H_RSC_MODE",
+            "H_RSC_SETPOINT",
+            "H_RSC_RUNUP_TIME",
+            "H_RSC_RAMP_TIME",
+            "H_TAIL_TYPE",
+            "H_GYR_GAIN",
+        ] {
             param_row(ui, app, n, true);
         }
     });
@@ -394,11 +551,33 @@ fn accel(ui: &mut Ui, app: &mut MpApp) {
             let cur = cal.waiting_for == Some(pos);
             let (rect, _) = ui.allocate_exact_size(vec2(110.0, 110.0), Sense::hover());
             let p = ui.painter_at(rect);
-            p.rect_filled(rect, 6.0, if cur { common::MP_GREEN_DARK } else { common::DARKER });
-            p.rect_stroke(rect, 6.0, Stroke::new(if cur { 2.0 } else { 1.0 }, if done { OK } else { Color32::GRAY }), egui::StrokeKind::Inside);
+            p.rect_filled(
+                rect,
+                6.0,
+                if cur {
+                    common::MP_GREEN_DARK
+                } else {
+                    common::DARKER
+                },
+            );
+            p.rect_stroke(
+                rect,
+                6.0,
+                Stroke::new(
+                    if cur { 2.0 } else { 1.0 },
+                    if done { OK } else { Color32::GRAY },
+                ),
+                egui::StrokeKind::Inside,
+            );
             draw_accel_pose(&p, rect.center() - vec2(0.0, 10.0), pos);
             let name = format!("{pos:?}");
-            p.text(pos2(rect.center().x, rect.bottom() - 12.0), Align2::CENTER_CENTER, format!("{} {name}", if done { "✔" } else { "" }), FontId::proportional(12.0), if done { OK } else { Color32::WHITE });
+            p.text(
+                pos2(rect.center().x, rect.bottom() - 12.0),
+                Align2::CENTER_CENTER,
+                format!("{} {name}", if done { "✔" } else { "" }),
+                FontId::proportional(12.0),
+                if done { OK } else { Color32::WHITE },
+            );
         }
     });
 }
@@ -413,62 +592,112 @@ fn draw_accel_pose(p: &egui::Painter, c: Pos2, pos: AccelPosition) {
         AccelPosition::NoseUp => (60.0, 14.0, 1.2),
         AccelPosition::Back => (60.0, 14.0, std::f32::consts::PI),
     };
-    let corners = [vec2(-w / 2.0, -h / 2.0), vec2(w / 2.0, -h / 2.0), vec2(w / 2.0, h / 2.0), vec2(-w / 2.0, h / 2.0)];
+    let corners = [
+        vec2(-w / 2.0, -h / 2.0),
+        vec2(w / 2.0, -h / 2.0),
+        vec2(w / 2.0, h / 2.0),
+        vec2(-w / 2.0, h / 2.0),
+    ];
     let (s, co) = rot.sin_cos();
-    let pts: Vec<Pos2> = corners.iter().map(|v| c + vec2(v.x * co - v.y * s, v.x * s + v.y * co)).collect();
-    p.add(egui::Shape::convex_polygon(pts, Color32::from_gray(160), Stroke::new(1.0, Color32::WHITE)));
+    let pts: Vec<Pos2> = corners
+        .iter()
+        .map(|v| c + vec2(v.x * co - v.y * s, v.x * s + v.y * co))
+        .collect();
+    p.add(egui::Shape::convex_polygon(
+        pts,
+        Color32::from_gray(160),
+        Stroke::new(1.0, Color32::WHITE),
+    ));
     let top = c + vec2(s * -(h / 2.0 + 10.0), co * -(h / 2.0 + 10.0));
-    p.circle_filled(top, 4.0, if matches!(pos, AccelPosition::Back) { BAD } else { MP_GREEN });
+    p.circle_filled(
+        top,
+        4.0,
+        if matches!(pos, AccelPosition::Back) {
+            BAD
+        } else {
+            MP_GREEN
+        },
+    );
 }
 
 fn compass(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Compass");
-    egui::Grid::new("compass_params").num_columns(3).show(ui, |ui| {
-        for n in ["COMPASS_ENABLE", "COMPASS_USE", "COMPASS_USE2", "COMPASS_USE3", "COMPASS_ORIENT", "COMPASS_AUTODEC", "COMPASS_LEARN", "COMPASS_CAL_FIT"] {
-            param_row(ui, app, n, true);
-        }
-    });
+    egui::Grid::new("compass_params")
+        .num_columns(3)
+        .show(ui, |ui| {
+            for n in [
+                "COMPASS_ENABLE",
+                "COMPASS_USE",
+                "COMPASS_USE2",
+                "COMPASS_USE3",
+                "COMPASS_ORIENT",
+                "COMPASS_AUTODEC",
+                "COMPASS_LEARN",
+                "COMPASS_CAL_FIT",
+            ] {
+                param_row(ui, app, n, true);
+            }
+        });
     common::section(ui, "Onboard Mag Calibration");
     let cal = app.snap.calibration.clone();
     ui.horizontal(|ui| {
         if common::action_button(ui, "Start").clicked() {
             app.send(Command::CompassCalStart);
         }
-        let any_ok = cal.compass.iter().any(|c| c.status == CompassCalStatus::Success);
-        if ui.add_enabled(any_ok, egui::Button::new("Accept")).clicked() {
+        let any_ok = cal
+            .compass
+            .iter()
+            .any(|c| c.status == CompassCalStatus::Success);
+        if ui
+            .add_enabled(any_ok, egui::Button::new("Accept"))
+            .clicked()
+        {
             app.send(Command::CompassCalAccept);
         }
-        if ui.add_enabled(cal.compass_active, egui::Button::new("Cancel")).clicked() {
+        if ui
+            .add_enabled(cal.compass_active, egui::Button::new("Cancel"))
+            .clicked()
+        {
             app.send(Command::CompassCalCancel);
         }
         if cal.compass_active {
             ui.label("Rotate the vehicle around all axes…");
         }
     });
-    egui::Grid::new("compass_cal").num_columns(5).striped(true).show(ui, |ui| {
-        for h in ["#", "Device", "Progress", "Status", "Fitness / offsets"] {
-            ui.label(RichText::new(h).strong());
-        }
-        ui.end_row();
-        for c in &cal.compass {
-            ui.label(format!("{}", c.id + 1));
-            ui.label(&c.name);
-            ui.add(egui::ProgressBar::new(c.progress_pct / 100.0).desired_width(220.0).text(format!("{:.0}%", c.progress_pct)));
-            let (t, col) = match c.status {
-                CompassCalStatus::NotStarted => ("not started", MUTED),
-                CompassCalStatus::Running => ("running", common::INFO),
-                CompassCalStatus::Success => ("success", OK),
-                CompassCalStatus::Failed => ("FAILED", BAD),
-            };
-            ui.label(RichText::new(t).color(col));
-            if c.status == CompassCalStatus::Success || c.status == CompassCalStatus::Failed {
-                ui.label(format!("fit {:.1}  ofs ({:.0}, {:.0}, {:.0})", c.fitness, c.offsets[0], c.offsets[1], c.offsets[2]));
-            } else {
-                ui.label("");
+    egui::Grid::new("compass_cal")
+        .num_columns(5)
+        .striped(true)
+        .show(ui, |ui| {
+            for h in ["#", "Device", "Progress", "Status", "Fitness / offsets"] {
+                ui.label(RichText::new(h).strong());
             }
             ui.end_row();
-        }
-    });
+            for c in &cal.compass {
+                ui.label(format!("{}", c.id + 1));
+                ui.label(&c.name);
+                ui.add(
+                    egui::ProgressBar::new(c.progress_pct / 100.0)
+                        .desired_width(220.0)
+                        .text(format!("{:.0}%", c.progress_pct)),
+                );
+                let (t, col) = match c.status {
+                    CompassCalStatus::NotStarted => ("not started", MUTED),
+                    CompassCalStatus::Running => ("running", common::INFO),
+                    CompassCalStatus::Success => ("success", OK),
+                    CompassCalStatus::Failed => ("FAILED", BAD),
+                };
+                ui.label(RichText::new(t).color(col));
+                if c.status == CompassCalStatus::Success || c.status == CompassCalStatus::Failed {
+                    ui.label(format!(
+                        "fit {:.1}  ofs ({:.0}, {:.0}, {:.0})",
+                        c.fitness, c.offsets[0], c.offsets[1], c.offsets[2]
+                    ));
+                } else {
+                    ui.label("");
+                }
+                ui.end_row();
+            }
+        });
 }
 
 fn radio(ui: &mut Ui, app: &mut MpApp) {
@@ -487,23 +716,50 @@ fn radio(ui: &mut Ui, app: &mut MpApp) {
             ui.label(RichText::new("Move all sticks and switches to their extreme positions").color(WARN));
         }
     });
-    let names = ["Roll", "Pitch", "Throttle", "Yaw", "Radio 5", "Radio 6", "Radio 7", "Radio 8", "Radio 9", "Radio 10", "Radio 11", "Radio 12", "Radio 13", "Radio 14", "Radio 15", "Radio 16"];
+    let names = [
+        "Roll", "Pitch", "Throttle", "Yaw", "Radio 5", "Radio 6", "Radio 7", "Radio 8", "Radio 9",
+        "Radio 10", "Radio 11", "Radio 12", "Radio 13", "Radio 14", "Radio 15", "Radio 16",
+    ];
     egui::Grid::new("rc_bars").num_columns(3).show(ui, |ui| {
         for i in 0..16 {
             ui.label(names[i]);
             let (rect, _) = ui.allocate_exact_size(vec2(360.0, 18.0), Sense::hover());
             let p = ui.painter_at(rect);
             p.rect_filled(rect, 2.0, common::DARKER);
-            let x_of = |pwm: u16| rect.left() + (pwm.clamp(800, 2200) as f32 - 800.0) / 1400.0 * rect.width();
+            let x_of = |pwm: u16| {
+                rect.left() + (pwm.clamp(800, 2200) as f32 - 800.0) / 1400.0 * rect.width()
+            };
             let fill = egui::Rect::from_min_max(rect.left_top(), pos2(x_of(rc[i]), rect.bottom()));
             p.rect_filled(fill, 2.0, MP_GREEN);
             if cal.active && cal.max[i] > cal.min[i] {
-                p.line_segment([pos2(x_of(cal.min[i]), rect.top()), pos2(x_of(cal.min[i]), rect.bottom())], Stroke::new(2.0, Color32::RED));
-                p.line_segment([pos2(x_of(cal.max[i]), rect.top()), pos2(x_of(cal.max[i]), rect.bottom())], Stroke::new(2.0, Color32::RED));
+                p.line_segment(
+                    [
+                        pos2(x_of(cal.min[i]), rect.top()),
+                        pos2(x_of(cal.min[i]), rect.bottom()),
+                    ],
+                    Stroke::new(2.0, Color32::RED),
+                );
+                p.line_segment(
+                    [
+                        pos2(x_of(cal.max[i]), rect.top()),
+                        pos2(x_of(cal.max[i]), rect.bottom()),
+                    ],
+                    Stroke::new(2.0, Color32::RED),
+                );
             }
-            p.text(rect.center(), Align2::CENTER_CENTER, format!("{}", rc[i]), FontId::monospace(11.0), Color32::WHITE);
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                format!("{}", rc[i]),
+                FontId::monospace(11.0),
+                Color32::WHITE,
+            );
             if cal.active && cal.max[i] > cal.min[i] {
-                ui.label(RichText::new(format!("{}–{}", cal.min[i], cal.max[i])).monospace().color(MUTED));
+                ui.label(
+                    RichText::new(format!("{}–{}", cal.min[i], cal.max[i]))
+                        .monospace()
+                        .color(MUTED),
+                );
             } else {
                 ui.label("");
             }
@@ -517,12 +773,22 @@ fn esc(ui: &mut Ui, app: &mut MpApp) {
     ui.label("1. Remove props.  2. Press Calibrate ESCs.  3. Disconnect battery and USB.  4. Reconnect the battery — ESCs learn max then min throttle.  5. Reboot.");
     ui.horizontal(|ui| {
         if common::action_button(ui, "Calibrate ESCs").clicked() {
-            app.ask("ESC calibration", "Props removed? The vehicle will enter ESC calibration on next power-up.", vec![Command::EscCalStart]);
+            app.ask(
+                "ESC calibration",
+                "Props removed? The vehicle will enter ESC calibration on next power-up.",
+                vec![Command::EscCalStart],
+            );
         }
         ui.label(RichText::new(&app.snap.calibration.esc_message).strong());
     });
     egui::Grid::new("esc_params").num_columns(3).show(ui, |ui| {
-        for n in ["MOT_PWM_TYPE", "MOT_SPIN_ARM", "MOT_SPIN_MIN", "MOT_SPIN_MAX", "MOT_THST_EXPO"] {
+        for n in [
+            "MOT_PWM_TYPE",
+            "MOT_SPIN_ARM",
+            "MOT_SPIN_MIN",
+            "MOT_SPIN_MAX",
+            "MOT_THST_EXPO",
+        ] {
             param_row(ui, app, n, true);
         }
     });
@@ -538,40 +804,93 @@ fn flight_modes(ui: &mut Ui, app: &mut MpApp) {
         }
         return;
     };
-    let ch = app.params.value(ch_param).unwrap_or(if vt == VehicleType::Copter { 5.0 } else { 8.0 }) as usize;
-    let pwm = app.snap.vehicle.rc_in.get(ch.saturating_sub(1)).copied().unwrap_or(0);
+    let ch = app
+        .params
+        .value(ch_param)
+        .unwrap_or(if vt == VehicleType::Copter { 5.0 } else { 8.0 }) as usize;
+    let pwm = app
+        .snap
+        .vehicle
+        .rc_in
+        .get(ch.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
     let slot = flight_mode_slot(pwm);
-    ui.label(format!("Current mode: {}    Mode channel {} PWM: {}", app.snap.vehicle.mode, ch, pwm));
-    egui::Grid::new("fm_ch").num_columns(3).show(ui, |ui| param_row(ui, app, ch_param, true));
-    let ranges = ["0–1230", "1231–1360", "1361–1490", "1491–1620", "1621–1749", "1750+"];
+    ui.label(format!(
+        "Current mode: {}    Mode channel {} PWM: {}",
+        app.snap.vehicle.mode, ch, pwm
+    ));
+    egui::Grid::new("fm_ch")
+        .num_columns(3)
+        .show(ui, |ui| param_row(ui, app, ch_param, true));
+    let ranges = [
+        "0–1230",
+        "1231–1360",
+        "1361–1490",
+        "1491–1620",
+        "1621–1749",
+        "1750+",
+    ];
     let simple_modes = vt.is_copter_like();
     let simple = app.params.value("SIMPLE").unwrap_or(0.0) as u32;
     let ssimple = app.params.value("SUPER_SIMPLE").unwrap_or(0.0) as u32;
-    egui::Grid::new("fm").num_columns(5).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        for (i, range) in ranges.iter().enumerate() {
-            let active = i == slot;
-            ui.label(RichText::new(format!("Flight Mode {}", i + 1)).strong().color(if active { MP_GREEN } else { Color32::WHITE }));
-            super::config::param_widget(ui, app, &format!("{prefix}{}", i + 1), true);
-            if simple_modes {
-                let mut s = simple & (1 << i) != 0;
-                if ui.checkbox(&mut s, "Simple").changed() {
-                    let v = if s { simple | (1 << i) } else { simple & !(1 << i) };
-                    app.send(Command::SetParam { name: "SIMPLE".into(), value: v as f64 });
+    egui::Grid::new("fm")
+        .num_columns(5)
+        .spacing(vec2(12.0, 6.0))
+        .show(ui, |ui| {
+            for (i, range) in ranges.iter().enumerate() {
+                let active = i == slot;
+                ui.label(
+                    RichText::new(format!("Flight Mode {}", i + 1))
+                        .strong()
+                        .color(if active { MP_GREEN } else { Color32::WHITE }),
+                );
+                super::config::param_widget(ui, app, &format!("{prefix}{}", i + 1), true);
+                if simple_modes {
+                    let mut s = simple & (1 << i) != 0;
+                    if ui.checkbox(&mut s, "Simple").changed() {
+                        let v = if s {
+                            simple | (1 << i)
+                        } else {
+                            simple & !(1 << i)
+                        };
+                        app.send(Command::SetParam {
+                            name: "SIMPLE".into(),
+                            value: v as f64,
+                        });
+                    }
+                    let mut ss = ssimple & (1 << i) != 0;
+                    if ui.checkbox(&mut ss, "Super Simple").changed() {
+                        let v = if ss {
+                            ssimple | (1 << i)
+                        } else {
+                            ssimple & !(1 << i)
+                        };
+                        app.send(Command::SetParam {
+                            name: "SUPER_SIMPLE".into(),
+                            value: v as f64,
+                        });
+                    }
+                } else {
+                    ui.label("");
+                    ui.label("");
                 }
-                let mut ss = ssimple & (1 << i) != 0;
-                if ui.checkbox(&mut ss, "Super Simple").changed() {
-                    let v = if ss { ssimple | (1 << i) } else { ssimple & !(1 << i) };
-                    app.send(Command::SetParam { name: "SUPER_SIMPLE".into(), value: v as f64 });
-                }
-            } else {
-                ui.label("");
-                ui.label("");
+                ui.label(RichText::new(format!("PWM {}", range)).color(if active {
+                    MP_GREEN
+                } else {
+                    MUTED
+                }));
+                ui.end_row();
             }
-            ui.label(RichText::new(format!("PWM {}", range)).color(if active { MP_GREEN } else { MUTED }));
-            ui.end_row();
-        }
-    });
-    ui.label(RichText::new(format!("Available {} modes: {}", vt.label(), vt.modes().join(", "))).color(MUTED));
+        });
+    ui.label(
+        RichText::new(format!(
+            "Available {} modes: {}",
+            vt.label(),
+            vt.modes().join(", ")
+        ))
+        .color(MUTED),
+    );
 }
 
 fn failsafe(ui: &mut Ui, app: &mut MpApp) {
@@ -579,15 +898,45 @@ fn failsafe(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "FailSafe");
     ui.horizontal(|ui| {
         ui.label(format!("Throttle PWM {}", v.rc_in[2]));
-        ui.add(egui::ProgressBar::new(((v.rc_in[2] as f32 - 900.0) / 1200.0).clamp(0.0, 1.0)).desired_width(200.0));
-        ui.label(format!("Battery {:.2} V  {:.1} A", v.battery.voltage, v.battery.current));
-        ui.label(format!("Mode {}  {}", v.mode, if v.armed { "ARMED" } else { "Disarmed" }));
+        ui.add(
+            egui::ProgressBar::new(((v.rc_in[2] as f32 - 900.0) / 1200.0).clamp(0.0, 1.0))
+                .desired_width(200.0),
+        );
+        ui.label(format!(
+            "Battery {:.2} V  {:.1} A",
+            v.battery.voltage, v.battery.current
+        ));
+        ui.label(format!(
+            "Mode {}  {}",
+            v.mode,
+            if v.armed { "ARMED" } else { "Disarmed" }
+        ));
     });
-    egui::Grid::new("fs").num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        for n in ["FS_THR_ENABLE", "FS_THR_VALUE", "BATT_FS_LOW_ACT", "BATT_LOW_VOLT", "BATT_LOW_MAH", "BATT_FS_CRT_ACT", "BATT_CRT_VOLT", "BATT_CRT_MAH", "FS_GCS_ENABLE", "FS_EKF_ACTION", "FS_EKF_THRESH", "FS_CRASH_CHECK", "FS_VIBE_ENABLE", "FS_DR_ENABLE", "FS_DR_TIMEOUT", "FS_OPTIONS"] {
-            param_row(ui, app, n, true);
-        }
-    });
+    egui::Grid::new("fs")
+        .num_columns(3)
+        .spacing(vec2(12.0, 6.0))
+        .show(ui, |ui| {
+            for n in [
+                "FS_THR_ENABLE",
+                "FS_THR_VALUE",
+                "BATT_FS_LOW_ACT",
+                "BATT_LOW_VOLT",
+                "BATT_LOW_MAH",
+                "BATT_FS_CRT_ACT",
+                "BATT_CRT_VOLT",
+                "BATT_CRT_MAH",
+                "FS_GCS_ENABLE",
+                "FS_EKF_ACTION",
+                "FS_EKF_THRESH",
+                "FS_CRASH_CHECK",
+                "FS_VIBE_ENABLE",
+                "FS_DR_ENABLE",
+                "FS_DR_TIMEOUT",
+                "FS_OPTIONS",
+            ] {
+                param_row(ui, app, n, true);
+            }
+        });
 }
 
 #[derive(Clone, Copy)]
@@ -604,36 +953,78 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
     let v = app.snap.vehicle.clone();
     match live {
         Live::Battery => {
-            ui.label(RichText::new(format!("Live: {:.2} V   {:.2} A   {:.0} mAh used", v.battery.voltage, v.battery.current, v.battery.consumed_mah)).strong());
+            ui.label(
+                RichText::new(format!(
+                    "Live: {:.2} V   {:.2} A   {:.0} mAh used",
+                    v.battery.voltage, v.battery.current, v.battery.consumed_mah
+                ))
+                .strong(),
+            );
         }
         Live::Rangefinder => {
-            ui.label(RichText::new(match v.rangefinder {
-                Some(r) => format!("Live distance: {}", app.settings.units.fmt(crate::units::Quantity::Altitude, r as f64, 2)),
-                None => "Live distance: out of range / no sensor".into(),
-            }).strong());
+            ui.label(
+                RichText::new(match v.rangefinder {
+                    Some(r) => format!(
+                        "Live distance: {}",
+                        app.settings
+                            .units
+                            .fmt(crate::units::Quantity::Altitude, r as f64, 2)
+                    ),
+                    None => "Live distance: out of range / no sensor".into(),
+                })
+                .strong(),
+            );
         }
         Live::Airspeed => {
-            ui.label(RichText::new(format!("Live airspeed: {}", app.settings.units.speed(v.airspeed as f64))).strong());
+            ui.label(
+                RichText::new(format!(
+                    "Live airspeed: {}",
+                    app.settings.units.speed(v.airspeed as f64)
+                ))
+                .strong(),
+            );
         }
         Live::Gps => {
             for (i, g) in v.gps.iter().enumerate() {
-                ui.label(RichText::new(format!("GPS{}: {} — {} sats, HDOP {:.1}", i + 1, g.fix_label(), g.satellites, g.hdop)).strong().color(if g.fix_type >= 3 { OK } else { BAD }));
+                ui.label(
+                    RichText::new(format!(
+                        "GPS{}: {} — {} sats, HDOP {:.1}",
+                        i + 1,
+                        g.fix_label(),
+                        g.satellites,
+                        g.hdop
+                    ))
+                    .strong()
+                    .color(if g.fix_type >= 3 { OK } else { BAD }),
+                );
             }
         }
         Live::None => {}
     }
-    egui::Grid::new(("pp", title)).num_columns(3).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        for n in names {
-            param_row(ui, app, n, true);
-        }
-    });
-    let reboot = names.iter().any(|n| app.params.get(n).is_some_and(|e| e.meta.reboot_required));
+    egui::Grid::new(("pp", title))
+        .num_columns(3)
+        .spacing(vec2(12.0, 6.0))
+        .show(ui, |ui| {
+            for n in names {
+                param_row(ui, app, n, true);
+            }
+        });
+    let reboot = names
+        .iter()
+        .any(|n| app.params.get(n).is_some_and(|e| e.meta.reboot_required));
     if reboot {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("⟲ Some of these parameters need a reboot to take effect.").color(WARN));
+            ui.label(
+                RichText::new("⟲ Some of these parameters need a reboot to take effect.")
+                    .color(WARN),
+            );
             if ui.button("Reboot now").clicked() {
-                app.ask("Reboot autopilot", "Reboot the flight controller now?", vec![Command::Reboot]);
+                app.ask(
+                    "Reboot autopilot",
+                    "Reboot the flight controller now?",
+                    vec![Command::Reboot],
+                );
             }
         });
     }
@@ -641,74 +1032,131 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
 
 fn serial(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "Serial Ports");
-    egui::Grid::new("serial").num_columns(4).striped(true).spacing(vec2(12.0, 6.0)).show(ui, |ui| {
-        for h in ["Port", "Protocol", "Baud", "Options"] {
-            ui.label(RichText::new(h).strong());
-        }
-        ui.end_row();
-        for n in 0..=7 {
-            ui.label(if n == 0 { "SERIAL0 (USB)".to_owned() } else { format!("SERIAL{n}") });
-            super::config::param_widget(ui, app, &format!("SERIAL{n}_PROTOCOL"), true);
-            super::config::param_widget(ui, app, &format!("SERIAL{n}_BAUD"), true);
-            super::config::param_widget(ui, app, &format!("SERIAL{n}_OPTIONS"), true);
+    egui::Grid::new("serial")
+        .num_columns(4)
+        .striped(true)
+        .spacing(vec2(12.0, 6.0))
+        .show(ui, |ui| {
+            for h in ["Port", "Protocol", "Baud", "Options"] {
+                ui.label(RichText::new(h).strong());
+            }
             ui.end_row();
-        }
-    });
+            for n in 0..=7 {
+                ui.label(if n == 0 {
+                    "SERIAL0 (USB)".to_owned()
+                } else {
+                    format!("SERIAL{n}")
+                });
+                super::config::param_widget(ui, app, &format!("SERIAL{n}_PROTOCOL"), true);
+                super::config::param_widget(ui, app, &format!("SERIAL{n}_BAUD"), true);
+                super::config::param_widget(ui, app, &format!("SERIAL{n}_OPTIONS"), true);
+                ui.end_row();
+            }
+        });
 }
 
 fn motor_test(ui: &mut Ui, app: &mut MpApp) {
     let layout = current_layout(app);
     let seq = layout.test_sequence();
-    common::section(ui, &format!("Motor Test — {} ({} outputs)", layout.title(), seq.len()));
-    ui.label(RichText::new("⚠ Remove propellers before testing motors. The vehicle must be disarmed.").color(BAD).strong());
+    common::section(
+        ui,
+        &format!("Motor Test — {} ({} outputs)", layout.title(), seq.len()),
+    );
+    ui.label(
+        RichText::new("⚠ Remove propellers before testing motors. The vehicle must be disarmed.")
+            .color(BAD)
+            .strong(),
+    );
     ui.horizontal(|ui| {
         ui.label("Throttle");
         ui.add(egui::Slider::new(&mut app.setup.motor_throttle, 0.0..=100.0).suffix(" %"));
         ui.label("Duration");
-        ui.add(egui::DragValue::new(&mut app.setup.motor_duration).range(0.5..=10.0).suffix(" s"));
+        ui.add(
+            egui::DragValue::new(&mut app.setup.motor_duration)
+                .range(0.5..=10.0)
+                .suffix(" s"),
+        );
     });
     let (t, d) = (app.setup.motor_throttle, app.setup.motor_duration);
     let mut hover = None;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             for m in &seq {
-                let label = format!("Test motor {}  (output {}{})", m.letter(), m.number, match m.rotation {
-                    frames::Rotation::Cw => ", CW",
-                    frames::Rotation::Ccw => ", CCW",
-                    frames::Rotation::None => "",
-                });
+                let label = format!(
+                    "Test motor {}  (output {}{})",
+                    m.letter(),
+                    m.number,
+                    match m.rotation {
+                        frames::Rotation::Cw => ", CW",
+                        frames::Rotation::Ccw => ", CCW",
+                        frames::Rotation::None => "",
+                    }
+                );
                 let r = ui.add_sized([230.0, 26.0], egui::Button::new(label));
                 if r.hovered() {
                     hover = Some(m.number);
                 }
                 if r.clicked() {
-                    app.send(Command::MotorTest { motor: m.test_order, throttle_pct: t, duration_s: d, count: 1 });
+                    app.send(Command::MotorTest {
+                        motor: m.test_order,
+                        throttle_pct: t,
+                        duration_s: d,
+                        count: 1,
+                    });
                 }
             }
             ui.add_space(6.0);
             let n = seq.len() as u8;
             if common::action_button(ui, "Test all motors").clicked() {
                 for m in &seq {
-                    app.send(Command::MotorTest { motor: m.test_order, throttle_pct: t, duration_s: d, count: 1 });
+                    app.send(Command::MotorTest {
+                        motor: m.test_order,
+                        throttle_pct: t,
+                        duration_s: d,
+                        count: 1,
+                    });
                 }
             }
             if common::action_button(ui, "Test all in sequence").clicked() {
-                app.send(Command::MotorTest { motor: 1, throttle_pct: t, duration_s: d, count: n });
+                app.send(Command::MotorTest {
+                    motor: 1,
+                    throttle_pct: t,
+                    duration_s: d,
+                    count: n,
+                });
             }
-            if ui.add_sized([230.0, 30.0], egui::Button::new(RichText::new("■ Stop all motors").strong().color(Color32::WHITE)).fill(BAD)).clicked() {
+            if ui
+                .add_sized(
+                    [230.0, 30.0],
+                    egui::Button::new(
+                        RichText::new("■ Stop all motors")
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(BAD),
+                )
+                .clicked()
+            {
                 app.send(Command::MotorTestStopAll);
             }
         });
         let (rect, _) = ui.allocate_exact_size(vec2(300.0, 300.0), Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 8.0, common::DARKER);
-        frame_view::draw_layout(&p, rect.shrink(10.0), layout, hover.or(app.setup.motor_hover));
+        frame_view::draw_layout(
+            &p,
+            rect.shrink(10.0),
+            layout,
+            hover.or(app.setup.motor_hover),
+        );
     });
     app.setup.motor_hover = hover;
     frame_view::legend(ui);
     let msg = app.snap.calibration.motor_test_message.clone();
     if !msg.is_empty() {
-        ui.label(RichText::new(format!("{} {msg}", check_icon(CheckState::Running))).color(common::INFO));
+        ui.label(
+            RichText::new(format!("{} {msg}", check_icon(CheckState::Running))).color(common::INFO),
+        );
     }
 }
 
@@ -732,7 +1180,10 @@ mod tests {
     fn pages_per_vehicle() {
         for vt in VehicleType::ALL {
             let (m, o) = SetupPage::pages_for(vt);
-            assert!(m.contains(&SetupPage::Frame) && o.contains(&SetupPage::MotorTest), "{vt:?}");
+            assert!(
+                m.contains(&SetupPage::Frame) && o.contains(&SetupPage::MotorTest),
+                "{vt:?}"
+            );
             let mut all: Vec<_> = m.iter().chain(o.iter()).collect();
             let n = all.len();
             all.dedup();
@@ -744,6 +1195,10 @@ mod tests {
         assert!(!SetupPage::HeliSetup.available_for(VehicleType::Copter));
         assert!(!SetupPage::FlightModes.available_for(VehicleType::Sub));
         assert!(SetupPage::Joystick.available_for(VehicleType::Sub));
-        assert!(SetupPage::ALL.iter().all(|p| VehicleType::ALL.iter().any(|vt| p.available_for(*vt))));
+        assert!(
+            SetupPage::ALL
+                .iter()
+                .all(|p| VehicleType::ALL.iter().any(|vt| p.available_for(*vt)))
+        );
     }
 }

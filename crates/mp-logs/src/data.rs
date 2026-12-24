@@ -43,7 +43,11 @@ impl Value {
 
 /// Format a number without a trailing `.0` for integers.
 pub fn fmt_num(v: f64) -> String {
-    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
+    if v.is_finite() && v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
 }
 
 /// Where the log came from.
@@ -149,7 +153,11 @@ pub struct MessageTable {
 
 impl MessageTable {
     fn new(format: LogFormat) -> Self {
-        Self { format, time_us: Vec::new(), columns: Vec::new() }
+        Self {
+            format,
+            time_us: Vec::new(),
+            columns: Vec::new(),
+        }
     }
     /// Number of rows.
     pub fn len(&self) -> usize {
@@ -262,7 +270,10 @@ pub fn parse_series_key(key: &str) -> Option<(&str, Option<u32>, &str)> {
 impl LogData {
     /// Empty log of `kind`.
     pub fn new(kind: LogKind) -> Self {
-        Self { kind, ..Default::default() }
+        Self {
+            kind,
+            ..Default::default()
+        }
     }
 
     /// Register / replace a format (creates its table).
@@ -276,7 +287,8 @@ impl LogData {
                         // keep existing columns, refresh metadata
                         t.format.units = format.units;
                         t.format.multipliers = format.multipliers;
-                        t.format.instance_column = format.instance_column.or(t.format.instance_column);
+                        t.format.instance_column =
+                            format.instance_column.or(t.format.instance_column);
                     }
                 }
             }
@@ -303,7 +315,10 @@ impl LogData {
         let i = match self.index.get(name) {
             Some(&i) => i,
             None => {
-                let f = LogFormat { name: name.to_string(), ..Default::default() };
+                let f = LogFormat {
+                    name: name.to_string(),
+                    ..Default::default()
+                };
                 self.add_format(f);
                 self.tables.len() - 1
             }
@@ -325,14 +340,21 @@ impl LogData {
 
     /// Message names that have at least one row, sorted.
     pub fn message_names(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.tables.iter().filter(|t| !t.is_empty()).map(|t| t.format.name.clone()).collect();
+        let mut v: Vec<String> = self
+            .tables
+            .iter()
+            .filter(|t| !t.is_empty())
+            .map(|t| t.format.name.clone())
+            .collect();
         v.sort();
         v
     }
 
     /// Field names of a message.
     pub fn fields(&self, name: &str) -> Vec<String> {
-        self.format(name).map(|f| f.columns.clone()).unwrap_or_default()
+        self.format(name)
+            .map(|f| f.columns.clone())
+            .unwrap_or_default()
     }
 
     /// Number of rows of a message type.
@@ -342,10 +364,18 @@ impl LogData {
 
     /// Instances present for a message (values of its instance column).
     pub fn instances(&self, name: &str) -> Vec<u32> {
-        let Some(t) = self.table(name) else { return Vec::new() };
-        let Some(ic) = t.format.instance_column else { return Vec::new() };
+        let Some(t) = self.table(name) else {
+            return Vec::new();
+        };
+        let Some(ic) = t.format.instance_column else {
+            return Vec::new();
+        };
         let mut v: Vec<u32> = match t.columns.get(ic) {
-            Some(Column::Num(c)) => c.iter().filter(|x| x.is_finite() && **x >= 0.0).map(|x| *x as u32).collect(),
+            Some(Column::Num(c)) => c
+                .iter()
+                .filter(|x| x.is_finite() && **x >= 0.0)
+                .map(|x| *x as u32)
+                .collect(),
             _ => Vec::new(),
         };
         v.sort_unstable();
@@ -431,8 +461,11 @@ impl LogData {
     pub fn finalize(&mut self) {
         for t in &mut self.tables {
             if t.format.instance_column.is_none() {
-                t.format.instance_column =
-                    t.format.columns.iter().position(|c| c == "I" || c == "Instance");
+                t.format.instance_column = t
+                    .format
+                    .columns
+                    .iter()
+                    .position(|c| c == "I" || c == "Instance");
             }
         }
         // params
@@ -450,7 +483,10 @@ impl LogData {
                     .iter()
                     .filter(|s| {
                         let l = s.to_ascii_lowercase();
-                        l.starts_with("ardu") || l.starts_with("rover") || l.starts_with("antennatracker") || l.starts_with("blimp")
+                        l.starts_with("ardu")
+                            || l.starts_with("rover")
+                            || l.starts_with("antennatracker")
+                            || l.starts_with("blimp")
                     })
                     .cloned()
                     .collect();
@@ -487,7 +523,10 @@ pub fn detect_vehicle(firmware: &[String], params: &BTreeMap<String, f64>) -> Ve
         VehicleKind::Sub
     } else if params.contains_key("WPNAV_SPEED") || params.contains_key("PILOT_SPEED_UP") {
         VehicleKind::Copter
-    } else if params.contains_key("TRIM_ARSPD_CM") || params.contains_key("AIRSPEED_CRUISE") || params.contains_key("Q_ENABLE") {
+    } else if params.contains_key("TRIM_ARSPD_CM")
+        || params.contains_key("AIRSPEED_CRUISE")
+        || params.contains_key("Q_ENABLE")
+    {
         VehicleKind::Plane
     } else if params.contains_key("CRUISE_SPEED") || params.contains_key("WP_SPEED") {
         VehicleKind::Rover
@@ -501,14 +540,22 @@ mod tests {
     use super::*;
 
     fn fmt(name: &str, cols: &[&str]) -> LogFormat {
-        LogFormat { name: name.into(), columns: cols.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+        LogFormat {
+            name: name.into(),
+            columns: cols.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn push_and_query() {
         let mut d = LogData::new(LogKind::DataFlashBin);
         d.add_format(fmt("ATT", &["TimeUS", "Roll", "Note"]));
-        d.push("ATT", Some(1_000_000), vec![Value::Num(1e6), Value::Num(1.5), Value::Text("a".into())]);
+        d.push(
+            "ATT",
+            Some(1_000_000),
+            vec![Value::Num(1e6), Value::Num(1.5), Value::Text("a".into())],
+        );
         d.push("ATT", None, vec![Value::Num(1e6), Value::Num(2.5)]);
         d.push("NEW", Some(3_000_000), vec![Value::Array(vec![1.0, 2.0])]);
         assert_eq!(d.count("ATT"), 2);
@@ -539,7 +586,15 @@ mod tests {
         let mut d = LogData::new(LogKind::DataFlashBin);
         d.add_format(fmt("IMU", &["TimeUS", "I", "AccX"]));
         for i in 0..4u64 {
-            d.push("IMU", Some(i), vec![Value::Num(i as f64), Value::Num((i % 2) as f64), Value::Num(i as f64 * 10.0)]);
+            d.push(
+                "IMU",
+                Some(i),
+                vec![
+                    Value::Num(i as f64),
+                    Value::Num((i % 2) as f64),
+                    Value::Num(i as f64 * 10.0),
+                ],
+            );
         }
         d.finalize();
         assert_eq!(d.instances("IMU"), vec![0, 1]);
@@ -555,9 +610,18 @@ mod tests {
     #[test]
     fn vehicle_detection() {
         let p = BTreeMap::new();
-        assert_eq!(detect_vehicle(&["ArduCopter V4.5.1".into()], &p), VehicleKind::Copter);
-        assert_eq!(detect_vehicle(&["ArduPlane V4.5.1".into()], &p), VehicleKind::Plane);
-        assert_eq!(detect_vehicle(&["ArduRover V4.5".into()], &p), VehicleKind::Rover);
+        assert_eq!(
+            detect_vehicle(&["ArduCopter V4.5.1".into()], &p),
+            VehicleKind::Copter
+        );
+        assert_eq!(
+            detect_vehicle(&["ArduPlane V4.5.1".into()], &p),
+            VehicleKind::Plane
+        );
+        assert_eq!(
+            detect_vehicle(&["ArduRover V4.5".into()], &p),
+            VehicleKind::Rover
+        );
         assert_eq!(detect_vehicle(&["ArduSub V4".into()], &p), VehicleKind::Sub);
         let mut p = BTreeMap::new();
         p.insert("WPNAV_SPEED".to_string(), 1.0);

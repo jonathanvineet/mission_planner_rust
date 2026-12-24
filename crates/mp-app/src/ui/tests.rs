@@ -21,12 +21,19 @@ impl Harness {
         let demo = DemoBackend::manual();
         let mut app = MpApp::new(Box::new(demo.clone()), SettingsStore::memory(), false);
         app.files.enabled = false;
-        Harness { ctx: egui::Context::default(), app, demo }
+        Harness {
+            ctx: egui::Context::default(),
+            app,
+            demo,
+        }
     }
 
     fn connected() -> Self {
         let mut h = Self::new();
-        h.app.send(Command::Connect(ConnectionRequest { kind: ConnectionKind::Udp { port: 14550 }, target_sysid: None }));
+        h.app.send(Command::Connect(ConnectionRequest {
+            kind: ConnectionKind::Udp { port: 14550 },
+            target_sysid: None,
+        }));
         h.advance(4.0);
         assert!(h.app.connected(), "demo backend should connect");
         h
@@ -61,8 +68,17 @@ impl Harness {
 
     fn key(&mut self, modifiers: Modifiers, key: Key) {
         let raw = RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
-            events: vec![Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 1000.0),
+            )),
+            events: vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }],
             ..Default::default()
         };
         let app = &mut self.app;
@@ -90,7 +106,10 @@ fn every_tab_renders_connected_through_gps_loss() {
     assert!(h.app.snap.time_s > 70.0);
     h.app.tab = Tab::GnssDenied;
     h.advance(10.0);
-    assert!(!h.app.snap.alerts.is_empty(), "GPS loss should raise alerts");
+    assert!(
+        !h.app.snap.alerts.is_empty(),
+        "GPS loss should raise alerts"
+    );
 }
 
 #[test]
@@ -154,10 +173,18 @@ fn config_pages_render_and_write_params() {
     assert!(h.app.config.edits.is_empty(), "edit cleared after ack");
     assert_eq!(h.app.params.value("BATT_CAPACITY"), Some(4321.0));
     // load a param file through the file-result path
-    h.app.files.inject(FileResult::Opened { purpose: FilePurpose::LoadParams, path: "t.param".into(), bytes: Ok(b"BATT_CAPACITY,1000\nNOT_A_PARAM,1\n".to_vec()) });
+    h.app.files.inject(FileResult::Opened {
+        purpose: FilePurpose::LoadParams,
+        path: "t.param".into(),
+        bytes: Ok(b"BATT_CAPACITY,1000\nNOT_A_PARAM,1\n".to_vec()),
+    });
     h.frames(2);
     assert_eq!(h.app.config.edits.get("BATT_CAPACITY"), Some(&1000.0));
-    h.app.files.inject(FileResult::Opened { purpose: FilePurpose::CompareParams, path: "t.param".into(), bytes: Ok(b"BATT_CAPACITY,1000\n".to_vec()) });
+    h.app.files.inject(FileResult::Opened {
+        purpose: FilePurpose::CompareParams,
+        path: "t.param".into(),
+        bytes: Ok(b"BATT_CAPACITY,1000\n".to_vec()),
+    });
     h.frames(2);
     assert!(h.app.config.compare.is_some());
 }
@@ -167,7 +194,10 @@ fn plan_screen_modes_and_files() {
     let mut h = Harness::connected();
     h.app.tab = Tab::Plan;
     h.advance(1.0);
-    assert!(!h.app.plan.editor.rows(MissionKind::Mission).is_empty(), "mission auto-read on connect");
+    assert!(
+        !h.app.plan.editor.rows(MissionKind::Mission).is_empty(),
+        "mission auto-read on connect"
+    );
     for k in [MissionKind::Mission, MissionKind::Fence, MissionKind::Rally] {
         h.app.plan.kind = k;
         h.frames(2);
@@ -177,13 +207,22 @@ fn plan_screen_modes_and_files() {
     h.app.plan.show_survey = true;
     h.app.plan.draw = plan::DrawMode::Polygon;
     let home = h.app.plan.editor.home();
-    h.app.plan.polygon = vec![(home.lat + 0.001, home.lon - 0.001), (home.lat + 0.001, home.lon + 0.001), (home.lat - 0.001, home.lon + 0.001), (home.lat - 0.001, home.lon - 0.001)];
+    h.app.plan.polygon = vec![
+        (home.lat + 0.001, home.lon - 0.001),
+        (home.lat + 0.001, home.lon + 0.001),
+        (home.lat - 0.001, home.lon + 0.001),
+        (home.lat - 0.001, home.lon - 0.001),
+    ];
     h.frames(3);
     h.app.plan.ctx_click = Some((home.lat, home.lon));
     h.frames(2);
     // load a .waypoints file
     let wpl = "QGC WPL 110\n0\t1\t0\t16\t0\t0\t0\t0\t-35.0\t149.0\t580\t1\n1\t0\t3\t22\t0\t0\t0\t0\t0\t0\t20\t1\n2\t0\t3\t16\t0\t0\t0\t0\t-35.001\t149.001\t50\t1\n";
-    h.app.files.inject(FileResult::Opened { purpose: FilePurpose::LoadMission, path: "m.waypoints".into(), bytes: Ok(wpl.as_bytes().to_vec()) });
+    h.app.files.inject(FileResult::Opened {
+        purpose: FilePurpose::LoadMission,
+        path: "m.waypoints".into(),
+        bytes: Ok(wpl.as_bytes().to_vec()),
+    });
     h.frames(2);
     assert_eq!(h.app.plan.editor.rows(MissionKind::Mission).len(), 2);
     // undo / redo shortcuts
@@ -194,7 +233,10 @@ fn plan_screen_modes_and_files() {
     assert_eq!(h.app.plan.editor.rows(MissionKind::Mission).len(), 2);
     // write to vehicle and read back
     let rows = h.app.plan.editor.rows(MissionKind::Mission).to_vec();
-    h.app.send(Command::WriteMission { kind: MissionKind::Mission, rows });
+    h.app.send(Command::WriteMission {
+        kind: MissionKind::Mission,
+        rows,
+    });
     h.advance(1.0);
     assert!(!h.app.plan.editor.dirty);
 }
@@ -227,7 +269,8 @@ fn gnss_tabs_render_and_planner_sends_targets() {
     h.advance(1.0);
     // source switch through the confirmation dialog
     h.app.gnss.tab = gnss::GnssTab::Source;
-    h.app.ask("Switch", "Switch to set 2?", vec![Command::SetSourceSet(2)]);
+    h.app
+        .ask("Switch", "Switch to set 2?", vec![Command::SetSourceSet(2)]);
     h.frames(2);
     assert!(h.app.confirm.is_some(), "dialog stays open until answered");
     let cmds = h.app.confirm.take().map(|c| c.commands).unwrap_or_default();
@@ -244,9 +287,21 @@ fn floor_plan_image_loads() {
     h.app.tab = Tab::GnssDenied;
     h.app.gnss.tab = gnss::GnssTab::Planner;
     let mut png = Vec::new();
-    let img = image::RgbaImage::from_fn(32, 16, |x, _| if x == 10 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([255, 255, 255, 255]) });
-    image::DynamicImage::ImageRgba8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-    h.app.files.inject(FileResult::Opened { purpose: FilePurpose::FloorPlan, path: "floor.png".into(), bytes: Ok(png) });
+    let img = image::RgbaImage::from_fn(32, 16, |x, _| {
+        if x == 10 {
+            image::Rgba([0, 0, 0, 255])
+        } else {
+            image::Rgba([255, 255, 255, 255])
+        }
+    });
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    h.app.files.inject(FileResult::Opened {
+        purpose: FilePurpose::FloorPlan,
+        path: "floor.png".into(),
+        bytes: Ok(png),
+    });
     for _ in 0..50 {
         h.frames(1);
         if h.app.gnss.planner.floor.is_some() {
@@ -263,18 +318,24 @@ fn floor_plan_image_loads() {
 fn sim_and_logs_flows() {
     let mut h = Harness::new();
     h.app.tab = Tab::Simulation;
-    h.app.send(Command::SimStart(crate::backend::VehicleType::Copter));
-    h.app.send(Command::SimScenario("gps-jam-mid-mission".into()));
+    h.app
+        .send(Command::SimStart(crate::backend::VehicleType::Copter));
+    h.app
+        .send(Command::SimScenario("gps-jam-mid-mission".into()));
     h.advance(2.0);
     assert!(h.app.snap.sim.running);
-    h.app.send(Command::SimInject(crate::backend::Injection::JamGps));
+    h.app
+        .send(Command::SimInject(crate::backend::Injection::JamGps));
     h.advance(1.0);
     h.app.tab = Tab::Logs;
     let dir = std::env::temp_dir().join(format!("mp-app-ui-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.log");
     std::fs::write(&path, crate::backend::demo::synth_text_log(3)).unwrap();
-    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::OpenLog, path: path.clone() });
+    h.app.files.inject(FileResult::Picked {
+        purpose: FilePurpose::OpenLog,
+        path: path.clone(),
+    });
     h.advance(1.0);
     let log = h.app.logs.log.clone().expect("log opened");
     assert!(!log.messages.is_empty());
@@ -302,7 +363,14 @@ fn shortcuts_switch_tabs_and_connect() {
 #[test]
 fn confirm_dialog_renders_and_toasts_show() {
     let mut h = Harness::connected();
-    h.app.ask("Arm", "Arm the vehicle?", vec![Command::Arm { arm: true, force: false }]);
+    h.app.ask(
+        "Arm",
+        "Arm the vehicle?",
+        vec![Command::Arm {
+            arm: true,
+            force: false,
+        }],
+    );
     h.app.toasts.warn("hello");
     h.app.toasts.error("bad");
     h.frames(3);
@@ -371,21 +439,57 @@ fn frame_change_updates_motor_test_layout() {
     h.app.setup.page = setup::SetupPage::MotorTest;
     h.frames(1);
     assert_eq!(setup::current_layout(&h.app).motor_count(), 4);
-    for (class, n) in [(2.0, 6), (3.0, 8), (12.0, 12), (14.0, 10), (7.0, 3), (6.0, 2)] {
-        h.app.send(Command::SetParam { name: "FRAME_CLASS".into(), value: class });
+    for (class, n) in [
+        (2.0, 6),
+        (3.0, 8),
+        (12.0, 12),
+        (14.0, 10),
+        (7.0, 3),
+        (6.0, 2),
+    ] {
+        h.app.send(Command::SetParam {
+            name: "FRAME_CLASS".into(),
+            value: class,
+        });
         h.advance(0.5);
-        assert_eq!(setup::current_layout(&h.app).motor_count(), n, "class {class}");
+        assert_eq!(
+            setup::current_layout(&h.app).motor_count(),
+            n,
+            "class {class}"
+        );
         h.frames(2);
     }
     // disarm then run a sequence test and stop
-    h.app.send(Command::Arm { arm: false, force: true });
+    h.app.send(Command::Arm {
+        arm: false,
+        force: true,
+    });
     h.advance(0.5);
-    h.app.send(Command::MotorTest { motor: 1, throttle_pct: 5.0, duration_s: 1.0, count: 3 });
+    h.app.send(Command::MotorTest {
+        motor: 1,
+        throttle_pct: 5.0,
+        duration_s: 1.0,
+        count: 3,
+    });
     h.advance(0.3);
-    assert!(h.app.snap.calibration.motor_test_message.contains("in sequence"), "{}", h.app.snap.calibration.motor_test_message);
+    assert!(
+        h.app
+            .snap
+            .calibration
+            .motor_test_message
+            .contains("in sequence"),
+        "{}",
+        h.app.snap.calibration.motor_test_message
+    );
     h.app.send(Command::MotorTestStopAll);
     h.advance(0.3);
-    assert!(h.app.snap.calibration.motor_test_message.contains("stopped"));
+    assert!(
+        h.app
+            .snap
+            .calibration
+            .motor_test_message
+            .contains("stopped")
+    );
 }
 
 #[test]
@@ -403,7 +507,10 @@ fn hardware_pages_flow() {
     h.app.setup.page = setup::SetupPage::SikRadio;
     h.app.send(Command::SikLoad);
     h.advance(2.0);
-    assert!(h.app.setup.hw.sik_edit.is_some(), "edit copy created from loaded settings");
+    assert!(
+        h.app.setup.hw.sik_edit.is_some(),
+        "edit copy created from loaded settings"
+    );
     if let Some((_, Some(r))) = h.app.setup.hw.sik_edit.as_mut() {
         r.params[2].value = 99;
     }
@@ -415,8 +522,20 @@ fn hardware_pages_flow() {
     assert_eq!(h.app.snap.dronecan.nodes.len(), 5);
     h.app.send(Command::CanReadNodeParams(10));
     h.advance(0.5);
-    assert_eq!(h.app.setup.hw.can_param_edit.len(), h.app.snap.dronecan.node_params.as_ref().map(|p| p.1.len()).unwrap_or(0));
-    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::CanFirmware(21), path: "esc.bin".into() });
+    assert_eq!(
+        h.app.setup.hw.can_param_edit.len(),
+        h.app
+            .snap
+            .dronecan
+            .node_params
+            .as_ref()
+            .map(|p| p.1.len())
+            .unwrap_or(0)
+    );
+    h.app.files.inject(FileResult::Picked {
+        purpose: FilePurpose::CanFirmware(21),
+        path: "esc.bin".into(),
+    });
     h.advance(1.0);
     assert!(h.app.snap.dronecan.update_progress.is_some());
     // tracker
@@ -426,7 +545,10 @@ fn hardware_pages_flow() {
     h.app.send(Command::TrackerConnect(k));
     h.advance(2.0);
     assert!(h.app.snap.tracker.connected);
-    h.app.send(Command::TrackerServoTest { yaw_pwm: 1700, pitch_pwm: 1600 });
+    h.app.send(Command::TrackerServoTest {
+        yaw_pwm: 1700,
+        pitch_pwm: 1600,
+    });
     h.advance(1.0);
     assert_eq!(h.app.snap.tracker.mode, "ServoTest");
 }
@@ -466,7 +588,10 @@ fn speech_hook_receives_announcements() {
     let rec = Recorder::default();
     h.app.set_speech(Box::new(rec.clone()));
     h.app.settings.speech = true;
-    h.app.send(Command::Connect(ConnectionRequest { kind: ConnectionKind::Udp { port: 14550 }, target_sysid: None }));
+    h.app.send(Command::Connect(ConnectionRequest {
+        kind: ConnectionKind::Udp { port: 14550 },
+        target_sysid: None,
+    }));
     h.advance(4.0);
     h.app.send(Command::SetMode("Loiter".into()));
     h.advance(1.0);
@@ -477,7 +602,12 @@ fn speech_hook_receives_announcements() {
     h.app.settings.speech = false;
     h.app.send(Command::SetMode("RTL".into()));
     h.advance(1.0);
-    assert!(!rec.0.lock().map(|v| v.iter().any(|s| s == "Mode RTL")).unwrap_or(true));
+    assert!(
+        !rec.0
+            .lock()
+            .map(|v| v.iter().any(|s| s == "Mode RTL"))
+            .unwrap_or(true)
+    );
 }
 
 #[test]
@@ -499,7 +629,10 @@ fn tools_pages_flow() {
     assert!(h.app.snap.inspector.entries.len() > 10);
     h.app.tools.inspector_filter = "GLOBAL_POSITION".into();
     let e = h.app.snap.inspector.filtered(&h.app.tools.inspector_filter)[0].clone();
-    h.app.tools.inspector_open.push((e.sysid, e.compid, e.msgid));
+    h.app
+        .tools
+        .inspector_open
+        .push((e.sysid, e.compid, e.msgid));
     h.frames(2);
     h.app.send(Command::InspectorPause(true));
     h.advance(0.5);
@@ -519,22 +652,43 @@ fn tools_pages_flow() {
     // swarm
     h.app.tools.page = ToolsPage::Swarm;
     assert_eq!(h.app.snap.swarm.vehicles.len(), 4);
-    h.app.send(Command::SwarmSetFormation { formation: Formation::Ring, spacing_m: 15.0 });
-    h.app.send(Command::SwarmSetLeader(h.app.snap.vehicle.sysid));
+    h.app.send(Command::SwarmSetFormation {
+        formation: Formation::Ring,
+        spacing_m: 15.0,
+    });
+    h.app
+        .send(Command::SwarmSetLeader(h.app.snap.vehicle.sysid));
     h.app.send(Command::SwarmArmAll(true));
     h.app.send(Command::SwarmTakeoffAll(12.0));
     h.app.send(Command::SwarmFollow(true));
     h.advance(2.0);
     let s = &h.app.snap.swarm;
-    assert_eq!((s.formation, s.spacing_m, s.following), (Formation::Ring, 15.0, true));
-    assert!(s.vehicles.iter().filter(|v| v.sysid != h.app.snap.vehicle.sysid).all(|v| v.armed && v.slot_error_m.is_some()));
+    assert_eq!(
+        (s.formation, s.spacing_m, s.following),
+        (Formation::Ring, 15.0, true)
+    );
+    assert!(
+        s.vehicles
+            .iter()
+            .filter(|v| v.sysid != h.app.snap.vehicle.sysid)
+            .all(|v| v.armed && v.slot_error_m.is_some())
+    );
     // geotag: files picked via the dialog plumbing, then match + offset
     h.app.tools.page = ToolsPage::Geotag;
-    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::GeotagLog, path: "flight.bin".into() });
-    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::GeotagFolder, path: "/photos".into() });
+    h.app.files.inject(FileResult::Picked {
+        purpose: FilePurpose::GeotagLog,
+        path: "flight.bin".into(),
+    });
+    h.app.files.inject(FileResult::Picked {
+        purpose: FilePurpose::GeotagFolder,
+        path: "/photos".into(),
+    });
     h.frames(1);
     assert_eq!(h.app.tools.geotag_log, "flight.bin");
-    h.app.send(Command::GeotagLoad { log: h.app.tools.geotag_log.clone(), folder: h.app.tools.geotag_folder.clone() });
+    h.app.send(Command::GeotagLoad {
+        log: h.app.tools.geotag_log.clone(),
+        folder: h.app.tools.geotag_folder.clone(),
+    });
     h.advance(1.0);
     assert_eq!(h.app.snap.geotag.photos, 24);
     h.app.send(Command::GeotagSetMode(GeotagMatch::ByTrack));
@@ -560,20 +714,48 @@ fn quick_derived_values_and_script_commands() {
     assert!(names.contains(&"dist_to_home") && names.contains(&"battery_time_left"));
     h.app.tab = Tab::Data;
     h.app.data.lower = data::LowerTab::Quick;
-    h.app.settings.quick_fields = vec!["mah_used".into(), "battery_time_left".into(), "dist_to_wp".into()];
+    h.app.settings.quick_fields = vec![
+        "mah_used".into(),
+        "battery_time_left".into(),
+        "dist_to_wp".into(),
+    ];
     h.frames(2);
-    assert_eq!(data::quick_value(h.app.settings.units, "battery_time_left", 754.0, "s").0, "12:34");
+    assert_eq!(
+        data::quick_value(h.app.settings.units, "battery_time_left", 754.0, "s").0,
+        "12:34"
+    );
     // scripts: upload, restart, delete
     h.app.data.lower = data::LowerTab::Scripts;
-    h.app.files.inject(FileResult::Picked { purpose: FilePurpose::ScriptUpload, path: "/tmp/terrain_warn.lua".into() });
+    h.app.files.inject(FileResult::Picked {
+        purpose: FilePurpose::ScriptUpload,
+        path: "/tmp/terrain_warn.lua".into(),
+    });
     h.frames(1);
     h.advance(0.3);
-    assert!(h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua" && !s.running));
+    assert!(
+        h.app
+            .snap
+            .scripts
+            .iter()
+            .any(|s| s.name == "terrain_warn.lua" && !s.running)
+    );
     h.app.send(Command::RestartScripting);
     h.advance(0.3);
-    assert!(h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua" && s.running));
+    assert!(
+        h.app
+            .snap
+            .scripts
+            .iter()
+            .any(|s| s.name == "terrain_warn.lua" && s.running)
+    );
     h.app.send(Command::DeleteScript("terrain_warn.lua".into()));
     h.advance(0.3);
-    assert!(!h.app.snap.scripts.iter().any(|s| s.name == "terrain_warn.lua"));
+    assert!(
+        !h.app
+            .snap
+            .scripts
+            .iter()
+            .any(|s| s.name == "terrain_warn.lua")
+    );
     h.frames(2);
 }

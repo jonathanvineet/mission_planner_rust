@@ -14,7 +14,10 @@ fn main() -> eframe::Result<()> {
         .with_inner_size([size[0].max(800.0), size[1].max(600.0)])
         .with_min_inner_size([800.0, 600.0])
         .with_icon(std::sync::Arc::new(mp_app::icon::app_icon()));
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
     eframe::run_native(
         "Mission Planner RS",
         options,

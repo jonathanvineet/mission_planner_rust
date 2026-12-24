@@ -109,15 +109,18 @@ impl Default for Settings {
 
 /// Where settings and caches live.
 pub fn config_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.config_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS")
+        .map(|d| d.config_dir().to_path_buf())
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.cache_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS")
+        .map(|d| d.cache_dir().to_path_buf())
 }
 
 pub fn data_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS").map(|d| d.data_dir().to_path_buf())
+    directories::ProjectDirs::from("io.github", "jonathanvineet", "MissionPlannerRS")
+        .map(|d| d.data_dir().to_path_buf())
 }
 
 /// Loads/saves `Settings` at a path. `path = None` makes it memory-only (tests).
@@ -128,10 +131,14 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn default_location() -> Self {
-        SettingsStore { path: config_dir().map(|d| d.join("settings.json")) }
+        SettingsStore {
+            path: config_dir().map(|d| d.join("settings.json")),
+        }
     }
     pub fn at(path: impl AsRef<Path>) -> Self {
-        SettingsStore { path: Some(path.as_ref().to_path_buf()) }
+        SettingsStore {
+            path: Some(path.as_ref().to_path_buf()),
+        }
     }
     pub fn memory() -> Self {
         SettingsStore { path: None }
@@ -142,12 +149,17 @@ impl SettingsStore {
 
     /// Never fails: a missing or corrupt file yields defaults (corrupt files are logged).
     pub fn load(&self) -> Settings {
-        let Some(p) = &self.path else { return Settings::default() };
+        let Some(p) = &self.path else {
+            return Settings::default();
+        };
         match std::fs::read_to_string(p) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(s) => s,
                 Err(e) => {
-                    log::warn!("settings file {} is invalid ({e}); using defaults", p.display());
+                    log::warn!(
+                        "settings file {} is invalid ({e}); using defaults",
+                        p.display()
+                    );
                     Settings::default()
                 }
             },

@@ -13,7 +13,10 @@ impl Default for MapView {
     fn default() -> Self {
         let mut memory = MapMemory::default();
         let _ = memory.set_zoom(17.0);
-        MapView { memory, follow: true }
+        MapView {
+            memory,
+            follow: true,
+        }
     }
 }
 
@@ -21,7 +24,9 @@ impl Default for MapView {
 pub fn make_tiles(ctx: &egui::Context) -> HttpTiles {
     let opts = walkers::HttpOptions {
         cache: crate::settings::cache_dir().map(|d| d.join("tiles")),
-        user_agent: Some(walkers::HeaderValue::from_static("MissionPlannerRS/0.1 (ground control station)")),
+        user_agent: Some(walkers::HeaderValue::from_static(
+            "MissionPlannerRS/0.1 (ground control station)",
+        )),
         ..Default::default()
     };
     HttpTiles::with_options(walkers::sources::OpenStreetMap, opts, ctx.clone())
@@ -37,7 +42,8 @@ pub fn show<R>(
     add: impl FnOnce(&mut Ui, &Response, &Projector) -> R,
 ) -> (Response, R) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(0x20, 0x24, 0x2A));
+    ui.painter()
+        .rect_filled(rect, 0.0, Color32::from_rgb(0x20, 0x24, 0x2A));
     if view.follow {
         view.memory.follow_my_position();
     } else if view.memory.detached().is_none() {
@@ -62,12 +68,29 @@ pub fn show<R>(
     let r = inner.response.rect;
     // zoom buttons & attribution
     let p = ui.painter_at(r);
-    let attrib = if online { "© OpenStreetMap contributors" } else { "offline – no tiles" };
-    p.text(r.right_bottom() - vec2(6.0, 4.0), Align2::RIGHT_BOTTOM, attrib, FontId::proportional(10.0), Color32::from_gray(200));
+    let attrib = if online {
+        "© OpenStreetMap contributors"
+    } else {
+        "offline – no tiles"
+    };
+    p.text(
+        r.right_bottom() - vec2(6.0, 4.0),
+        Align2::RIGHT_BOTTOM,
+        attrib,
+        FontId::proportional(10.0),
+        Color32::from_gray(200),
+    );
     let zoom = view.memory.zoom();
-    p.text(r.left_bottom() + vec2(6.0, -4.0), Align2::LEFT_BOTTOM, format!("z{zoom:.1}"), FontId::proportional(10.0), Color32::from_gray(200));
+    p.text(
+        r.left_bottom() + vec2(6.0, -4.0),
+        Align2::LEFT_BOTTOM,
+        format!("z{zoom:.1}"),
+        FontId::proportional(10.0),
+        Color32::from_gray(200),
+    );
     let mut btn = |label: &str, off: f32| {
-        let br = egui::Rect::from_min_size(r.right_top() + vec2(-34.0, 8.0 + off), vec2(26.0, 26.0));
+        let br =
+            egui::Rect::from_min_size(r.right_top() + vec2(-34.0, 8.0 + off), vec2(26.0, 26.0));
         ui.put(br, egui::Button::new(label)).clicked()
     };
     if btn("+", 0.0) {
@@ -88,10 +111,13 @@ fn draw_grid(ui: &Ui, proj: &Projector, rect: egui::Rect) {
     let tl = proj.unproject(rect.left_top().to_vec2());
     let br = proj.unproject(rect.right_bottom().to_vec2());
     let span = (tl.x() - br.x()).abs().max(1e-9);
-    let step = [0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0]
-        .into_iter()
-        .find(|s| span / s < 12.0)
-        .unwrap_or(10.0);
+    let step = [
+        0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0,
+        5.0, 10.0,
+    ]
+    .into_iter()
+    .find(|s| span / s < 12.0)
+    .unwrap_or(10.0);
     let stroke = Stroke::new(1.0, Color32::from_white_alpha(14));
     let (lon0, lon1) = (tl.x().min(br.x()), tl.x().max(br.x()));
     let (lat0, lat1) = (br.y().min(tl.y()), br.y().max(tl.y()));
@@ -135,8 +161,16 @@ pub fn draw_vehicle(p: &egui::Painter, at: Pos2, heading_deg: f32, color: Color3
     let tip = at + dir * 16.0;
     let back = at - dir * 10.0;
     let pts = [tip, back + perp * 10.0, at - dir * 4.0, back - perp * 10.0];
-    p.add(Shape::convex_polygon(vec![pts[0], pts[1], pts[2]], color, Stroke::new(1.0, Color32::BLACK)));
-    p.add(Shape::convex_polygon(vec![pts[0], pts[2], pts[3]], color, Stroke::new(1.0, Color32::BLACK)));
+    p.add(Shape::convex_polygon(
+        vec![pts[0], pts[1], pts[2]],
+        color,
+        Stroke::new(1.0, Color32::BLACK),
+    ));
+    p.add(Shape::convex_polygon(
+        vec![pts[0], pts[2], pts[3]],
+        color,
+        Stroke::new(1.0, Color32::BLACK),
+    ));
     // heading line
     p.line_segment([at, at + dir * 60.0], Stroke::new(1.5, Color32::RED));
 }
@@ -151,15 +185,39 @@ pub fn threat_color(t: crate::backend::ThreatLevel) -> Color32 {
 }
 
 /// Label for an ADS-B target: callsign, relative altitude (+/-) in user units, climb arrow.
-pub fn adsb_label(t: &crate::backend::AdsbTarget, own_alt_amsl: f64, units: &crate::units::Units) -> String {
+pub fn adsb_label(
+    t: &crate::backend::AdsbTarget,
+    own_alt_amsl: f64,
+    units: &crate::units::Units,
+) -> String {
     let rel = t.alt_m - own_alt_amsl;
-    let arrow = if t.vert_speed_mps > 0.5 { "↑" } else if t.vert_speed_mps < -0.5 { "↓" } else { "" };
-    let cs = if t.callsign.trim().is_empty() { format!("{:06X}", t.icao) } else { t.callsign.trim().to_owned() };
-    format!("{cs} {}{}{arrow}", if rel >= 0.0 { "+" } else { "-" }, units.fmt(crate::units::Quantity::Altitude, rel.abs(), 0))
+    let arrow = if t.vert_speed_mps > 0.5 {
+        "↑"
+    } else if t.vert_speed_mps < -0.5 {
+        "↓"
+    } else {
+        ""
+    };
+    let cs = if t.callsign.trim().is_empty() {
+        format!("{:06X}", t.icao)
+    } else {
+        t.callsign.trim().to_owned()
+    };
+    format!(
+        "{cs} {}{}{arrow}",
+        if rel >= 0.0 { "+" } else { "-" },
+        units.fmt(crate::units::Quantity::Altitude, rel.abs(), 0)
+    )
 }
 
 /// Draw ADS-B traffic: aircraft glyph pointing along track, threat colour, label.
-pub fn draw_adsb(p: &egui::Painter, proj: &Projector, targets: &[crate::backend::AdsbTarget], own_alt_amsl: f64, units: &crate::units::Units) {
+pub fn draw_adsb(
+    p: &egui::Painter,
+    proj: &Projector,
+    targets: &[crate::backend::AdsbTarget],
+    own_alt_amsl: f64,
+    units: &crate::units::Units,
+) {
     for t in targets {
         let at = to_screen(proj, t.lat, t.lon);
         if !p.clip_rect().expand(40.0).contains(at) {
@@ -171,27 +229,65 @@ pub fn draw_adsb(p: &egui::Painter, proj: &Projector, targets: &[crate::backend:
         let perp = vec2(-dir.y, dir.x);
         // fuselage, wings, tail
         p.line_segment([at - dir * 9.0, at + dir * 10.0], Stroke::new(2.5, col));
-        p.line_segment([at - perp * 9.0 + dir * 1.0, at + perp * 9.0 + dir * 1.0], Stroke::new(2.5, col));
-        p.line_segment([at - dir * 8.0 - perp * 4.0, at - dir * 8.0 + perp * 4.0], Stroke::new(2.0, col));
+        p.line_segment(
+            [at - perp * 9.0 + dir * 1.0, at + perp * 9.0 + dir * 1.0],
+            Stroke::new(2.5, col),
+        );
+        p.line_segment(
+            [at - dir * 8.0 - perp * 4.0, at - dir * 8.0 + perp * 4.0],
+            Stroke::new(2.0, col),
+        );
         // predicted track 60 s ahead
         let ahead = proj.scale_pixel_per_meter(lat_lon(t.lat, t.lon)) * t.speed_mps * 60.0;
-        p.line_segment([at, at + dir * ahead.min(400.0)], Stroke::new(1.0, col.gamma_multiply(0.5)));
+        p.line_segment(
+            [at, at + dir * ahead.min(400.0)],
+            Stroke::new(1.0, col.gamma_multiply(0.5)),
+        );
         if t.threat == crate::backend::ThreatLevel::High {
             p.circle_stroke(at, 16.0, Stroke::new(2.0, col));
         }
-        p.text(at + vec2(12.0, -12.0), Align2::LEFT_BOTTOM, adsb_label(t, own_alt_amsl, units), FontId::proportional(11.0), col);
+        p.text(
+            at + vec2(12.0, -12.0),
+            Align2::LEFT_BOTTOM,
+            adsb_label(t, own_alt_amsl, units),
+            FontId::proportional(11.0),
+            col,
+        );
     }
 }
 
 pub fn draw_home(p: &egui::Painter, at: Pos2) {
     p.circle_filled(at, 9.0, Color32::from_rgb(0xE0, 0x30, 0x30));
-    p.text(at, Align2::CENTER_CENTER, "H", FontId::proportional(12.0), Color32::WHITE);
+    p.text(
+        at,
+        Align2::CENTER_CENTER,
+        "H",
+        FontId::proportional(12.0),
+        Color32::WHITE,
+    );
 }
 
 pub fn draw_wp(p: &egui::Painter, at: Pos2, label: &str, color: Color32, selected: bool) {
     p.circle_filled(at, 10.0, color);
-    p.circle_stroke(at, 10.0, Stroke::new(if selected { 3.0 } else { 1.5 }, if selected { Color32::YELLOW } else { Color32::BLACK }));
-    p.text(at, Align2::CENTER_CENTER, label, FontId::proportional(11.0), Color32::BLACK);
+    p.circle_stroke(
+        at,
+        10.0,
+        Stroke::new(
+            if selected { 3.0 } else { 1.5 },
+            if selected {
+                Color32::YELLOW
+            } else {
+                Color32::BLACK
+            },
+        ),
+    );
+    p.text(
+        at,
+        Align2::CENTER_CENTER,
+        label,
+        FontId::proportional(11.0),
+        Color32::BLACK,
+    );
 }
 
 pub fn draw_path(p: &egui::Painter, pts: Vec<Pos2>, color: Color32, width: f32) {
@@ -222,6 +318,12 @@ pub fn legend(ui: &mut Ui, at: Pos2, lines: &[(&str, Color32)]) {
     for (i, (t, c)) in lines.iter().enumerate() {
         let y = at.y + 10.0 + i as f32 * 14.0;
         p.circle_filled(pos2(at.x + 10.0, y), 4.0, *c);
-        p.text(pos2(at.x + 20.0, y), Align2::LEFT_CENTER, *t, FontId::proportional(11.0), Color32::WHITE);
+        p.text(
+            pos2(at.x + 20.0, y),
+            Align2::LEFT_CENTER,
+            *t,
+            FontId::proportional(11.0),
+            Color32::WHITE,
+        );
     }
 }

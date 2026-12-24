@@ -48,7 +48,11 @@ struct Dedupe {
 
 impl Dedupe {
     fn new(window: Duration) -> Self {
-        Self { window, seen: HashMap::new(), order: VecDeque::new() }
+        Self {
+            window,
+            seen: HashMap::new(),
+            order: VecDeque::new(),
+        }
     }
     /// True if this key was already seen within the window (and records it otherwise).
     fn is_dup(&mut self, key: u64, now: Instant) -> bool {
@@ -96,14 +100,27 @@ struct Inner {
 impl Inner {
     fn on_vehicle_frame(&self, f: Frame) {
         let now = Instant::now();
-        self.routes.lock().insert((f.header.system_id, f.header.component_id), (f.link_id, now));
-        if self.dedupe_enabled.load(Ordering::Relaxed) && self.dedupe.lock().is_dup(frame_fingerprint(&f.header, &f.msg), now) {
+        self.routes.lock().insert(
+            (f.header.system_id, f.header.component_id),
+            (f.link_id, now),
+        );
+        if self.dedupe_enabled.load(Ordering::Relaxed)
+            && self
+                .dedupe
+                .lock()
+                .is_dup(frame_fingerprint(&f.header, &f.msg), now)
+        {
             *self.duplicates.lock() += 1;
             return;
         }
         // mirror to forward outputs
-        let forwards: Vec<Arc<dyn MavTransport>> =
-            self.links.read().values().filter(|e| e.role == LinkRole::Forward).map(|e| e.transport.clone()).collect();
+        let forwards: Vec<Arc<dyn MavTransport>> = self
+            .links
+            .read()
+            .values()
+            .filter(|e| e.role == LinkRole::Forward)
+            .map(|e| e.transport.clone())
+            .collect();
         for t in forwards {
             let _ = t.send(f.header, &f.msg);
         }
@@ -129,8 +146,11 @@ impl Inner {
         let mut chosen: Vec<Arc<dyn MavTransport>> = Vec::new();
         if let Some(t) = target {
             let routes = self.routes.lock();
-            let mut ids: Vec<u32> =
-                routes.iter().filter(|((s, _), _)| *s == u32::from(t)).map(|(_, (l, _))| *l).collect();
+            let mut ids: Vec<u32> = routes
+                .iter()
+                .filter(|((s, _), _)| *s == u32::from(t))
+                .map(|(_, (l, _))| *l)
+                .collect();
             ids.sort_unstable();
             ids.dedup();
             drop(routes);
@@ -218,41 +238,65 @@ impl LinkManager {
     }
 
     /// Add any transport (memory link, fault injector, ...).
-    pub fn add_transport(&self, transport: Arc<dyn MavTransport>, role: LinkRole) -> Result<u32, LinkError> {
+    pub fn add_transport(
+        &self,
+        transport: Arc<dyn MavTransport>,
+        role: LinkRole,
+    ) -> Result<u32, LinkError> {
         self.insert(transport, None, role)
     }
 
-    fn insert(&self, transport: Arc<dyn MavTransport>, link: Option<Arc<Link>>, role: LinkRole) -> Result<u32, LinkError> {
+    fn insert(
+        &self,
+        transport: Arc<dyn MavTransport>,
+        link: Option<Arc<Link>>,
+        role: LinkRole,
+    ) -> Result<u32, LinkError> {
         let id = transport.link_id();
         if self.inner.links.read().contains_key(&id) {
-            return Err(LinkError::InvalidSpec(format!("link id {id} already managed")));
+            return Err(LinkError::InvalidSpec(format!(
+                "link id {id} already managed"
+            )));
         }
         let rx = transport.subscribe();
         let stop = Arc::new(AtomicBool::new(false));
         let (inner, s2) = (Arc::downgrade(&self.inner), stop.clone());
-        let pump = std::thread::Builder::new().name(format!("linkmgr-{id}")).spawn(move || {
-            while !s2.load(Ordering::SeqCst) {
-                match rx.recv_timeout(Duration::from_millis(50)) {
-                    Ok(mut f) => {
-                        let Some(inner) = inner.upgrade() else { break };
-                        f.link_id = id;
-                        match role {
-                            LinkRole::Vehicle => inner.on_vehicle_frame(f),
-                            LinkRole::Forward => inner.on_forward_frame(f),
+        let pump = std::thread::Builder::new()
+            .name(format!("linkmgr-{id}"))
+            .spawn(move || {
+                while !s2.load(Ordering::SeqCst) {
+                    match rx.recv_timeout(Duration::from_millis(50)) {
+                        Ok(mut f) => {
+                            let Some(inner) = inner.upgrade() else { break };
+                            f.link_id = id;
+                            match role {
+                                LinkRole::Vehicle => inner.on_vehicle_frame(f),
+                                LinkRole::Forward => inner.on_forward_frame(f),
+                            }
                         }
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                     }
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                 }
-            }
-        })?;
-        self.inner.links.write().insert(id, Entry { transport, link, role, pump: Some(pump), stop });
+            })?;
+        self.inner.links.write().insert(
+            id,
+            Entry {
+                transport,
+                link,
+                role,
+                pump: Some(pump),
+                stop,
+            },
+        );
         Ok(id)
     }
 
     /// Remove (and, if it was opened by/added as a `Link` with no other owners, close) a link.
     pub fn remove(&self, id: u32) -> bool {
-        let Some(mut e) = self.inner.links.write().remove(&id) else { return false };
+        let Some(mut e) = self.inner.links.write().remove(&id) else {
+            return false;
+        };
         e.stop.store(true, Ordering::SeqCst);
         if let Some(p) = e.pump.take() {
             let _ = p.join();
@@ -279,7 +323,11 @@ impl LinkManager {
 
     /// The `Link` behind an id, if it was added as one.
     pub fn link(&self, id: u32) -> Option<Arc<Link>> {
-        self.inner.links.read().get(&id).and_then(|e| e.link.clone())
+        self.inner
+            .links
+            .read()
+            .get(&id)
+            .and_then(|e| e.link.clone())
     }
 
     /// Stats of a managed `Link`.
@@ -289,8 +337,13 @@ impl LinkManager {
 
     /// Known (sysid, compid) → link id routes.
     pub fn routes(&self) -> Vec<(u32, u8, u32)> {
-        let mut v: Vec<(u32, u8, u32)> =
-            self.inner.routes.lock().iter().map(|((s, c), (l, _))| (*s, *c, *l)).collect();
+        let mut v: Vec<(u32, u8, u32)> = self
+            .inner
+            .routes
+            .lock()
+            .iter()
+            .map(|((s, c), (l, _))| (*s, *c, *l))
+            .collect();
         v.sort_unstable();
         v
     }
@@ -311,7 +364,13 @@ impl LinkManager {
 
     /// Send on one specific link.
     pub fn send_to(&self, id: u32, header: MavHeader, msg: &MavMsg) -> Result<(), LinkError> {
-        let t = self.inner.links.read().get(&id).map(|e| e.transport.clone()).ok_or(LinkError::Closed)?;
+        let t = self
+            .inner
+            .links
+            .read()
+            .get(&id)
+            .map(|e| e.transport.clone())
+            .ok_or(LinkError::Closed)?;
         t.send(header, msg)
     }
 
@@ -358,10 +417,17 @@ mod tests {
         MavMessage::HEARTBEAT(HEARTBEAT_DATA::default())
     }
     fn cmd(target: u8) -> MavMsg {
-        MavMessage::COMMAND_LONG(COMMAND_LONG_DATA { target_system: target, ..Default::default() })
+        MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            target_system: target,
+            ..Default::default()
+        })
     }
     fn h(sys: u32) -> MavHeader {
-        MavHeader { system_id: sys, component_id: 1, sequence: 0 }
+        MavHeader {
+            system_id: sys,
+            component_id: 1,
+            sequence: 0,
+        }
     }
 
     #[test]
@@ -378,7 +444,10 @@ mod tests {
         lv2.send_with_header(h(2), &hb()).unwrap();
         let a = rx.recv_timeout(T).unwrap();
         let b = rx.recv_timeout(T).unwrap();
-        let mut got = vec![(a.header.system_id, a.link_id), (b.header.system_id, b.link_id)];
+        let mut got = vec![
+            (a.header.system_id, a.link_id),
+            (b.header.system_id, b.link_id),
+        ];
         got.sort_unstable();
         assert_eq!(got, vec![(1, id1), (2, id2)]);
         assert_eq!(m.systems(), vec![1, 2]);
@@ -434,7 +503,8 @@ mod tests {
         let m = LinkManager::new();
         let (veh_gcs_end, veh) = link_pair(LinkConfig::default(), LinkConfig::default()).unwrap();
         let (fwd_end, other_gcs) = link_pair(LinkConfig::default(), LinkConfig::default()).unwrap();
-        m.add_link(Arc::new(veh_gcs_end), LinkRole::Vehicle).unwrap();
+        m.add_link(Arc::new(veh_gcs_end), LinkRole::Vehicle)
+            .unwrap();
         let fid = m.add_link(Arc::new(fwd_end), LinkRole::Forward).unwrap();
         assert_eq!(m.role(fid), Some(LinkRole::Forward));
         let other_rx = other_gcs.subscribe();
@@ -457,8 +527,14 @@ mod tests {
         let a = Arc::new(a);
         m.add_transport(a.clone(), LinkRole::Vehicle).unwrap();
         assert!(m.add_transport(a, LinkRole::Vehicle).is_err());
-        assert_eq!(frame_fingerprint(&h(1), &hb()), frame_fingerprint(&h(1), &hb()));
-        assert_ne!(frame_fingerprint(&h(1), &hb()), frame_fingerprint(&h(2), &hb()));
+        assert_eq!(
+            frame_fingerprint(&h(1), &hb()),
+            frame_fingerprint(&h(1), &hb())
+        );
+        assert_ne!(
+            frame_fingerprint(&h(1), &hb()),
+            frame_fingerprint(&h(2), &hb())
+        );
         let mut d = Dedupe::new(Duration::from_millis(10));
         let t = Instant::now();
         assert!(!d.is_dup(1, t));
@@ -469,9 +545,23 @@ mod tests {
     #[test]
     fn open_via_spec() {
         let m = LinkManager::new();
-        let port = std::net::UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let id = m.open(format!("udp:127.0.0.1:{port}").parse().unwrap(), LinkConfig::default()).unwrap();
-        let fid = m.open_forward(format!("udpout:127.0.0.1:{port}").parse().unwrap(), LinkConfig::default()).unwrap();
+        let port = std::net::UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let id = m
+            .open(
+                format!("udp:127.0.0.1:{port}").parse().unwrap(),
+                LinkConfig::default(),
+            )
+            .unwrap();
+        let fid = m
+            .open_forward(
+                format!("udpout:127.0.0.1:{port}").parse().unwrap(),
+                LinkConfig::default(),
+            )
+            .unwrap();
         assert!(m.stats(id).unwrap().connected);
         assert_ne!(id, fid);
     }

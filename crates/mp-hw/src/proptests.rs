@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use proptest::prelude::*;
 
-use crate::adsb::{parse_sbs_line, AdsbFeed, SbsFeed};
+use crate::adsb::{AdsbFeed, SbsFeed, parse_sbs_line};
 use crate::dronecan::{CanFrame, GetNodeInfoResponse, NodeStatus, Reassembler, signature_for};
 use crate::fakes::{FakeBootloader, FakeSikModem};
 use crate::firmware::{ihex::parse_hex, load_firmware_bytes, parse_apj, parse_manifest};

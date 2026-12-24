@@ -18,7 +18,7 @@ use crossbeam_channel::{Receiver, Sender};
 use mavlink::{MavHeader, MavlinkVersion};
 use parking_lot::Mutex;
 
-use crate::framing::{DecodedFrame, Decoder, DecoderStats, SigningConfig, Signer, encode_frame};
+use crate::framing::{DecodedFrame, Decoder, DecoderStats, Signer, SigningConfig, encode_frame};
 use crate::spec::{AUTO_BAUDS, ConnectionSpec};
 use crate::stats::{LinkStats, StatsTracker};
 use crate::tlog::{TlogReader, TlogWriter};
@@ -135,7 +135,10 @@ impl Shared {
         let mut t = self.tlog.lock();
         if let Some(w) = t.as_mut() {
             if let Err(e) = w.write_now(bytes) {
-                log::warn!("link {}: tlog write failed, stopping recording: {e}", self.id);
+                log::warn!(
+                    "link {}: tlog write failed, stopping recording: {e}",
+                    self.id
+                );
                 *t = None;
             }
         }
@@ -169,10 +172,26 @@ impl Shared {
             }
         }
         let is_hb = f.msg_id == 0;
-        self.stats.lock().on_rx_packet(now, f.header.system_id, f.header.component_id, f.header.sequence, is_hb);
+        self.stats.lock().on_rx_packet(
+            now,
+            f.header.system_id,
+            f.header.component_id,
+            f.header.sequence,
+            is_hb,
+        );
         self.record(&f.raw);
-        self.publish_raw(RawPacket { bytes: f.raw, time: now, link_id: self.id, incoming: true });
-        self.frames.publish(Frame { header: f.header, msg: f.msg, link_id: self.id, rx_time: now });
+        self.publish_raw(RawPacket {
+            bytes: f.raw,
+            time: now,
+            link_id: self.id,
+            incoming: true,
+        });
+        self.frames.publish(Frame {
+            header: f.header,
+            msg: f.msg,
+            link_id: self.id,
+            rx_time: now,
+        });
     }
 
     fn next_seq(&self) -> u8 {
@@ -201,7 +220,10 @@ impl Writer for SerialWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         match self.0.lock().as_mut() {
             Some(p) => p.write_all(bytes),
-            None => Err(io::Error::new(io::ErrorKind::NotConnected, "serial port not open yet")),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "serial port not open yet",
+            )),
         }
     }
 }
@@ -219,7 +241,10 @@ impl Writer for UdpServerWriter {
         let mut peers = self.peers.lock();
         peers.retain(|_, t| now.saturating_duration_since(*t) < self.timeout);
         if peers.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "no UDP peer heard yet"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "no UDP peer heard yet",
+            ));
         }
         let mut last = Ok(());
         for addr in peers.keys() {
@@ -256,7 +281,10 @@ impl Writer for TcpClientWriter {
                 }
                 r
             }
-            None => Err(io::Error::new(io::ErrorKind::NotConnected, "tcp not connected")),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "tcp not connected",
+            )),
         }
     }
 }
@@ -267,7 +295,10 @@ impl Writer for TcpServerWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         let mut clients = self.0.lock();
         if clients.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::NotConnected, "no tcp clients"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "no tcp clients",
+            ));
         }
         clients.retain_mut(|(_, s)| s.write_all(bytes).is_ok());
         Ok(())
@@ -284,7 +315,9 @@ impl Writer for NullWriter {
 struct ChannelWriter(Sender<Vec<u8>>);
 impl Writer for ChannelWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.0.send(bytes.to_vec()).map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "peer gone"))
+        self.0
+            .send(bytes.to_vec())
+            .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "peer gone"))
     }
 }
 
@@ -356,7 +389,11 @@ impl PlaybackControl {
     }
     /// Jump to a fraction 0..=1 of the log's duration.
     pub fn seek_fraction(&self, frac: f64) {
-        let f = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
+        let f = if frac.is_finite() {
+            frac.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let (start, end) = self.time_range();
         self.seek_time_us(start + ((end - start) as f64 * f) as u64);
     }
@@ -387,7 +424,11 @@ impl PlaybackControl {
     /// Timestamp (µs since epoch) of the next record to be played, or the last one when finished.
     pub fn position_time_us(&self) -> u64 {
         let pos = self.position();
-        self.entries.get(pos).or(self.entries.last()).map(|e| e.0).unwrap_or(0)
+        self.entries
+            .get(pos)
+            .or(self.entries.last())
+            .map(|e| e.0)
+            .unwrap_or(0)
     }
     /// Reached the end of the log.
     pub fn is_finished(&self) -> bool {
@@ -396,7 +437,11 @@ impl PlaybackControl {
 }
 
 fn sanitize_speed(s: f32) -> f32 {
-    if s.is_finite() && s > 0.0 { s.clamp(0.01, 1000.0) } else { 1.0 }
+    if s.is_finite() && s > 0.0 {
+        s.clamp(0.01, 1000.0)
+    } else {
+        1.0
+    }
 }
 
 type PeerCount = Arc<dyn Fn() -> usize + Send + Sync>;
@@ -414,16 +459,25 @@ pub struct Link {
 
 impl std::fmt::Debug for Link {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Link").field("id", &self.shared.id).field("spec", &self.spec).finish()
+        f.debug_struct("Link")
+            .field("id", &self.shared.id)
+            .field("spec", &self.spec)
+            .finish()
     }
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>, LinkError> {
-    std::thread::Builder::new().name(name.to_string()).spawn(f).map_err(LinkError::Io)
+    std::thread::Builder::new()
+        .name(name.to_string())
+        .spawn(f)
+        .map_err(LinkError::Io)
 }
 
 fn is_timeout(e: &io::Error) -> bool {
-    matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted)
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+    )
 }
 
 struct Parts {
@@ -438,10 +492,18 @@ impl Link {
     /// `cfg.connect_timeout` for the first connection. Serial autodetect runs on the worker thread.
     /// Call from a background thread if the UI must never wait.
     pub fn open(spec: ConnectionSpec, cfg: LinkConfig) -> Result<Link, LinkError> {
-        let id = if cfg.link_id == 0 { next_link_id() } else { cfg.link_id };
+        let id = if cfg.link_id == 0 {
+            next_link_id()
+        } else {
+            cfg.link_id
+        };
         let shared = Arc::new(Shared::new(id, cfg.clone()));
-        let mut parts =
-            Parts { threads: Vec::new(), dyn_threads: Arc::default(), playback: None, peer_count: Arc::new(|| 1) };
+        let mut parts = Parts {
+            threads: Vec::new(),
+            dyn_threads: Arc::default(),
+            playback: None,
+            peer_count: Arc::new(|| 1),
+        };
         let writer = match Self::start_io(&spec, &cfg, &shared, &mut parts) {
             Ok(w) => w,
             Err(e) => {
@@ -464,7 +526,9 @@ impl Link {
         Ok(match spec {
             ConnectionSpec::Serial { port, baud } => {
                 let p = open_serial(port, *baud)?;
-                let reader = p.try_clone().map_err(|e| LinkError::Serial(e.to_string()))?;
+                let reader = p
+                    .try_clone()
+                    .map_err(|e| LinkError::Serial(e.to_string()))?;
                 let slot: SerialSlot = Arc::new(Mutex::new(Some(p)));
                 {
                     let mut st = shared.stats.lock();
@@ -472,13 +536,17 @@ impl Link {
                     st.set_connected(true);
                 }
                 let sh = shared.clone();
-                parts.threads.push(spawn("mav-serial-rx", move || serial_reader(sh, reader, Vec::new()))?);
+                parts.threads.push(spawn("mav-serial-rx", move || {
+                    serial_reader(sh, reader, Vec::new())
+                })?);
                 Box::new(SerialWriter(slot))
             }
             ConnectionSpec::SerialAuto { port } => {
                 let slot: SerialSlot = Arc::new(Mutex::new(None));
                 let (sh, port, sl) = (shared.clone(), port.clone(), slot.clone());
-                parts.threads.push(spawn("mav-serial-auto", move || serial_auto(sh, port, sl))?);
+                parts
+                    .threads
+                    .push(spawn("mav-serial-auto", move || serial_auto(sh, port, sl))?);
                 Box::new(SerialWriter(slot))
             }
             ConnectionSpec::UdpServer { bind } => {
@@ -487,10 +555,16 @@ impl Link {
                 let peers: PeerMap = Arc::default();
                 shared.stats.lock().set_connected(true);
                 let (sh, s2, p2) = (shared.clone(), sock.clone(), peers.clone());
-                parts.threads.push(spawn("mav-udp-rx", move || udp_reader(sh, s2, Some(p2)))?);
+                parts
+                    .threads
+                    .push(spawn("mav-udp-rx", move || udp_reader(sh, s2, Some(p2)))?);
                 let p3 = peers.clone();
                 parts.peer_count = Arc::new(move || p3.lock().len());
-                Box::new(UdpServerWriter { sock, peers, timeout: cfg.udp_peer_timeout })
+                Box::new(UdpServerWriter {
+                    sock,
+                    peers,
+                    timeout: cfg.udp_peer_timeout,
+                })
             }
             ConnectionSpec::UdpClient { remote } => {
                 let local = if remote.is_ipv4() {
@@ -502,8 +576,13 @@ impl Link {
                 sock.set_read_timeout(Some(POLL))?;
                 shared.stats.lock().set_connected(true);
                 let (sh, s2) = (shared.clone(), sock.clone());
-                parts.threads.push(spawn("mav-udpout-rx", move || udp_reader(sh, s2, None))?);
-                Box::new(UdpClientWriter { sock, remote: *remote })
+                parts
+                    .threads
+                    .push(spawn("mav-udpout-rx", move || udp_reader(sh, s2, None))?);
+                Box::new(UdpClientWriter {
+                    sock,
+                    remote: *remote,
+                })
             }
             ConnectionSpec::TcpClient { remote } => {
                 let stream = TcpStream::connect_timeout(remote, cfg.connect_timeout)?;
@@ -511,7 +590,9 @@ impl Link {
                 let slot: TcpSlot = Arc::new(Mutex::new(Some(stream.try_clone()?)));
                 shared.stats.lock().set_connected(true);
                 let (sh, sl, remote) = (shared.clone(), slot.clone(), *remote);
-                parts.threads.push(spawn("mav-tcp-rx", move || tcp_client_reader(sh, stream, sl, remote))?);
+                parts.threads.push(spawn("mav-tcp-rx", move || {
+                    tcp_client_reader(sh, stream, sl, remote)
+                })?);
                 Box::new(TcpClientWriter(slot))
             }
             ConnectionSpec::TcpServer { bind } => {
@@ -520,7 +601,9 @@ impl Link {
                 let clients: TcpClients = Arc::default();
                 shared.stats.lock().set_connected(true);
                 let (sh, cl, dt) = (shared.clone(), clients.clone(), parts.dyn_threads.clone());
-                parts.threads.push(spawn("mav-tcp-accept", move || tcp_acceptor(sh, listener, cl, dt))?);
+                parts.threads.push(spawn("mav-tcp-accept", move || {
+                    tcp_acceptor(sh, listener, cl, dt)
+                })?);
                 let c2 = clients.clone();
                 parts.peer_count = Arc::new(move || c2.lock().len());
                 Box::new(TcpServerWriter(clients))
@@ -530,7 +613,9 @@ impl Link {
                 let ctl = PlaybackControl::new(entries, *speed);
                 shared.stats.lock().set_connected(true);
                 let (sh, c2) = (shared.clone(), ctl.clone());
-                parts.threads.push(spawn("mav-tlog-play", move || playback_thread(sh, c2))?);
+                parts
+                    .threads
+                    .push(spawn("mav-tlog-play", move || playback_thread(sh, c2))?);
                 parts.playback = Some(ctl);
                 Box::new(NullWriter)
             }
@@ -617,7 +702,9 @@ impl Link {
             incoming: false,
         });
         let tx = self.tx.lock();
-        let Some(tx) = tx.as_ref() else { return Err(LinkError::Closed) };
+        let Some(tx) = tx.as_ref() else {
+            return Err(LinkError::Closed);
+        };
         match tx.try_send(bytes) {
             Ok(()) => Ok(()),
             Err(crossbeam_channel::TrySendError::Full(_)) => {
@@ -679,7 +766,11 @@ impl Link {
 
     /// Current signing configuration.
     pub fn signing(&self) -> Option<SigningConfig> {
-        self.shared.signer.lock().as_ref().map(|s| s.config().clone())
+        self.shared
+            .signer
+            .lock()
+            .as_ref()
+            .map(|s| s.config().clone())
     }
 
     /// Start recording every frame in both directions to a Mission Planner tlog.
@@ -766,8 +857,16 @@ pub fn link_pair(cfg_a: LinkConfig, cfg_b: LinkConfig) -> Result<(Link, Link), L
     Ok((a, b))
 }
 
-fn channel_link(cfg: LinkConfig, tx: Sender<Vec<u8>>, rx: Receiver<Vec<u8>>) -> Result<Link, LinkError> {
-    let id = if cfg.link_id == 0 { next_link_id() } else { cfg.link_id };
+fn channel_link(
+    cfg: LinkConfig,
+    tx: Sender<Vec<u8>>,
+    rx: Receiver<Vec<u8>>,
+) -> Result<Link, LinkError> {
+    let id = if cfg.link_id == 0 {
+        next_link_id()
+    } else {
+        cfg.link_id
+    };
     let shared = Arc::new(Shared::new(id, cfg));
     shared.stats.lock().set_connected(true);
     let sh = shared.clone();
@@ -781,12 +880,20 @@ fn channel_link(cfg: LinkConfig, tx: Sender<Vec<u8>>, rx: Receiver<Vec<u8>>) -> 
             }
         }
     })?;
-    let parts = Parts { threads: vec![t], dyn_threads: Arc::default(), playback: None, peer_count: Arc::new(|| 1) };
+    let parts = Parts {
+        threads: vec![t],
+        dyn_threads: Arc::default(),
+        playback: None,
+        peer_count: Arc::new(|| 1),
+    };
     Link::finish(shared, None, Box::new(ChannelWriter(tx)), parts)
 }
 
 fn open_serial(port: &str, baud: u32) -> Result<Box<dyn serialport::SerialPort>, LinkError> {
-    serialport::new(port, baud).timeout(POLL).open().map_err(|e| LinkError::Serial(format!("{port}: {e}")))
+    serialport::new(port, baud)
+        .timeout(POLL)
+        .open()
+        .map_err(|e| LinkError::Serial(format!("{port}: {e}")))
 }
 
 fn serial_reader(sh: Arc<Shared>, mut port: Box<dyn serialport::SerialPort>, initial: Vec<u8>) {
@@ -812,7 +919,11 @@ fn serial_reader(sh: Arc<Shared>, mut port: Box<dyn serialport::SerialPort>, ini
 /// Listen on `port` at each baud in `bauds` until a valid HEARTBEAT arrives; returns the baud and the bytes
 /// read at that baud (so the caller can decode them). Blocks up to `per_baud × bauds.len()` — call it from a
 /// worker thread.
-pub fn detect_baud(port: &str, bauds: &[u32], per_baud: Duration) -> Result<(u32, Vec<u8>), LinkError> {
+pub fn detect_baud(
+    port: &str,
+    bauds: &[u32],
+    per_baud: Duration,
+) -> Result<(u32, Vec<u8>), LinkError> {
     detect_baud_until(port, bauds, per_baud, &AtomicBool::new(false))
 }
 
@@ -970,7 +1081,12 @@ fn tcp_client_reader(sh: Arc<Shared>, mut stream: TcpStream, slot: TcpSlot, remo
     }
 }
 
-fn tcp_acceptor(sh: Arc<Shared>, listener: TcpListener, clients: TcpClients, threads: Arc<Mutex<Vec<JoinHandle<()>>>>) {
+fn tcp_acceptor(
+    sh: Arc<Shared>,
+    listener: TcpListener,
+    clients: TcpClients,
+    threads: Arc<Mutex<Vec<JoinHandle<()>>>>,
+) {
     let mut next_id = 0u64;
     while !sh.is_closed() {
         match listener.accept() {
@@ -984,11 +1100,13 @@ fn tcp_acceptor(sh: Arc<Shared>, listener: TcpListener, clients: TcpClients, thr
                 log::info!("link {}: tcp client {addr} connected", sh.id);
                 let (sh2, cl2) = (sh.clone(), clients.clone());
                 let mut stream = stream;
-                let h = std::thread::Builder::new().name("mav-tcp-client".into()).spawn(move || {
-                    let mut dec = Decoder::new();
-                    tcp_read_loop(&sh2, &mut stream, &mut dec);
-                    cl2.lock().retain(|(id, _)| *id != cid);
-                });
+                let h = std::thread::Builder::new()
+                    .name("mav-tcp-client".into())
+                    .spawn(move || {
+                        let mut dec = Decoder::new();
+                        tcp_read_loop(&sh2, &mut stream, &mut dec);
+                        cl2.lock().retain(|(id, _)| *id != cid);
+                    });
                 match h {
                     Ok(h) => {
                         let mut t = threads.lock();
@@ -1068,10 +1186,17 @@ mod tests {
     use mavlink::dialects::ardupilotmega::*;
 
     fn hb() -> MavMsg {
-        MavMessage::HEARTBEAT(HEARTBEAT_DATA { mavtype: MavType::MAV_TYPE_QUADROTOR, ..Default::default() })
+        MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            ..Default::default()
+        })
     }
     fn vh() -> MavHeader {
-        MavHeader { system_id: 1, component_id: 1, sequence: 0 }
+        MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: 0,
+        }
     }
     const T: Duration = Duration::from_secs(3);
 
@@ -1090,8 +1215,15 @@ mod tests {
 
     #[test]
     fn memory_link_pair_full_stack() {
-        let (a, b) = link_pair(LinkConfig::default(), LinkConfig { gcs_sysid: 1, gcs_compid: 1, ..Default::default() })
-            .unwrap();
+        let (a, b) = link_pair(
+            LinkConfig::default(),
+            LinkConfig {
+                gcs_sysid: 1,
+                gcs_compid: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let rb = b.subscribe();
         let raw = b.subscribe_raw();
         for _ in 0..3 {
@@ -1121,8 +1253,14 @@ mod tests {
     fn signing_enforced_over_link() {
         let key = SigningConfig::from_passphrase("pw", 0);
         let (a, b) = link_pair(
-            LinkConfig { signing: Some(key.clone()), ..Default::default() },
-            LinkConfig { signing: Some(key.clone()), ..Default::default() },
+            LinkConfig {
+                signing: Some(key.clone()),
+                ..Default::default()
+            },
+            LinkConfig {
+                signing: Some(key.clone()),
+                ..Default::default()
+            },
         )
         .unwrap();
         let rb = b.subscribe();
@@ -1151,7 +1289,16 @@ mod tests {
         let (a, b) = link_pair(LinkConfig::default(), LinkConfig::default()).unwrap();
         let rb = b.subscribe();
         for seq in [0u8, 1, 5, 6] {
-            let bytes = encode_frame(MavHeader { system_id: 9, component_id: 1, sequence: seq }, &hb(), MavlinkVersion::V2, None);
+            let bytes = encode_frame(
+                MavHeader {
+                    system_id: 9,
+                    component_id: 1,
+                    sequence: seq,
+                },
+                &hb(),
+                MavlinkVersion::V2,
+                None,
+            );
             a.send_raw(bytes).unwrap();
         }
         for _ in 0..4 {
@@ -1165,8 +1312,16 @@ mod tests {
     #[test]
     fn udp_pair_heartbeat_exchange() {
         let port = free_udp_port();
-        let server = Link::open(format!("udp:127.0.0.1:{port}").parse().unwrap(), LinkConfig::default()).unwrap();
-        let client = Link::open(format!("udpout:127.0.0.1:{port}").parse().unwrap(), LinkConfig::default()).unwrap();
+        let server = Link::open(
+            format!("udp:127.0.0.1:{port}").parse().unwrap(),
+            LinkConfig::default(),
+        )
+        .unwrap();
+        let client = Link::open(
+            format!("udpout:127.0.0.1:{port}").parse().unwrap(),
+            LinkConfig::default(),
+        )
+        .unwrap();
         let rs = server.subscribe();
         let rc = client.subscribe();
         // server can't send before hearing a peer
@@ -1184,10 +1339,18 @@ mod tests {
     }
 
     fn free_udp_port() -> u16 {
-        UdpSocket::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+        UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
     }
     fn free_tcp_port() -> u16 {
-        TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+        TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
     }
 
     #[test]
@@ -1195,7 +1358,10 @@ mod tests {
         let port = free_tcp_port();
         let spec: ConnectionSpec = format!("tcpin:127.0.0.1:{port}").parse().unwrap();
         let server = Link::open(spec.clone(), LinkConfig::default()).unwrap();
-        let cfg = LinkConfig { reconnect_interval: Duration::from_millis(100), ..Default::default() };
+        let cfg = LinkConfig {
+            reconnect_interval: Duration::from_millis(100),
+            ..Default::default()
+        };
         let client = Link::open(format!("tcp:127.0.0.1:{port}").parse().unwrap(), cfg).unwrap();
         let rs = server.subscribe();
         let rc = client.subscribe();
@@ -1235,15 +1401,33 @@ mod tests {
         let port = free_tcp_port();
         let r = Link::open(
             format!("tcp:127.0.0.1:{port}").parse().unwrap(),
-            LinkConfig { connect_timeout: Duration::from_millis(300), ..Default::default() },
+            LinkConfig {
+                connect_timeout: Duration::from_millis(300),
+                ..Default::default()
+            },
         );
         assert!(r.is_err());
     }
 
     #[test]
     fn serial_open_failure_is_error_and_auto_is_lazy() {
-        assert!(Link::open(ConnectionSpec::Serial { port: "/nonexistent/port".into(), baud: 57600 }, LinkConfig::default()).is_err());
-        let l = Link::open(ConnectionSpec::SerialAuto { port: "/nonexistent/port".into() }, LinkConfig::default()).unwrap();
+        assert!(
+            Link::open(
+                ConnectionSpec::Serial {
+                    port: "/nonexistent/port".into(),
+                    baud: 57600
+                },
+                LinkConfig::default()
+            )
+            .is_err()
+        );
+        let l = Link::open(
+            ConnectionSpec::SerialAuto {
+                port: "/nonexistent/port".into(),
+            },
+            LinkConfig::default(),
+        )
+        .unwrap();
         assert!(!l.stats().connected);
         assert!(l.send(&hb()).is_ok()); // queued; dropped by the writer since no port
         l.close();
@@ -1268,7 +1452,14 @@ mod tests {
         assert_eq!(b.stop_tlog(), Some(21));
         assert_eq!(b.stop_tlog(), None);
 
-        let play = Link::open(ConnectionSpec::TlogPlayback { path: path.clone(), speed: 100.0 }, LinkConfig::default()).unwrap();
+        let play = Link::open(
+            ConnectionSpec::TlogPlayback {
+                path: path.clone(),
+                speed: 100.0,
+            },
+            LinkConfig::default(),
+        )
+        .unwrap();
         let ctl = play.playback().unwrap().clone();
         assert_eq!(ctl.len(), 21);
         assert!(!ctl.is_empty());
@@ -1332,8 +1523,14 @@ mod tests {
     fn tx_queue_full_returns_timeout() {
         let port = free_udp_port();
         // UDP server with no peers: writer drops; with a queue of 1 and a burst we may see Timeout
-        let l = Link::open(format!("udp:127.0.0.1:{port}").parse().unwrap(), LinkConfig { tx_queue: 1, ..Default::default() })
-            .unwrap();
+        let l = Link::open(
+            format!("udp:127.0.0.1:{port}").parse().unwrap(),
+            LinkConfig {
+                tx_queue: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let mut saw_timeout = false;
         for _ in 0..10_000 {
             if matches!(l.send(&hb()), Err(LinkError::Timeout)) {

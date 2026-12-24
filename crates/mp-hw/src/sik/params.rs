@@ -39,41 +39,146 @@ pub const TX_POWERS: &[i64] = &[0, 1, 2, 5, 8, 11, 14, 17, 20, 21, 24, 27, 30];
 
 /// Metadata for the registers of SiK / RFD900 firmware.
 pub const PARAM_META: &[ParamMeta] = &[
-    ParamMeta { name: "FORMAT", description: "EEPROM format version", kind: ParamKind::ReadOnly },
-    ParamMeta { name: "SERIAL_SPEED", description: "Serial baud rate / 1000 (57 = 57600)", kind: ParamKind::Options(SERIAL_SPEEDS) },
-    ParamMeta { name: "AIR_SPEED", description: "Air data rate in kbps", kind: ParamKind::Options(AIR_SPEEDS) },
-    ParamMeta { name: "NETID", description: "Network id; both radios must match", kind: ParamKind::Range(0, 499) },
-    ParamMeta { name: "TXPOWER", description: "Transmit power in dBm", kind: ParamKind::Options(TX_POWERS) },
-    ParamMeta { name: "ECC", description: "Golay error correcting code (halves throughput)", kind: ParamKind::Bool },
-    ParamMeta { name: "MAVLINK", description: "0 raw, 1 MAVLink framing, 2 low-latency MAVLink", kind: ParamKind::Range(0, 2) },
-    ParamMeta { name: "OPPRESEND", description: "Opportunistic resend", kind: ParamKind::Bool },
-    ParamMeta { name: "MIN_FREQ", description: "Minimum frequency in kHz", kind: ParamKind::Range(400_000, 1_000_000) },
-    ParamMeta { name: "MAX_FREQ", description: "Maximum frequency in kHz", kind: ParamKind::Range(400_000, 1_000_000) },
-    ParamMeta { name: "NUM_CHANNELS", description: "Number of frequency hopping channels", kind: ParamKind::Range(1, 50) },
-    ParamMeta { name: "DUTY_CYCLE", description: "Maximum transmit duty cycle %", kind: ParamKind::Range(10, 100) },
-    ParamMeta { name: "LBT_RSSI", description: "Listen-before-talk RSSI threshold (0 = off)", kind: ParamKind::Range(0, 220) },
-    ParamMeta { name: "MANCHESTER", description: "Manchester encoding", kind: ParamKind::Bool },
-    ParamMeta { name: "RTSCTS", description: "Hardware flow control", kind: ParamKind::Bool },
-    ParamMeta { name: "MAX_WINDOW", description: "Maximum transmit window in ms", kind: ParamKind::Range(20, 400) },
-    ParamMeta { name: "ENCRYPTION_LEVEL", description: "AES encryption (0 off)", kind: ParamKind::Range(0, 3) },
-    ParamMeta { name: "GPI1_1R/CIN", description: "GPIO input 1 as R/C input", kind: ParamKind::Bool },
-    ParamMeta { name: "GPO1_1R/COUT", description: "GPIO output 1 as R/C output", kind: ParamKind::Bool },
-    ParamMeta { name: "ANT_MODE", description: "Antenna diversity mode", kind: ParamKind::Range(0, 3) },
-    ParamMeta { name: "RSSI_IN_DBM", description: "Report RSSI in dBm", kind: ParamKind::Bool },
-    ParamMeta { name: "NODEID", description: "Multipoint node id", kind: ParamKind::Range(0, 29) },
-    ParamMeta { name: "NODEDESTINATION", description: "Multipoint destination node", kind: ParamKind::Range(0, 65535) },
-    ParamMeta { name: "SYNCANY", description: "Multipoint sync to any node", kind: ParamKind::Bool },
-    ParamMeta { name: "NODECOUNT", description: "Multipoint node count", kind: ParamKind::Range(2, 30) },
+    ParamMeta {
+        name: "FORMAT",
+        description: "EEPROM format version",
+        kind: ParamKind::ReadOnly,
+    },
+    ParamMeta {
+        name: "SERIAL_SPEED",
+        description: "Serial baud rate / 1000 (57 = 57600)",
+        kind: ParamKind::Options(SERIAL_SPEEDS),
+    },
+    ParamMeta {
+        name: "AIR_SPEED",
+        description: "Air data rate in kbps",
+        kind: ParamKind::Options(AIR_SPEEDS),
+    },
+    ParamMeta {
+        name: "NETID",
+        description: "Network id; both radios must match",
+        kind: ParamKind::Range(0, 499),
+    },
+    ParamMeta {
+        name: "TXPOWER",
+        description: "Transmit power in dBm",
+        kind: ParamKind::Options(TX_POWERS),
+    },
+    ParamMeta {
+        name: "ECC",
+        description: "Golay error correcting code (halves throughput)",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "MAVLINK",
+        description: "0 raw, 1 MAVLink framing, 2 low-latency MAVLink",
+        kind: ParamKind::Range(0, 2),
+    },
+    ParamMeta {
+        name: "OPPRESEND",
+        description: "Opportunistic resend",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "MIN_FREQ",
+        description: "Minimum frequency in kHz",
+        kind: ParamKind::Range(400_000, 1_000_000),
+    },
+    ParamMeta {
+        name: "MAX_FREQ",
+        description: "Maximum frequency in kHz",
+        kind: ParamKind::Range(400_000, 1_000_000),
+    },
+    ParamMeta {
+        name: "NUM_CHANNELS",
+        description: "Number of frequency hopping channels",
+        kind: ParamKind::Range(1, 50),
+    },
+    ParamMeta {
+        name: "DUTY_CYCLE",
+        description: "Maximum transmit duty cycle %",
+        kind: ParamKind::Range(10, 100),
+    },
+    ParamMeta {
+        name: "LBT_RSSI",
+        description: "Listen-before-talk RSSI threshold (0 = off)",
+        kind: ParamKind::Range(0, 220),
+    },
+    ParamMeta {
+        name: "MANCHESTER",
+        description: "Manchester encoding",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "RTSCTS",
+        description: "Hardware flow control",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "MAX_WINDOW",
+        description: "Maximum transmit window in ms",
+        kind: ParamKind::Range(20, 400),
+    },
+    ParamMeta {
+        name: "ENCRYPTION_LEVEL",
+        description: "AES encryption (0 off)",
+        kind: ParamKind::Range(0, 3),
+    },
+    ParamMeta {
+        name: "GPI1_1R/CIN",
+        description: "GPIO input 1 as R/C input",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "GPO1_1R/COUT",
+        description: "GPIO output 1 as R/C output",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "ANT_MODE",
+        description: "Antenna diversity mode",
+        kind: ParamKind::Range(0, 3),
+    },
+    ParamMeta {
+        name: "RSSI_IN_DBM",
+        description: "Report RSSI in dBm",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "NODEID",
+        description: "Multipoint node id",
+        kind: ParamKind::Range(0, 29),
+    },
+    ParamMeta {
+        name: "NODEDESTINATION",
+        description: "Multipoint destination node",
+        kind: ParamKind::Range(0, 65535),
+    },
+    ParamMeta {
+        name: "SYNCANY",
+        description: "Multipoint sync to any node",
+        kind: ParamKind::Bool,
+    },
+    ParamMeta {
+        name: "NODECOUNT",
+        description: "Multipoint node count",
+        kind: ParamKind::Range(2, 30),
+    },
 ];
 
 /// Metadata for a register name, if known.
 pub fn param_meta(name: &str) -> Option<&'static ParamMeta> {
-    PARAM_META.iter().find(|m| m.name.eq_ignore_ascii_case(name))
+    PARAM_META
+        .iter()
+        .find(|m| m.name.eq_ignore_ascii_case(name))
 }
 
 /// Check a value for a register; unknown registers accept any value.
 pub fn validate(name: &str, value: i64) -> Result<(), SikError> {
-    let bad = || SikError::InvalidValue { name: name.to_string(), value };
+    let bad = || SikError::InvalidValue {
+        name: name.to_string(),
+        value,
+    };
     match param_meta(name).map(|m| m.kind) {
         None => Ok(()),
         Some(ParamKind::ReadOnly) => Err(SikError::ReadOnly(name.to_string())),
@@ -107,9 +212,17 @@ pub fn parse_param_line(line: &str) -> Option<SikParam> {
     if name.is_empty() || name.contains(char::is_whitespace) {
         return None;
     }
-    let digits: String = value.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let digits: String = value
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
     let value: i64 = digits.parse().ok()?;
-    Some(SikParam { reg, name: name.to_string(), value })
+    Some(SikParam {
+        reg,
+        name: name.to_string(),
+        value,
+    })
 }
 
 impl SikParams {
@@ -122,7 +235,9 @@ impl SikParams {
     }
 
     pub fn get(&self, name: &str) -> Option<&SikParam> {
-        self.params.iter().find(|p| p.name.eq_ignore_ascii_case(name))
+        self.params
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
     }
 
     pub fn value(&self, name: &str) -> Option<i64> {
@@ -136,7 +251,11 @@ impl SikParams {
     /// Set a value after validation.
     pub fn set(&mut self, name: &str, value: i64) -> Result<(), SikError> {
         validate(name, value)?;
-        let p = self.params.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)).ok_or_else(|| SikError::UnknownParam(name.to_string()))?;
+        let p = self
+            .params
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| SikError::UnknownParam(name.to_string()))?;
         p.value = value;
         Ok(())
     }
@@ -146,19 +265,40 @@ impl SikParams {
         desired
             .params
             .iter()
-            .filter(|d| !matches!(param_meta(&d.name).map(|m| m.kind), Some(ParamKind::ReadOnly)))
+            .filter(|d| {
+                !matches!(
+                    param_meta(&d.name).map(|m| m.kind),
+                    Some(ParamKind::ReadOnly)
+                )
+            })
             .filter(|d| self.get(&d.name).is_some_and(|cur| cur.value != d.value))
-            .filter_map(|d| self.get(&d.name).map(|cur| SikParam { reg: cur.reg, name: cur.name.clone(), value: d.value }))
+            .filter_map(|d| {
+                self.get(&d.name).map(|cur| SikParam {
+                    reg: cur.reg,
+                    name: cur.name.clone(),
+                    value: d.value,
+                })
+            })
             .collect()
     }
 
     /// Settings that must match on both ends of a link for it to work.
     pub fn link_mismatches(&self, other: &SikParams) -> Vec<String> {
-        ["NETID", "AIR_SPEED", "MIN_FREQ", "MAX_FREQ", "NUM_CHANNELS", "ECC", "MAX_WINDOW", "ENCRYPTION_LEVEL", "MANCHESTER"]
-            .iter()
-            .filter(|n| matches!((self.value(n), other.value(n)), (Some(a), Some(b)) if a != b))
-            .map(|n| n.to_string())
-            .collect()
+        [
+            "NETID",
+            "AIR_SPEED",
+            "MIN_FREQ",
+            "MAX_FREQ",
+            "NUM_CHANNELS",
+            "ECC",
+            "MAX_WINDOW",
+            "ENCRYPTION_LEVEL",
+            "MANCHESTER",
+        ]
+        .iter()
+        .filter(|n| matches!((self.value(n), other.value(n)), (Some(a), Some(b)) if a != b))
+        .map(|n| n.to_string())
+        .collect()
     }
 }
 
@@ -183,8 +323,14 @@ S12:LBT_RSSI=0\r\nS13:MANCHESTER=0\r\nS14:RTSCTS=0\r\nS15:MAX_WINDOW=131\r\nOK\r
     #[test]
     fn line_parser_variants() {
         assert_eq!(parse_param_line("[1] S3:NETID=7").map(|p| p.value), Some(7));
-        assert_eq!(parse_param_line("S20:GPI1_1R/CIN=0").map(|p| p.name), Some("GPI1_1R/CIN".to_string()));
-        assert_eq!(parse_param_line("S1:SERIAL_SPEED=57[1,2,4]").map(|p| p.value), Some(57));
+        assert_eq!(
+            parse_param_line("S20:GPI1_1R/CIN=0").map(|p| p.name),
+            Some("GPI1_1R/CIN".to_string())
+        );
+        assert_eq!(
+            parse_param_line("S1:SERIAL_SPEED=57[1,2,4]").map(|p| p.value),
+            Some(57)
+        );
         assert!(parse_param_line("SiK 2.0").is_none());
         assert!(parse_param_line("S:X=1").is_none());
         assert!(parse_param_line("S1:=1").is_none());
@@ -212,7 +358,10 @@ S12:LBT_RSSI=0\r\nS13:MANCHESTER=0\r\nS14:RTSCTS=0\r\nS15:MAX_WINDOW=131\r\nOK\r
         want.set("NETID", 41).unwrap();
         want.set("TXPOWER", 30).unwrap();
         assert!(want.set("TXPOWER", 31).is_err());
-        assert!(matches!(want.set("BOGUS", 1), Err(SikError::UnknownParam(_))));
+        assert!(matches!(
+            want.set("BOGUS", 1),
+            Err(SikError::UnknownParam(_))
+        ));
         let ch = cur.changes_to(&want);
         assert_eq!(ch.len(), 2);
         assert_eq!(ch[0].reg, 3);

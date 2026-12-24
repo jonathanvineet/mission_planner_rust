@@ -25,7 +25,11 @@ pub enum InputSource {
     /// Button: high PWM while pressed, low otherwise.
     Button { index: usize },
     /// Two buttons step the channel up/down (state kept by [`Mapper`]).
-    ButtonStep { up: usize, down: usize, step_pwm: u16 },
+    ButtonStep {
+        up: usize,
+        down: usize,
+        step_pwm: u16,
+    },
     /// Fixed PWM.
     Fixed { pwm: u16 },
 }
@@ -49,7 +53,16 @@ pub struct ChannelMapping {
 
 impl Default for ChannelMapping {
     fn default() -> Self {
-        Self { source: InputSource::None, reverse: false, deadzone: 0.05, expo: 0.0, trim: 0, min_pwm: 1100, max_pwm: 1900, half_range: false }
+        Self {
+            source: InputSource::None,
+            reverse: false,
+            deadzone: 0.05,
+            expo: 0.0,
+            trim: 0,
+            min_pwm: 1100,
+            max_pwm: 1900,
+            half_range: false,
+        }
     }
 }
 
@@ -62,13 +75,24 @@ pub enum ButtonAction {
     Arm,
     Disarm,
     /// ArduPilot custom mode number for the connected vehicle type.
-    ChangeMode { custom_mode: u32 },
-    SetServo { servo: u8, pwm: u16 },
-    SetRelay { relay: u8, on: bool },
+    ChangeMode {
+        custom_mode: u32,
+    },
+    SetServo {
+        servo: u8,
+        pwm: u16,
+    },
+    SetRelay {
+        relay: u8,
+        on: bool,
+    },
     /// Trigger the camera shutter (MAV_CMD_DO_DIGICAM_CONTROL).
     Digicam,
     /// Arbitrary COMMAND_LONG.
-    Command { command: MavCmd, params: [f32; 7] },
+    Command {
+        command: MavCmd,
+        params: [f32; 7],
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,13 +126,28 @@ pub struct JoystickConfig {
 impl Default for JoystickConfig {
     fn default() -> Self {
         // Mode 2: roll = right X, pitch = right Y (reversed), throttle = left Y (reversed), yaw = left X.
-        let axis = |index, reverse| ChannelMapping { source: InputSource::Axis { index }, reverse, ..Default::default() };
+        let axis = |index, reverse| ChannelMapping {
+            source: InputSource::Axis { index },
+            reverse,
+            ..Default::default()
+        };
         let mut channels = vec![ChannelMapping::default(); NUM_CHANNELS];
         channels[0] = axis(3, false);
         channels[1] = axis(4, true);
-        channels[2] = ChannelMapping { deadzone: 0.0, ..axis(1, false) };
+        channels[2] = ChannelMapping {
+            deadzone: 0.0,
+            ..axis(1, false)
+        };
         channels[3] = axis(0, false);
-        Self { device_name: None, channels, buttons: Vec::new(), rate_hz: 25.0, output: OutputMode::RcOverride, target_system: 1, target_component: 1 }
+        Self {
+            device_name: None,
+            channels,
+            buttons: Vec::new(),
+            rate_hz: 25.0,
+            output: OutputMode::RcOverride,
+            target_system: 1,
+            target_component: 1,
+        }
     }
 }
 
@@ -119,9 +158,14 @@ impl JoystickConfig {
 
     /// Parse and sanitise (channel list padded/truncated to 18, rate clamped to 1..100 Hz).
     pub fn from_json(s: &str) -> Result<Self, JoystickError> {
-        let mut c: JoystickConfig = serde_json::from_str(s).map_err(|e| JoystickError::Config(e.to_string()))?;
+        let mut c: JoystickConfig =
+            serde_json::from_str(s).map_err(|e| JoystickError::Config(e.to_string()))?;
         c.channels.resize(NUM_CHANNELS, ChannelMapping::default());
-        c.rate_hz = if c.rate_hz.is_finite() { c.rate_hz.clamp(1.0, 100.0) } else { 25.0 };
+        c.rate_hz = if c.rate_hz.is_finite() {
+            c.rate_hz.clamp(1.0, 100.0)
+        } else {
+            25.0
+        };
         Ok(c)
     }
 
@@ -145,21 +189,37 @@ pub fn shape_axis(x: f32, deadzone: f32, expo: f32) -> f32 {
         return 0.0;
     }
     let x = x.clamp(-1.0, 1.0);
-    let dz = if deadzone.is_finite() { deadzone.clamp(0.0, 0.99) } else { 0.0 };
+    let dz = if deadzone.is_finite() {
+        deadzone.clamp(0.0, 0.99)
+    } else {
+        0.0
+    };
     let a = x.abs();
     if a <= dz {
         return 0.0;
     }
     let y = (a - dz) / (1.0 - dz);
-    let e = if expo.is_finite() { expo.clamp(-1.0, 1.0) } else { 0.0 };
-    let shaped = if e >= 0.0 { (1.0 - e) * y + e * y * y * y } else { let e = -e; (1.0 - e) * y + e * y.cbrt() };
+    let e = if expo.is_finite() {
+        expo.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let shaped = if e >= 0.0 {
+        (1.0 - e) * y + e * y * y * y
+    } else {
+        let e = -e;
+        (1.0 - e) * y + e * y.cbrt()
+    };
     shaped.copysign(x)
 }
 
 /// Map a -1..1 value onto a channel's PWM range (centre = midpoint) plus trim, clamped to 800..2200.
 pub fn value_to_pwm(v: f32, m: &ChannelMapping) -> u16 {
     let v = if m.reverse { -v } else { v };
-    let (lo, hi) = (f32::from(m.min_pwm.min(m.max_pwm)), f32::from(m.max_pwm.max(m.min_pwm)));
+    let (lo, hi) = (
+        f32::from(m.min_pwm.min(m.max_pwm)),
+        f32::from(m.max_pwm.max(m.min_pwm)),
+    );
     let pwm = if m.half_range {
         lo + (v.clamp(0.0, 1.0)) * (hi - lo)
     } else {
@@ -191,10 +251,20 @@ impl Mapper {
                 InputSource::None => 0,
                 InputSource::Axis { index } => {
                     let raw = input.axes.get(index).copied().unwrap_or(0.0);
-                    let v = if m.half_range { (raw.clamp(-1.0, 1.0) + 1.0) / 2.0 } else { shape_axis(raw, m.deadzone, m.expo) };
+                    let v = if m.half_range {
+                        (raw.clamp(-1.0, 1.0) + 1.0) / 2.0
+                    } else {
+                        shape_axis(raw, m.deadzone, m.expo)
+                    };
                     value_to_pwm(v, m)
                 }
-                InputSource::Button { index } => value_to_pwm(if pressed(index) { 1.0 } else { -1.0 }, &ChannelMapping { half_range: false, ..*m }),
+                InputSource::Button { index } => value_to_pwm(
+                    if pressed(index) { 1.0 } else { -1.0 },
+                    &ChannelMapping {
+                        half_range: false,
+                        ..*m
+                    },
+                ),
                 InputSource::Fixed { pwm } => pwm,
                 InputSource::ButtonStep { up, down, step_pwm } => {
                     let centre = ((u32::from(m.min_pwm) + u32::from(m.max_pwm)) / 2) as u16;
@@ -217,7 +287,11 @@ impl Mapper {
 
     /// Actions for buttons that went down since the previous call. Also updates the edge state, so call it
     /// after [`channels`](Self::channels) each cycle.
-    pub fn button_actions(&mut self, cfg: &JoystickConfig, input: &JoystickInput) -> Vec<ButtonAction> {
+    pub fn button_actions(
+        &mut self,
+        cfg: &JoystickConfig,
+        input: &JoystickInput,
+    ) -> Vec<ButtonAction> {
         let mut acts = Vec::new();
         for b in &cfg.buttons {
             let now = input.buttons.get(b.button).copied().unwrap_or(false);
@@ -232,7 +306,11 @@ impl Mapper {
 }
 
 /// RC_CHANNELS_OVERRIDE carrying 18 channels.
-pub fn rc_override_msg(target_system: u8, target_component: u8, ch: &[u16; NUM_CHANNELS]) -> MavMsg {
+pub fn rc_override_msg(
+    target_system: u8,
+    target_component: u8,
+    ch: &[u16; NUM_CHANNELS],
+) -> MavMsg {
     MavMessage::RC_CHANNELS_OVERRIDE(RC_CHANNELS_OVERRIDE_DATA {
         chan1_raw: ch[0],
         chan2_raw: ch[1],
@@ -258,7 +336,10 @@ pub fn rc_override_msg(target_system: u8, target_component: u8, ch: &[u16; NUM_C
 }
 
 fn pwm_to_norm(pwm: u16, m: &ChannelMapping) -> f32 {
-    let (lo, hi) = (f32::from(m.min_pwm.min(m.max_pwm)), f32::from(m.max_pwm.max(m.min_pwm)));
+    let (lo, hi) = (
+        f32::from(m.min_pwm.min(m.max_pwm)),
+        f32::from(m.max_pwm.max(m.min_pwm)),
+    );
     if pwm == 0 || hi - lo < 1.0 {
         return 0.0;
     }
@@ -267,7 +348,11 @@ fn pwm_to_norm(pwm: u16, m: &ChannelMapping) -> f32 {
 
 /// MANUAL_CONTROL from channels 1-4 (roll → y, pitch → x, throttle → z 0..1000, yaw → r) and the first 16
 /// buttons. Pitch is negated so stick forward (low PWM on a reversed channel 2) gives +x.
-pub fn manual_control_msg(cfg: &JoystickConfig, ch: &[u16; NUM_CHANNELS], input: &JoystickInput) -> MavMsg {
+pub fn manual_control_msg(
+    cfg: &JoystickConfig,
+    ch: &[u16; NUM_CHANNELS],
+    input: &JoystickInput,
+) -> MavMsg {
     let m = |i: usize| cfg.channels.get(i).copied().unwrap_or_default();
     let s = |v: f32| (v * 1000.0).round() as i16;
     let mut buttons = 0u16;
@@ -313,12 +398,35 @@ impl ButtonAction {
         };
         Some(match self {
             ButtonAction::None => return None,
-            ButtonAction::Arm => cmd(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            ButtonAction::Arm => cmd(
+                MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
+                [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
             ButtonAction::Disarm => cmd(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, [0.0; 7]),
-            ButtonAction::ChangeMode { custom_mode } => cmd(MavCmd::MAV_CMD_DO_SET_MODE, [1.0, *custom_mode as f32, 0.0, 0.0, 0.0, 0.0, 0.0]),
-            ButtonAction::SetServo { servo, pwm } => cmd(MavCmd::MAV_CMD_DO_SET_SERVO, [f32::from(*servo), f32::from(*pwm), 0.0, 0.0, 0.0, 0.0, 0.0]),
-            ButtonAction::SetRelay { relay, on } => cmd(MavCmd::MAV_CMD_DO_SET_RELAY, [f32::from(*relay), if *on { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0, 0.0, 0.0]),
-            ButtonAction::Digicam => cmd(MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            ButtonAction::ChangeMode { custom_mode } => cmd(
+                MavCmd::MAV_CMD_DO_SET_MODE,
+                [1.0, *custom_mode as f32, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
+            ButtonAction::SetServo { servo, pwm } => cmd(
+                MavCmd::MAV_CMD_DO_SET_SERVO,
+                [f32::from(*servo), f32::from(*pwm), 0.0, 0.0, 0.0, 0.0, 0.0],
+            ),
+            ButtonAction::SetRelay { relay, on } => cmd(
+                MavCmd::MAV_CMD_DO_SET_RELAY,
+                [
+                    f32::from(*relay),
+                    if *on { 1.0 } else { 0.0 },
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+            ),
+            ButtonAction::Digicam => cmd(
+                MavCmd::MAV_CMD_DO_DIGICAM_CONTROL,
+                [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            ),
             ButtonAction::Command { command, params } => cmd(*command, *params),
         })
     }
@@ -349,22 +457,63 @@ mod tests {
         let m = ChannelMapping::default();
         assert_eq!(value_to_pwm(0.0, &m), 1500);
         assert_eq!(value_to_pwm(1.0, &m), 1900);
-        assert_eq!(value_to_pwm(-1.0, &ChannelMapping { reverse: true, ..m }), 1900);
+        assert_eq!(
+            value_to_pwm(-1.0, &ChannelMapping { reverse: true, ..m }),
+            1900
+        );
         assert_eq!(value_to_pwm(0.0, &ChannelMapping { trim: 25, ..m }), 1525);
-        assert_eq!(value_to_pwm(0.5, &ChannelMapping { half_range: true, ..m }), 1500);
+        assert_eq!(
+            value_to_pwm(
+                0.5,
+                &ChannelMapping {
+                    half_range: true,
+                    ..m
+                }
+            ),
+            1500
+        );
         assert_eq!(value_to_pwm(1.0, &ChannelMapping { trim: 1000, ..m }), 2200);
     }
 
     #[test]
     fn mapper_channels_and_buttons() {
         let mut cfg = JoystickConfig::default();
-        cfg.channels[4] = ChannelMapping { source: InputSource::Button { index: 0 }, ..Default::default() };
-        cfg.channels[5] = ChannelMapping { source: InputSource::Fixed { pwm: 1234 }, ..Default::default() };
-        cfg.channels[6] = ChannelMapping { source: InputSource::ButtonStep { up: 1, down: 2, step_pwm: 100 }, ..Default::default() };
-        cfg.channels[7] = ChannelMapping { source: InputSource::Axis { index: 2 }, half_range: true, ..Default::default() };
-        cfg.buttons = vec![ButtonMapping { button: 0, action: ButtonAction::Arm }, ButtonMapping { button: 3, action: ButtonAction::None }];
+        cfg.channels[4] = ChannelMapping {
+            source: InputSource::Button { index: 0 },
+            ..Default::default()
+        };
+        cfg.channels[5] = ChannelMapping {
+            source: InputSource::Fixed { pwm: 1234 },
+            ..Default::default()
+        };
+        cfg.channels[6] = ChannelMapping {
+            source: InputSource::ButtonStep {
+                up: 1,
+                down: 2,
+                step_pwm: 100,
+            },
+            ..Default::default()
+        };
+        cfg.channels[7] = ChannelMapping {
+            source: InputSource::Axis { index: 2 },
+            half_range: true,
+            ..Default::default()
+        };
+        cfg.buttons = vec![
+            ButtonMapping {
+                button: 0,
+                action: ButtonAction::Arm,
+            },
+            ButtonMapping {
+                button: 3,
+                action: ButtonAction::None,
+            },
+        ];
         let mut m = Mapper::new();
-        let i = input(vec![0.0, -1.0, -1.0, 1.0, 1.0], vec![true, true, false, true]);
+        let i = input(
+            vec![0.0, -1.0, -1.0, 1.0, 1.0],
+            vec![true, true, false, true],
+        );
         let ch = m.channels(&cfg, &i);
         assert_eq!(ch[0], 1900); // roll right
         assert_eq!(ch[1], 1100); // pitch reversed
@@ -426,20 +575,54 @@ mod tests {
             Some(MavMessage::COMMAND_LONG(c)) => (c.command, c.param1, c.param2),
             other => panic!("{other:?}"),
         };
-        assert_eq!(get(ButtonAction::Arm), (MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0));
+        assert_eq!(
+            get(ButtonAction::Arm),
+            (MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, 1.0, 0.0)
+        );
         assert_eq!(get(ButtonAction::Disarm).1, 0.0);
-        assert_eq!(get(ButtonAction::ChangeMode { custom_mode: 5 }), (MavCmd::MAV_CMD_DO_SET_MODE, 1.0, 5.0));
-        assert_eq!(get(ButtonAction::SetServo { servo: 9, pwm: 1800 }), (MavCmd::MAV_CMD_DO_SET_SERVO, 9.0, 1800.0));
-        assert_eq!(get(ButtonAction::SetRelay { relay: 0, on: true }), (MavCmd::MAV_CMD_DO_SET_RELAY, 0.0, 1.0));
-        assert_eq!(get(ButtonAction::Digicam).0, MavCmd::MAV_CMD_DO_DIGICAM_CONTROL);
-        assert_eq!(get(ButtonAction::Command { command: MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH, params: [0.0; 7] }).0, MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH);
+        assert_eq!(
+            get(ButtonAction::ChangeMode { custom_mode: 5 }),
+            (MavCmd::MAV_CMD_DO_SET_MODE, 1.0, 5.0)
+        );
+        assert_eq!(
+            get(ButtonAction::SetServo {
+                servo: 9,
+                pwm: 1800
+            }),
+            (MavCmd::MAV_CMD_DO_SET_SERVO, 9.0, 1800.0)
+        );
+        assert_eq!(
+            get(ButtonAction::SetRelay { relay: 0, on: true }),
+            (MavCmd::MAV_CMD_DO_SET_RELAY, 0.0, 1.0)
+        );
+        assert_eq!(
+            get(ButtonAction::Digicam).0,
+            MavCmd::MAV_CMD_DO_DIGICAM_CONTROL
+        );
+        assert_eq!(
+            get(ButtonAction::Command {
+                command: MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH,
+                params: [0.0; 7]
+            })
+            .0,
+            MavCmd::MAV_CMD_NAV_RETURN_TO_LAUNCH
+        );
         assert!(ButtonAction::None.to_message(1, 1).is_none());
     }
 
     #[test]
     fn json_persistence() {
-        let mut cfg = JoystickConfig { device_name: Some("Xbox".into()), ..Default::default() };
-        cfg.buttons.push(ButtonMapping { button: 2, action: ButtonAction::Command { command: MavCmd::MAV_CMD_NAV_LAND, params: [0.0; 7] } });
+        let mut cfg = JoystickConfig {
+            device_name: Some("Xbox".into()),
+            ..Default::default()
+        };
+        cfg.buttons.push(ButtonMapping {
+            button: 2,
+            action: ButtonAction::Command {
+                command: MavCmd::MAV_CMD_NAV_LAND,
+                params: [0.0; 7],
+            },
+        });
         let j = cfg.to_json().unwrap();
         assert_eq!(JoystickConfig::from_json(&j).unwrap(), cfg);
         let short = r#"{"device_name":null,"channels":[],"buttons":[],"rate_hz":1000,"output":"ManualControl","target_system":1,"target_component":1}"#;

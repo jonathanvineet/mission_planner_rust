@@ -103,7 +103,11 @@ pub fn mode_name(vehicle: VehicleKind, mode: u32) -> String {
             _ => "",
         },
     };
-    if n.is_empty() { format!("Mode({mode})") } else { n.to_string() }
+    if n.is_empty() {
+        format!("Mode({mode})")
+    } else {
+        n.to_string()
+    }
 }
 
 /// `ERR` subsystem name.
@@ -142,7 +146,11 @@ pub fn err_subsystem_name(sub: u32) -> String {
         31 => "FAILSAFE_DEADRECKON",
         _ => "",
     };
-    if n.is_empty() { format!("SUBSYS_{sub}") } else { n.to_string() }
+    if n.is_empty() {
+        format!("SUBSYS_{sub}")
+    } else {
+        n.to_string()
+    }
 }
 
 /// Meaning of an `ERR` code for a subsystem.
@@ -171,7 +179,11 @@ pub fn err_code_text(sub: u32, code: u32) -> String {
         (28, 1) => "throttle not zero",
         _ => "",
     };
-    if t.is_empty() { format!("code {code}") } else { t.to_string() }
+    if t.is_empty() {
+        format!("code {code}")
+    } else {
+        t.to_string()
+    }
 }
 
 /// `EV` id name.
@@ -246,7 +258,11 @@ pub fn event_name(id: u32) -> String {
         166 => "NOT_BOTTOMED",
         _ => "",
     };
-    if n.is_empty() { format!("EVENT_{id}") } else { n.to_string() }
+    if n.is_empty() {
+        format!("EVENT_{id}")
+    } else {
+        n.to_string()
+    }
 }
 
 /// A flight mode change.
@@ -296,17 +312,31 @@ pub fn mode_changes(d: &LogData) -> Vec<ModeChange> {
             let types = t.text("mavtype");
             let ap = t.text("autopilot");
             for row in 0..t.len() {
-                let is_gcs = types.and_then(|v| v.get(row)).is_some_and(|s| s.contains("GCS") || s.contains("ADSB") || s.contains("GIMBAL") || s.contains("CAMERA"));
-                let invalid_ap = ap.and_then(|v| v.get(row)).is_some_and(|s| s.contains("INVALID"));
+                let is_gcs = types.and_then(|v| v.get(row)).is_some_and(|s| {
+                    s.contains("GCS")
+                        || s.contains("ADSB")
+                        || s.contains("GIMBAL")
+                        || s.contains("CAMERA")
+                });
+                let invalid_ap = ap
+                    .and_then(|v| v.get(row))
+                    .is_some_and(|s| s.contains("INVALID"));
                 if is_gcs || invalid_ap {
                     continue;
                 }
-                let Some(m) = modes.and_then(|v| v.get(row)).filter(|m| m.is_finite()) else { continue };
+                let Some(m) = modes.and_then(|v| v.get(row)).filter(|m| m.is_finite()) else {
+                    continue;
+                };
                 let m = *m as u32;
                 if out.last().is_some_and(|l| l.mode == Some(m)) {
                     continue;
                 }
-                out.push(ModeChange { time_us: t.time_us.get(row).copied().unwrap_or(0), mode: Some(m), name: mode_name(d.vehicle, m), reason: None });
+                out.push(ModeChange {
+                    time_us: t.time_us.get(row).copied().unwrap_or(0),
+                    mode: Some(m),
+                    name: mode_name(d.vehicle, m),
+                    reason: None,
+                });
             }
         }
         return out;
@@ -317,7 +347,10 @@ pub fn mode_changes(d: &LogData) -> Vec<ModeChange> {
     let rsn = t.num("Rsn");
     for row in 0..t.len() {
         let time_us = t.time_us.get(row).copied().unwrap_or(0);
-        let reason = rsn.and_then(|r| r.get(row)).filter(|v| v.is_finite()).map(|v| *v as u32);
+        let reason = rsn
+            .and_then(|r| r.get(row))
+            .filter(|v| v.is_finite())
+            .map(|v| *v as u32);
         let modenum = num_idx.and_then(|i| match t.columns.get(i) {
             Some(Column::Num(c)) => c.get(row).copied(),
             _ => None,
@@ -330,13 +363,21 @@ pub fn mode_changes(d: &LogData) -> Vec<ModeChange> {
                 }
                 (Some(m as u32), mode_name(d.vehicle, m as u32))
             }
-            Some(Column::Text(c)) => (modenum.filter(|v| v.is_finite()).map(|v| v as u32), c.get(row).cloned().unwrap_or_default()),
+            Some(Column::Text(c)) => (
+                modenum.filter(|v| v.is_finite()).map(|v| v as u32),
+                c.get(row).cloned().unwrap_or_default(),
+            ),
             _ => match modenum.filter(|v| v.is_finite()) {
                 Some(m) => (Some(m as u32), mode_name(d.vehicle, m as u32)),
                 None => continue,
             },
         };
-        out.push(ModeChange { time_us, mode, name, reason });
+        out.push(ModeChange {
+            time_us,
+            mode,
+            name,
+            reason,
+        });
     }
     out
 }
@@ -356,13 +397,24 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
                     11 => EventKind::Disarmed,
                     _ => EventKind::Event,
                 };
-                out.push(LogEvent { time_us: t.time_us.get(row).copied().unwrap_or(0), kind, text: event_name(id), code: Some(id) });
+                out.push(LogEvent {
+                    time_us: t.time_us.get(row).copied().unwrap_or(0),
+                    kind,
+                    text: event_name(id),
+                    code: Some(id),
+                });
             }
         }
     }
-    if let (Some(t), Some(sub), Some(code)) = (d.table("ERR"), num_col(d, "ERR", "Subsys"), num_col(d, "ERR", "ECode")) {
+    if let (Some(t), Some(sub), Some(code)) = (
+        d.table("ERR"),
+        num_col(d, "ERR", "Subsys"),
+        num_col(d, "ERR", "ECode"),
+    ) {
         for row in 0..t.len() {
-            let (Some(s), Some(c)) = (sub.get(row), code.get(row)) else { continue };
+            let (Some(s), Some(c)) = (sub.get(row), code.get(row)) else {
+                continue;
+            };
             if !s.is_finite() || !c.is_finite() {
                 continue;
             }
@@ -378,7 +430,12 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
     if let Some(t) = d.table("MSG") {
         if let Some(m) = t.text("Message") {
             for (row, s) in m.iter().enumerate() {
-                out.push(LogEvent { time_us: t.time_us.get(row).copied().unwrap_or(0), kind: EventKind::Message, text: s.clone(), code: None });
+                out.push(LogEvent {
+                    time_us: t.time_us.get(row).copied().unwrap_or(0),
+                    kind: EventKind::Message,
+                    text: s.clone(),
+                    code: None,
+                });
             }
         }
     }
@@ -386,8 +443,15 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
         let sev = t.text("severity");
         if let Some(m) = t.text("text") {
             for (row, s) in m.iter().enumerate() {
-                let code = sev.and_then(|v| v.get(row)).and_then(|s| severity_from_name(s));
-                out.push(LogEvent { time_us: t.time_us.get(row).copied().unwrap_or(0), kind: EventKind::Message, text: s.clone(), code });
+                let code = sev
+                    .and_then(|v| v.get(row))
+                    .and_then(|s| severity_from_name(s));
+                out.push(LogEvent {
+                    time_us: t.time_us.get(row).copied().unwrap_or(0),
+                    kind: EventKind::Message,
+                    text: s.clone(),
+                    code,
+                });
             }
         }
     }
@@ -398,7 +462,10 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
             let types = t.text("mavtype");
             let mut armed: Option<bool> = None;
             for row in 0..t.len() {
-                if types.and_then(|v| v.get(row)).is_some_and(|s| s.contains("GCS")) {
+                if types
+                    .and_then(|v| v.get(row))
+                    .is_some_and(|s| s.contains("GCS"))
+                {
                     continue;
                 }
                 let a = match (bm.and_then(|v| v.get(row)), bmn.and_then(|v| v.get(row))) {
@@ -409,7 +476,11 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
                 if armed.is_some_and(|p| p != a) || (armed.is_none() && a) {
                     out.push(LogEvent {
                         time_us: t.time_us.get(row).copied().unwrap_or(0),
-                        kind: if a { EventKind::Armed } else { EventKind::Disarmed },
+                        kind: if a {
+                            EventKind::Armed
+                        } else {
+                            EventKind::Disarmed
+                        },
                         text: if a { "ARMED".into() } else { "DISARMED".into() },
                         code: None,
                     });
@@ -424,7 +495,16 @@ pub fn events(d: &LogData) -> Vec<LogEvent> {
 
 /// MAVLink severity number from a `MAV_SEVERITY_*` name.
 pub fn severity_from_name(s: &str) -> Option<u32> {
-    const NAMES: [&str; 8] = ["EMERGENCY", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG"];
+    const NAMES: [&str; 8] = [
+        "EMERGENCY",
+        "ALERT",
+        "CRITICAL",
+        "ERROR",
+        "WARNING",
+        "NOTICE",
+        "INFO",
+        "DEBUG",
+    ];
     NAMES.iter().position(|n| s.ends_with(n)).map(|p| p as u32)
 }
 
@@ -455,16 +535,47 @@ mod tests {
 
     fn df() -> LogData {
         let mut d = LogData::new(LogKind::DataFlashBin);
-        let f = |n: &str, c: &[&str]| LogFormat { name: n.into(), columns: c.iter().map(|s| s.to_string()).collect(), format: "Q".into(), ..Default::default() };
+        let f = |n: &str, c: &[&str]| LogFormat {
+            name: n.into(),
+            columns: c.iter().map(|s| s.to_string()).collect(),
+            format: "Q".into(),
+            ..Default::default()
+        };
         d.add_format(f("MODE", &["TimeUS", "Mode", "ModeNum", "Rsn"]));
         d.add_format(f("EV", &["TimeUS", "Id"]));
         d.add_format(f("ERR", &["TimeUS", "Subsys", "ECode"]));
         d.add_format(f("MSG", &["TimeUS", "Message"]));
-        d.push("MSG", Some(1), vec![Value::Num(1.0), Value::Text("ArduCopter V4.5.0".into())]);
-        d.push("MODE", Some(10), vec![Value::Num(10.0), Value::Num(0.0), Value::Num(0.0), Value::Num(1.0)]);
+        d.push(
+            "MSG",
+            Some(1),
+            vec![Value::Num(1.0), Value::Text("ArduCopter V4.5.0".into())],
+        );
+        d.push(
+            "MODE",
+            Some(10),
+            vec![
+                Value::Num(10.0),
+                Value::Num(0.0),
+                Value::Num(0.0),
+                Value::Num(1.0),
+            ],
+        );
         d.push("EV", Some(20), vec![Value::Num(20.0), Value::Num(10.0)]);
-        d.push("MODE", Some(30), vec![Value::Num(30.0), Value::Num(5.0), Value::Num(5.0), Value::Num(2.0)]);
-        d.push("ERR", Some(40), vec![Value::Num(40.0), Value::Num(11.0), Value::Num(2.0)]);
+        d.push(
+            "MODE",
+            Some(30),
+            vec![
+                Value::Num(30.0),
+                Value::Num(5.0),
+                Value::Num(5.0),
+                Value::Num(2.0),
+            ],
+        );
+        d.push(
+            "ERR",
+            Some(40),
+            vec![Value::Num(40.0), Value::Num(11.0), Value::Num(2.0)],
+        );
         d.push("EV", Some(50), vec![Value::Num(50.0), Value::Num(11.0)]);
         d.push("EV", Some(55), vec![Value::Num(55.0), Value::Num(25.0)]);
         d.finalize();
@@ -491,8 +602,20 @@ mod tests {
     #[test]
     fn text_mode_names() {
         let mut d = LogData::new(LogKind::DataFlashText);
-        d.add_format(LogFormat { name: "MODE".into(), columns: vec!["TimeMS".into(), "Mode".into(), "ThrCrs".into()], ..Default::default() });
-        d.push("MODE", Some(1000), vec![Value::Num(1.0), Value::Text("STABILIZE".into()), Value::Num(0.0)]);
+        d.add_format(LogFormat {
+            name: "MODE".into(),
+            columns: vec!["TimeMS".into(), "Mode".into(), "ThrCrs".into()],
+            ..Default::default()
+        });
+        d.push(
+            "MODE",
+            Some(1000),
+            vec![
+                Value::Num(1.0),
+                Value::Text("STABILIZE".into()),
+                Value::Num(0.0),
+            ],
+        );
         let m = mode_changes(&d);
         assert_eq!(m[0].name, "STABILIZE");
         assert_eq!(m[0].mode, None);

@@ -1,9 +1,15 @@
 //! GNSS-DENIED screen: navigation source sets, estimator health, setup wizard, pre-arm checklist
 //! with guided hand test, local-frame planner, GPS degradation alerts.
 
-use super::common::{self, BAD, FilePurpose, FileResult, INFO, MP_GREEN, MUTED, OK, WARN, alert_color, check_color, check_icon, grade_color};
+use super::common::{
+    self, BAD, FilePurpose, FileResult, INFO, MP_GREEN, MUTED, OK, WARN, alert_color, check_color,
+    check_icon, grade_color,
+};
 use crate::app::MpApp;
-use crate::backend::{AlertLevel, ArmPolicy, CheckState, Command, FallbackPolicy, HandTestState, SourceKind, SourceSet};
+use crate::backend::{
+    AlertLevel, ArmPolicy, CheckState, Command, FallbackPolicy, HandTestState, SourceKind,
+    SourceSet,
+};
 use crate::gnss_logic::{self, OccupancyGrid};
 use crate::settings::Settings;
 use crossbeam_channel::Receiver;
@@ -21,7 +27,14 @@ pub enum GnssTab {
 }
 
 impl GnssTab {
-    pub const ALL: [GnssTab; 6] = [GnssTab::Source, GnssTab::Health, GnssTab::Wizard, GnssTab::Checklist, GnssTab::Planner, GnssTab::Alerts];
+    pub const ALL: [GnssTab; 6] = [
+        GnssTab::Source,
+        GnssTab::Health,
+        GnssTab::Wizard,
+        GnssTab::Checklist,
+        GnssTab::Planner,
+        GnssTab::Alerts,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             GnssTab::Source => "Navigation Source",
@@ -139,7 +152,10 @@ impl LocalPlanner {
 
     pub fn route_length(&self) -> f32 {
         match &self.route {
-            Some(Ok(r)) => r.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum(),
+            Some(Ok(r)) => r
+                .windows(2)
+                .map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt())
+                .sum(),
             _ => 0.0,
         }
     }
@@ -188,23 +204,39 @@ impl GnssState {
 
 /// Decode a floor plan image on a worker thread.
 pub fn on_file(app: &mut MpApp, r: FileResult) {
-    let FileResult::Opened { path, bytes, .. } = r else { return };
+    let FileResult::Opened { path, bytes, .. } = r else {
+        return;
+    };
     let bytes = match bytes {
         Ok(b) => b,
         Err(e) => return app.toasts.error(format!("{}: {e}", path.display())),
     };
     let (tx, rx) = crossbeam_channel::bounded(1);
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let _ = std::thread::Builder::new().name("floorplan-decode".into()).spawn(move || {
-        let res = image::load_from_memory(&bytes).map_err(|e| e.to_string()).map(|img| {
-            let img = if img.width() > 1024 || img.height() > 1024 { img.thumbnail(1024, 1024) } else { img };
-            let rgba = img.to_rgba8();
-            let luma = img.to_luma8().into_raw();
-            let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-            (name, ci, luma)
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let _ = std::thread::Builder::new()
+        .name("floorplan-decode".into())
+        .spawn(move || {
+            let res = image::load_from_memory(&bytes)
+                .map_err(|e| e.to_string())
+                .map(|img| {
+                    let img = if img.width() > 1024 || img.height() > 1024 {
+                        img.thumbnail(1024, 1024)
+                    } else {
+                        img
+                    };
+                    let rgba = img.to_rgba8();
+                    let luma = img.to_luma8().into_raw();
+                    let ci = egui::ColorImage::from_rgba_unmultiplied(
+                        [rgba.width() as usize, rgba.height() as usize],
+                        rgba.as_raw(),
+                    );
+                    (name, ci, luma)
+                });
+            let _ = tx.send(res);
         });
-        let _ = tx.send(res);
-    });
     app.gnss.decode_rx = Some(rx);
 }
 
@@ -220,7 +252,12 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                     let aspect = image.resolution()[1] as f32 / image.resolution()[0].max(1) as f32;
                     p.size_m = [p.size_m[1] * aspect, p.size_m[1]];
                     p.origin_ne = [-p.size_m[0] / 2.0, -p.size_m[1] / 2.0];
-                    p.floor = Some(FloorPlan { name: name.clone(), image, luma, texture: None });
+                    p.floor = Some(FloorPlan {
+                        name: name.clone(),
+                        image,
+                        luma,
+                        texture: None,
+                    });
                     p.mark_dirty();
                     app.toasts.ok(format!("Floor plan {name} loaded"));
                 }
@@ -232,12 +269,51 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     let g = &snap.gnss;
     // header strip
     ui.horizontal_wrapped(|ui| {
-        common::badge(ui, &format!("GNSS {}", g.gnss_level.label()), grade_color(g.gnss_level));
-        common::badge(ui, &format!("Estimator {}", g.estimator_grade.label()), grade_color(g.estimator_grade));
-        common::badge(ui, &format!("Source set {}", g.active_set), if g.source_sets.get((g.active_set.clamp(1, 3) - 1) as usize).is_some_and(SourceSet::gnss_free) { INFO } else { OK });
-        common::badge(ui, if g.vio.tracking { "VIO tracking" } else { "VIO LOST" }, if g.vio.tracking { OK } else { BAD });
-        common::badge(ui, &format!("Fallback: {}", g.fallback_state), if g.fallback_state == "Monitoring" { MUTED } else { WARN });
-        let unack = snap.alerts.iter().filter(|a| !a.acknowledged && a.level >= AlertLevel::Warning).count();
+        common::badge(
+            ui,
+            &format!("GNSS {}", g.gnss_level.label()),
+            grade_color(g.gnss_level),
+        );
+        common::badge(
+            ui,
+            &format!("Estimator {}", g.estimator_grade.label()),
+            grade_color(g.estimator_grade),
+        );
+        common::badge(
+            ui,
+            &format!("Source set {}", g.active_set),
+            if g.source_sets
+                .get((g.active_set.clamp(1, 3) - 1) as usize)
+                .is_some_and(SourceSet::gnss_free)
+            {
+                INFO
+            } else {
+                OK
+            },
+        );
+        common::badge(
+            ui,
+            if g.vio.tracking {
+                "VIO tracking"
+            } else {
+                "VIO LOST"
+            },
+            if g.vio.tracking { OK } else { BAD },
+        );
+        common::badge(
+            ui,
+            &format!("Fallback: {}", g.fallback_state),
+            if g.fallback_state == "Monitoring" {
+                MUTED
+            } else {
+                WARN
+            },
+        );
+        let unack = snap
+            .alerts
+            .iter()
+            .filter(|a| !a.acknowledged && a.level >= AlertLevel::Warning)
+            .count();
         if unack > 0 {
             common::badge(ui, &format!("{unack} unacknowledged alerts"), BAD);
         }
@@ -341,11 +417,25 @@ fn source_panel(ui: &mut Ui, app: &mut MpApp) {
         super::config::param_row(ui, app, "EK3_SRC_OPTIONS", true);
         super::config::param_row(ui, app, "RC7_OPTION", true);
     });
-    ui.label(RichText::new(format!("GPS ⇄ VIO disagreement: {}", app.settings.units.dist(g.gps_vio_disagreement_m as f64))).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
+    ui.label(
+        RichText::new(format!(
+            "GPS ⇄ VIO disagreement: {}",
+            app.settings.units.dist(g.gps_vio_disagreement_m as f64)
+        ))
+        .color(if g.gps_vio_disagreement_m > 5.0 {
+            BAD
+        } else {
+            MUTED
+        }),
+    );
 }
 
 fn window(series: &[[f64; 2]], now: f64, win: f64) -> Vec<[f64; 2]> {
-    series.iter().filter(|p| p[0] >= now - win).map(|p| [p[0] - now, p[1]]).collect()
+    series
+        .iter()
+        .filter(|p| p[0] >= now - win)
+        .map(|p| [p[0] - now, p[1]])
+        .collect()
 }
 
 fn health(ui: &mut Ui, app: &mut MpApp) {
@@ -353,7 +443,12 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
     let s = app.snap.estimator.clone();
     let now = app.snap.time_s;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("Estimator: {}", g.estimator_grade.label())).size(20.0).strong().color(grade_color(g.estimator_grade)));
+        ui.label(
+            RichText::new(format!("Estimator: {}", g.estimator_grade.label()))
+                .size(20.0)
+                .strong()
+                .color(grade_color(g.estimator_grade)),
+        );
         ui.separator();
         ui.label("Window");
         for w in [30.0, 60.0, 120.0] {
@@ -361,7 +456,13 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
         }
     });
     for r in &g.grade_reasons {
-        ui.label(RichText::new(format!("• {r}")).color(if g.estimator_grade == crate::backend::Grade::Good { MUTED } else { grade_color(g.estimator_grade) }));
+        ui.label(RichText::new(format!("• {r}")).color(
+            if g.estimator_grade == crate::backend::Grade::Good {
+                MUTED
+            } else {
+                grade_color(g.estimator_grade)
+            },
+        ));
     }
     ui.horizontal_wrapped(|ui| {
         ui.label(format!(
@@ -380,15 +481,56 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.columns(2, |cols| {
             #[allow(clippy::type_complexity)]
-            let plots: [(&str, Vec<(&str, &Vec<[f64; 2]>, Color32)>, Option<(f64, f64)>); 8] = [
-                ("EKF variances (normalised)", vec![("velocity", &s.vel_var, INFO), ("position", &s.pos_var, OK), ("height", &s.hgt_var, WARN), ("compass", &s.mag_var, Color32::from_rgb(200, 120, 255))], Some((0.5, 0.8))),
-                ("Innovations (m)", vec![("GPS", &s.gps_innov, WARN), ("VIO", &s.vio_innov, INFO)], None),
-                ("VIO quality (%)", vec![("quality", &s.vio_quality, OK)], Some((60.0, 30.0))),
-                ("Tracked features", vec![("features", &s.features, INFO)], Some((40.0, 0.0))),
-                ("VIO rate (Hz)", vec![("rate", &s.vio_rate, OK)], Some((20.0, 10.0))),
-                ("VIO latency (ms)", vec![("latency", &s.latency, WARN)], Some((80.0, 150.0))),
-                ("Estimated drift (m)", vec![("drift", &s.drift, BAD)], Some((2.0, 5.0))),
-                ("GPS satellites", vec![("sats", &s.satellites, MP_GREEN)], Some((6.0, 0.0))),
+            let plots: [(
+                &str,
+                Vec<(&str, &Vec<[f64; 2]>, Color32)>,
+                Option<(f64, f64)>,
+            ); 8] = [
+                (
+                    "EKF variances (normalised)",
+                    vec![
+                        ("velocity", &s.vel_var, INFO),
+                        ("position", &s.pos_var, OK),
+                        ("height", &s.hgt_var, WARN),
+                        ("compass", &s.mag_var, Color32::from_rgb(200, 120, 255)),
+                    ],
+                    Some((0.5, 0.8)),
+                ),
+                (
+                    "Innovations (m)",
+                    vec![("GPS", &s.gps_innov, WARN), ("VIO", &s.vio_innov, INFO)],
+                    None,
+                ),
+                (
+                    "VIO quality (%)",
+                    vec![("quality", &s.vio_quality, OK)],
+                    Some((60.0, 30.0)),
+                ),
+                (
+                    "Tracked features",
+                    vec![("features", &s.features, INFO)],
+                    Some((40.0, 0.0)),
+                ),
+                (
+                    "VIO rate (Hz)",
+                    vec![("rate", &s.vio_rate, OK)],
+                    Some((20.0, 10.0)),
+                ),
+                (
+                    "VIO latency (ms)",
+                    vec![("latency", &s.latency, WARN)],
+                    Some((80.0, 150.0)),
+                ),
+                (
+                    "Estimated drift (m)",
+                    vec![("drift", &s.drift, BAD)],
+                    Some((2.0, 5.0)),
+                ),
+                (
+                    "GPS satellites",
+                    vec![("sats", &s.satellites, MP_GREEN)],
+                    Some((6.0, 0.0)),
+                ),
             ];
             for (i, (title, lines, thr)) in plots.into_iter().enumerate() {
                 let ui = &mut cols[i % 2];
@@ -401,7 +543,11 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
                     .include_y(0.0)
                     .show(ui, |pu| {
                         for (name, data, col) in lines {
-                            pu.line(Line::new(name, window(data, now, win)).color(col).width(1.5));
+                            pu.line(
+                                Line::new(name, window(data, now, win))
+                                    .color(col)
+                                    .width(1.5),
+                            );
                         }
                         if let Some((a, b)) = thr {
                             pu.hline(HLine::new("warn", a).color(WARN.gamma_multiply(0.6)));
@@ -419,30 +565,58 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
     let steps = app.snap.wizard.clone();
     let passed = steps.iter().filter(|s| s.state == CheckState::Pass).count();
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{passed} / {} checks passing", steps.len())).size(16.0).strong());
-        ui.add(egui::ProgressBar::new(passed as f32 / steps.len().max(1) as f32).desired_width(220.0));
-        let all_fixes: Vec<Command> = steps.iter().flat_map(|s| s.fixes.iter().cloned()).map(Command::ApplyFix).collect();
-        if ui.add_enabled(!all_fixes.is_empty(), egui::Button::new("Apply all suggested fixes")).clicked() {
+        ui.label(
+            RichText::new(format!("{passed} / {} checks passing", steps.len()))
+                .size(16.0)
+                .strong(),
+        );
+        ui.add(
+            egui::ProgressBar::new(passed as f32 / steps.len().max(1) as f32).desired_width(220.0),
+        );
+        let all_fixes: Vec<Command> = steps
+            .iter()
+            .flat_map(|s| s.fixes.iter().cloned())
+            .map(Command::ApplyFix)
+            .collect();
+        if ui
+            .add_enabled(
+                !all_fixes.is_empty(),
+                egui::Button::new("Apply all suggested fixes"),
+            )
+            .clicked()
+        {
             let n = all_fixes.len();
-            app.ask("Apply all fixes", format!("Apply {n} suggested fixes (parameter changes) to the vehicle?"), all_fixes);
+            app.ask(
+                "Apply all fixes",
+                format!("Apply {n} suggested fixes (parameter changes) to the vehicle?"),
+                all_fixes,
+            );
         }
     });
     ui.separator();
-    egui::Panel::left("wiz_steps").resizable(true).default_size(300.0).show(ui, |ui| {
-        for (i, s) in steps.iter().enumerate() {
-            let txt = RichText::new(format!("{} {}. {}", check_icon(s.state), i + 1, s.title)).color(check_color(s.state));
-            if ui.selectable_label(app.gnss.wizard_sel == i, txt).clicked() {
-                app.gnss.wizard_sel = i;
+    egui::Panel::left("wiz_steps")
+        .resizable(true)
+        .default_size(300.0)
+        .show(ui, |ui| {
+            for (i, s) in steps.iter().enumerate() {
+                let txt = RichText::new(format!("{} {}. {}", check_icon(s.state), i + 1, s.title))
+                    .color(check_color(s.state));
+                if ui.selectable_label(app.gnss.wizard_sel == i, txt).clicked() {
+                    app.gnss.wizard_sel = i;
+                }
             }
-        }
-    });
+        });
     egui::CentralPanel::default_margins().show(ui, |ui| {
         let Some(s) = steps.get(app.gnss.wizard_sel).or(steps.first()) else {
             ui.label("No wizard data (connect a vehicle)");
             return;
         };
         ui.label(RichText::new(&s.title).size(18.0).strong());
-        ui.label(RichText::new(format!("{} {:?}", check_icon(s.state), s.state)).color(check_color(s.state)).strong());
+        ui.label(
+            RichText::new(format!("{} {:?}", check_icon(s.state), s.state))
+                .color(check_color(s.state))
+                .strong(),
+        );
         ui.add_space(4.0);
         ui.label(&s.description);
         common::section(ui, "Findings");
@@ -452,23 +626,40 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
         if !s.fixes.is_empty() {
             common::section(ui, "Suggested fixes");
             for fix in &s.fixes {
-                egui::Frame::new().fill(common::DARKER).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
-                    ui.label(RichText::new(&fix.description).strong());
-                    for (n, v) in &fix.params {
-                        ui.label(RichText::new(format!("  {n} = {}", super::config::fmt_value(*v))).monospace().color(MUTED));
-                    }
-                    if common::action_button(ui, "Apply").clicked() {
-                        app.send(Command::ApplyFix(fix.clone()));
-                    }
-                });
+                egui::Frame::new()
+                    .fill(common::DARKER)
+                    .corner_radius(6.0)
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(&fix.description).strong());
+                        for (n, v) in &fix.params {
+                            ui.label(
+                                RichText::new(format!("  {n} = {}", super::config::fmt_value(*v)))
+                                    .monospace()
+                                    .color(MUTED),
+                            );
+                        }
+                        if common::action_button(ui, "Apply").clicked() {
+                            app.send(Command::ApplyFix(fix.clone()));
+                        }
+                    });
             }
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.add_enabled(app.gnss.wizard_sel > 0, egui::Button::new("◀ Previous")).clicked() {
+            if ui
+                .add_enabled(app.gnss.wizard_sel > 0, egui::Button::new("◀ Previous"))
+                .clicked()
+            {
                 app.gnss.wizard_sel -= 1;
             }
-            if ui.add_enabled(app.gnss.wizard_sel + 1 < steps.len(), egui::Button::new("Next ▶")).clicked() {
+            if ui
+                .add_enabled(
+                    app.gnss.wizard_sel + 1 < steps.len(),
+                    egui::Button::new("Next ▶"),
+                )
+                .clicked()
+            {
                 app.gnss.wizard_sel += 1;
             }
         });
@@ -480,7 +671,11 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
     let g = app.snap.gnss.clone();
     let fails = items.iter().filter(|i| i.state == CheckState::Fail).count();
     ui.horizontal(|ui| {
-        let (t, c) = if fails == 0 { ("READY TO ARM (GNSS-denied checks)", OK) } else { ("NOT READY", BAD) };
+        let (t, c) = if fails == 0 {
+            ("READY TO ARM (GNSS-denied checks)", OK)
+        } else {
+            ("NOT READY", BAD)
+        };
         ui.label(RichText::new(t).size(18.0).strong().color(c));
         if ui.button("⟳ Re-run checks").clicked() {
             app.send(Command::RerunChecklist);
@@ -488,11 +683,13 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
         ui.separator();
         ui.label("Arm policy");
         let mut ap = g.arm_policy;
-        egui::ComboBox::from_id_salt("arm_policy").selected_text(ap.label()).show_ui(ui, |ui| {
-            for p in ArmPolicy::ALL {
-                ui.selectable_value(&mut ap, p, p.label());
-            }
-        });
+        egui::ComboBox::from_id_salt("arm_policy")
+            .selected_text(ap.label())
+            .show_ui(ui, |ui| {
+                for p in ArmPolicy::ALL {
+                    ui.selectable_value(&mut ap, p, p.label());
+                }
+            });
         if ap != g.arm_policy {
             app.settings.arm_policy = ap;
             app.send(Command::SetArmPolicy(ap));
@@ -575,10 +772,16 @@ pub struct CanvasXf {
 
 impl CanvasXf {
     pub fn to_screen(&self, ne: [f32; 2]) -> Pos2 {
-        pos2(self.center_px.x + (ne[1] - self.center_ne[1]) * self.scale, self.center_px.y - (ne[0] - self.center_ne[0]) * self.scale)
+        pos2(
+            self.center_px.x + (ne[1] - self.center_ne[1]) * self.scale,
+            self.center_px.y - (ne[0] - self.center_ne[0]) * self.scale,
+        )
     }
     pub fn to_ne(&self, p: Pos2) -> [f32; 2] {
-        [self.center_ne[0] - (p.y - self.center_px.y) / self.scale, self.center_ne[1] + (p.x - self.center_px.x) / self.scale]
+        [
+            self.center_ne[0] - (p.y - self.center_px.y) / self.scale,
+            self.center_ne[1] + (p.x - self.center_px.x) / self.scale,
+        ]
     }
 }
 
@@ -587,7 +790,9 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     let here = [v.local_ned[0], v.local_ned[1]];
     if v.connected {
         let t = &mut app.gnss.local_trail;
-        if t.last().is_none_or(|l| (l[0] - here[0]).abs() + (l[1] - here[1]).abs() > 0.1) {
+        if t.last()
+            .is_none_or(|l| (l[0] - here[0]).abs() + (l[1] - here[1]).abs() > 0.1)
+        {
             t.push(here);
             if t.len() > 3000 {
                 t.remove(0);
@@ -604,7 +809,13 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         ui.selectable_value(&mut app.gnss.tool, PlannerTool::Pan, "✋ Pan");
         ui.separator();
         let p = &mut app.gnss.planner;
-        if ui.add_enabled(p.current_nogo.len() >= 3, egui::Button::new("Close no-go zone")).clicked() {
+        if ui
+            .add_enabled(
+                p.current_nogo.len() >= 3,
+                egui::Button::new("Close no-go zone"),
+            )
+            .clicked()
+        {
             let z = std::mem::take(&mut p.current_nogo);
             p.nogo.push(z);
             p.mark_dirty();
@@ -641,7 +852,8 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         }
         ui.separator();
         if ui.button("📂 Floor plan / occupancy image…").clicked() {
-            app.files.open(FilePurpose::FloorPlan, common::IMAGE_FILTERS);
+            app.files
+                .open(FilePurpose::FloorPlan, common::IMAGE_FILTERS);
         }
         if ui.button("⌖ Centre area on vehicle").clicked() {
             app.gnss.planner.center_on(here);
@@ -692,7 +904,8 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     });
     // canvas
     let avail = ui.available_size();
-    let (rect, resp) = ui.allocate_exact_size(avail.max(vec2(200.0, 200.0)), Sense::click_and_drag());
+    let (rect, resp) =
+        ui.allocate_exact_size(avail.max(vec2(200.0, 200.0)), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, Color32::from_rgb(0x18, 0x1A, 0x1E));
     // zoom & pan
@@ -702,33 +915,67 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
             app.gnss.view_scale = (app.gnss.view_scale * (1.0 + scroll * 0.002)).clamp(2.0, 200.0);
         }
     }
-    let pan = app.gnss.tool == PlannerTool::Pan || resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle);
+    let pan = app.gnss.tool == PlannerTool::Pan
+        || resp.dragged_by(egui::PointerButton::Secondary)
+        || resp.dragged_by(egui::PointerButton::Middle);
     if resp.dragged() && pan {
         let d = resp.drag_delta();
         app.gnss.view_center[0] += d.y / app.gnss.view_scale;
         app.gnss.view_center[1] -= d.x / app.gnss.view_scale;
     }
-    let xf = CanvasXf { center_px: rect.center(), center_ne: app.gnss.view_center, scale: app.gnss.view_scale };
+    let xf = CanvasXf {
+        center_px: rect.center(),
+        center_ne: app.gnss.view_center,
+        scale: app.gnss.view_scale,
+    };
     let p = &mut app.gnss.planner;
     // floor plan image
     let sw = [p.origin_ne[0], p.origin_ne[1]];
     let ne = [p.origin_ne[0] + p.size_m[0], p.origin_ne[1] + p.size_m[1]];
     let area = Rect::from_two_pos(xf.to_screen([ne[0], sw[1]]), xf.to_screen([sw[0], ne[1]]));
     if let Some(f) = p.floor.as_mut() {
-        let tex = f.texture.get_or_insert_with(|| ui.ctx().load_texture(format!("floor-{}", f.name), f.image.clone(), egui::TextureOptions::LINEAR));
-        painter.image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        let tex = f.texture.get_or_insert_with(|| {
+            ui.ctx().load_texture(
+                format!("floor-{}", f.name),
+                f.image.clone(),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        painter.image(
+            tex.id(),
+            area,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
     }
-    painter.rect_stroke(area, 0.0, Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        area,
+        0.0,
+        Stroke::new(1.0, Color32::GRAY),
+        egui::StrokeKind::Inside,
+    );
     // 1 m grid
     let grid_step = if xf.scale > 8.0 { 1.0 } else { 5.0 };
     let mut n = (sw[0] / grid_step).ceil() * grid_step;
     while n <= ne[0] {
-        painter.line_segment([xf.to_screen([n, sw[1]]), xf.to_screen([n, ne[1]])], Stroke::new(if n == 0.0 { 1.5 } else { 0.5 }, Color32::from_white_alpha(if n == 0.0 { 60 } else { 18 })));
+        painter.line_segment(
+            [xf.to_screen([n, sw[1]]), xf.to_screen([n, ne[1]])],
+            Stroke::new(
+                if n == 0.0 { 1.5 } else { 0.5 },
+                Color32::from_white_alpha(if n == 0.0 { 60 } else { 18 }),
+            ),
+        );
         n += grid_step;
     }
     let mut e = (sw[1] / grid_step).ceil() * grid_step;
     while e <= ne[1] {
-        painter.line_segment([xf.to_screen([sw[0], e]), xf.to_screen([ne[0], e])], Stroke::new(if e == 0.0 { 1.5 } else { 0.5 }, Color32::from_white_alpha(if e == 0.0 { 60 } else { 18 })));
+        painter.line_segment(
+            [xf.to_screen([sw[0], e]), xf.to_screen([ne[0], e])],
+            Stroke::new(
+                if e == 0.0 { 1.5 } else { 0.5 },
+                Color32::from_white_alpha(if e == 0.0 { 60 } else { 18 }),
+            ),
+        );
         e += grid_step;
     }
     // fence & no-go
@@ -749,7 +996,11 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         let s: Vec<Pos2> = z.iter().map(|q| xf.to_screen(*q)).collect();
         if s.len() >= 3 {
             for i in 1..s.len() - 1 {
-                painter.add(egui::Shape::convex_polygon(vec![s[0], s[i], s[i + 1]], BAD.gamma_multiply(0.25), Stroke::NONE));
+                painter.add(egui::Shape::convex_polygon(
+                    vec![s[0], s[i], s[i + 1]],
+                    BAD.gamma_multiply(0.25),
+                    Stroke::NONE,
+                ));
             }
         }
         poly(z, BAD, true);
@@ -759,25 +1010,54 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     if let Some(Ok(r)) = &p.route {
         let mut pts = vec![xf.to_screen(here)];
         pts.extend(r.iter().map(|q| xf.to_screen(*q)));
-        painter.add(egui::Shape::line(pts, Stroke::new(2.5, Color32::from_rgb(0xFF, 0x80, 0x00))));
+        painter.add(egui::Shape::line(
+            pts,
+            Stroke::new(2.5, Color32::from_rgb(0xFF, 0x80, 0x00)),
+        ));
     }
     for (i, gl) in p.goals.iter().enumerate() {
         let s = xf.to_screen(*gl);
         painter.circle_filled(s, 9.0, Color32::from_rgb(0xF0, 0xF0, 0x40));
-        painter.text(s, Align2::CENTER_CENTER, format!("{}", i + 1), FontId::proportional(11.0), Color32::BLACK);
+        painter.text(
+            s,
+            Align2::CENTER_CENTER,
+            format!("{}", i + 1),
+            FontId::proportional(11.0),
+            Color32::BLACK,
+        );
     }
     // vehicle & trail
-    let trail: Vec<Pos2> = app.gnss.local_trail.iter().map(|q| xf.to_screen(*q)).collect();
+    let trail: Vec<Pos2> = app
+        .gnss
+        .local_trail
+        .iter()
+        .map(|q| xf.to_screen(*q))
+        .collect();
     if trail.len() >= 2 {
-        painter.add(egui::Shape::line(trail, Stroke::new(1.5, Color32::from_rgb(0xFF, 0x40, 0x40).gamma_multiply(0.7))));
+        painter.add(egui::Shape::line(
+            trail,
+            Stroke::new(1.5, Color32::from_rgb(0xFF, 0x40, 0x40).gamma_multiply(0.7)),
+        ));
     }
     if v.connected {
         super::map::draw_vehicle(&painter, xf.to_screen(here), v.heading_deg, MP_GREEN);
     }
-    painter.text(rect.left_top() + vec2(8.0, 8.0), Align2::LEFT_TOP, "Local NED frame (origin = EKF origin). North up. Scroll to zoom, right-drag to pan.", FontId::proportional(11.0), Color32::from_gray(200));
+    painter.text(
+        rect.left_top() + vec2(8.0, 8.0),
+        Align2::LEFT_TOP,
+        "Local NED frame (origin = EKF origin). North up. Scroll to zoom, right-drag to pan.",
+        FontId::proportional(11.0),
+        Color32::from_gray(200),
+    );
     if let Some(hp) = resp.hover_pos() {
         let q = xf.to_ne(hp);
-        painter.text(rect.left_bottom() + vec2(8.0, -8.0), Align2::LEFT_BOTTOM, format!("N {:+.2} m  E {:+.2} m", q[0], q[1]), FontId::monospace(11.0), Color32::WHITE);
+        painter.text(
+            rect.left_bottom() + vec2(8.0, -8.0),
+            Align2::LEFT_BOTTOM,
+            format!("N {:+.2} m  E {:+.2} m", q[0], q[1]),
+            FontId::monospace(11.0),
+            Color32::WHITE,
+        );
     }
     if resp.clicked() {
         if let Some(pos) = resp.interact_pointer_pos() {
@@ -798,29 +1078,53 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
     let g = app.snap.gnss.clone();
     let v = app.snap.vehicle.clone();
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(format!("GPS level: {}", g.gnss_level.label())).size(18.0).strong().color(grade_color(g.gnss_level)));
-        ui.label(format!("{} — {} sats, HDOP {:.1}", v.gps[0].fix_label(), v.gps[0].satellites, v.gps[0].hdop));
-        ui.label(RichText::new(format!("GPS⇄VIO disagreement {}", app.settings.units.dist(g.gps_vio_disagreement_m as f64))).color(if g.gps_vio_disagreement_m > 5.0 { BAD } else { MUTED }));
+        ui.label(
+            RichText::new(format!("GPS level: {}", g.gnss_level.label()))
+                .size(18.0)
+                .strong()
+                .color(grade_color(g.gnss_level)),
+        );
+        ui.label(format!(
+            "{} — {} sats, HDOP {:.1}",
+            v.gps[0].fix_label(),
+            v.gps[0].satellites,
+            v.gps[0].hdop
+        ));
+        ui.label(
+            RichText::new(format!(
+                "GPS⇄VIO disagreement {}",
+                app.settings.units.dist(g.gps_vio_disagreement_m as f64)
+            ))
+            .color(if g.gps_vio_disagreement_m > 5.0 {
+                BAD
+            } else {
+                MUTED
+            }),
+        );
     });
     ui.horizontal_wrapped(|ui| {
         ui.label("Fallback policy");
         let mut fp = g.fallback_policy;
-        egui::ComboBox::from_id_salt("fallback").selected_text(fp.label()).show_ui(ui, |ui| {
-            for p in FallbackPolicy::ALL {
-                ui.selectable_value(&mut fp, p, p.label());
-            }
-        });
+        egui::ComboBox::from_id_salt("fallback")
+            .selected_text(fp.label())
+            .show_ui(ui, |ui| {
+                for p in FallbackPolicy::ALL {
+                    ui.selectable_value(&mut fp, p, p.label());
+                }
+            });
         if fp != g.fallback_policy {
             app.settings.fallback = fp;
             app.send(Command::SetFallbackPolicy(fp));
         }
         ui.label("Arm policy");
         let mut ap = g.arm_policy;
-        egui::ComboBox::from_id_salt("arm_policy2").selected_text(ap.label()).show_ui(ui, |ui| {
-            for p in ArmPolicy::ALL {
-                ui.selectable_value(&mut ap, p, p.label());
-            }
-        });
+        egui::ComboBox::from_id_salt("arm_policy2")
+            .selected_text(ap.label())
+            .show_ui(ui, |ui| {
+                for p in ArmPolicy::ALL {
+                    ui.selectable_value(&mut ap, p, p.label());
+                }
+            });
         if ap != g.arm_policy {
             app.settings.arm_policy = ap;
             app.send(Command::SetArmPolicy(ap));
@@ -843,29 +1147,47 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
     });
     ui.separator();
     let min = app.gnss.alert_min;
-    let alerts: Vec<_> = app.snap.alerts.iter().rev().filter(|a| a.level >= min).cloned().collect();
+    let alerts: Vec<_> = app
+        .snap
+        .alerts
+        .iter()
+        .rev()
+        .filter(|a| a.level >= min)
+        .cloned()
+        .collect();
     if alerts.is_empty() {
         ui.label(RichText::new("No alerts").color(MUTED));
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
-        egui::Grid::new("alerts").num_columns(5).striped(true).show(ui, |ui| {
-            for h in ["Time", "Level", "Source", "Message", ""] {
-                ui.label(RichText::new(h).strong());
-            }
-            ui.end_row();
-            for a in alerts.iter().take(500) {
-                ui.label(RichText::new(crate::units::format_duration(a.time_s)).monospace());
-                ui.label(RichText::new(format!("{:?}", a.level)).color(alert_color(a.level)).strong());
-                ui.label(&a.source);
-                ui.label(RichText::new(&a.text).color(if a.acknowledged { MUTED } else { Color32::WHITE }));
-                if a.acknowledged {
-                    ui.label(RichText::new("ack").color(MUTED));
-                } else if ui.small_button("Ack").clicked() {
-                    app.send(Command::AcknowledgeAlert(a.id));
+        egui::Grid::new("alerts")
+            .num_columns(5)
+            .striped(true)
+            .show(ui, |ui| {
+                for h in ["Time", "Level", "Source", "Message", ""] {
+                    ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
-            }
-        });
+                for a in alerts.iter().take(500) {
+                    ui.label(RichText::new(crate::units::format_duration(a.time_s)).monospace());
+                    ui.label(
+                        RichText::new(format!("{:?}", a.level))
+                            .color(alert_color(a.level))
+                            .strong(),
+                    );
+                    ui.label(&a.source);
+                    ui.label(RichText::new(&a.text).color(if a.acknowledged {
+                        MUTED
+                    } else {
+                        Color32::WHITE
+                    }));
+                    if a.acknowledged {
+                        ui.label(RichText::new("ack").color(MUTED));
+                    } else if ui.small_button("Ack").clicked() {
+                        app.send(Command::AcknowledgeAlert(a.id));
+                    }
+                    ui.end_row();
+                }
+            });
     });
 }
 
@@ -875,7 +1197,11 @@ mod tests {
 
     #[test]
     fn canvas_roundtrip() {
-        let xf = CanvasXf { center_px: pos2(100.0, 100.0), center_ne: [2.0, 3.0], scale: 10.0 };
+        let xf = CanvasXf {
+            center_px: pos2(100.0, 100.0),
+            center_ne: [2.0, 3.0],
+            scale: 10.0,
+        };
         let p = xf.to_screen([5.0, 7.0]);
         assert_eq!(p, pos2(140.0, 70.0));
         let q = xf.to_ne(p);
@@ -886,7 +1212,8 @@ mod tests {
     fn planner_routes_and_targets() {
         let mut p = LocalPlanner::default();
         p.goals.push([5.0, 5.0]);
-        p.nogo.push(vec![[1.0, -3.0], [1.0, 8.0], [2.0, 8.0], [2.0, -3.0]]);
+        p.nogo
+            .push(vec![[1.0, -3.0], [1.0, 8.0], [2.0, 8.0], [2.0, -3.0]]);
         p.mark_dirty();
         p.update_route([0.0, 0.0]);
         let r = p.route.clone().unwrap().unwrap();
@@ -908,11 +1235,21 @@ mod tests {
 
     #[test]
     fn floor_plan_image_blocks_cells() {
-        let mut p = LocalPlanner { size_m: [4.0, 4.0], origin_ne: [0.0, 0.0], resolution_m: 1.0, ..Default::default() };
+        let mut p = LocalPlanner {
+            size_m: [4.0, 4.0],
+            origin_ne: [0.0, 0.0],
+            resolution_m: 1.0,
+            ..Default::default()
+        };
         // 4x4 image, top row (north) black
         let mut luma = vec![255u8; 16];
         luma[..4].fill(0);
-        p.floor = Some(FloorPlan { name: "t".into(), image: egui::ColorImage::filled([4, 4], Color32::WHITE), luma, texture: None });
+        p.floor = Some(FloorPlan {
+            name: "t".into(),
+            image: egui::ColorImage::filled([4, 4], Color32::WHITE),
+            luma,
+            texture: None,
+        });
         let g = p.grid();
         assert!(g.is_blocked(0, 3));
         assert!(!g.is_blocked(0, 0));

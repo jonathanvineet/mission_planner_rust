@@ -1,6 +1,8 @@
 //! CAN frames, DroneCAN 29-bit id layout, tail byte, and MAVLink tunnel conversion.
 
-use mavlink::dialects::ardupilotmega::{CAN_FRAME_DATA, CANFD_FRAME_DATA, COMMAND_LONG_DATA, MavCmd, MavMessage};
+use mavlink::dialects::ardupilotmega::{
+    CAN_FRAME_DATA, CANFD_FRAME_DATA, COMMAND_LONG_DATA, MavCmd, MavMessage,
+};
 use mp_mavlink::MavMsg;
 
 /// Bit 31 marks an extended (29-bit) id in ArduPilot's CAN_FRAME ids.
@@ -24,9 +26,23 @@ pub struct CanFrame {
 /// Decoded DroneCAN 29-bit identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CanId {
-    Message { priority: u8, type_id: u16, source: u8 },
-    Anonymous { priority: u8, discriminator: u16, type_id_low: u8 },
-    Service { priority: u8, service_id: u8, request: bool, destination: u8, source: u8 },
+    Message {
+        priority: u8,
+        type_id: u16,
+        source: u8,
+    },
+    Anonymous {
+        priority: u8,
+        discriminator: u16,
+        type_id_low: u8,
+    },
+    Service {
+        priority: u8,
+        service_id: u8,
+        request: bool,
+        destination: u8,
+        source: u8,
+    },
 }
 
 impl CanId {
@@ -43,21 +59,47 @@ impl CanId {
                 source,
             }
         } else if source == 0 {
-            CanId::Anonymous { priority, discriminator: ((id >> 10) & 0x3fff) as u16, type_id_low: ((id >> 8) & 0x3) as u8 }
+            CanId::Anonymous {
+                priority,
+                discriminator: ((id >> 10) & 0x3fff) as u16,
+                type_id_low: ((id >> 8) & 0x3) as u8,
+            }
         } else {
-            CanId::Message { priority, type_id: ((id >> 8) & 0xffff) as u16, source }
+            CanId::Message {
+                priority,
+                type_id: ((id >> 8) & 0xffff) as u16,
+                source,
+            }
         }
     }
 
     pub fn encode(&self) -> u32 {
         match *self {
-            CanId::Message { priority, type_id, source } => {
-                (u32::from(priority & 0x1f) << 24) | (u32::from(type_id) << 8) | u32::from(source & 0x7f)
+            CanId::Message {
+                priority,
+                type_id,
+                source,
+            } => {
+                (u32::from(priority & 0x1f) << 24)
+                    | (u32::from(type_id) << 8)
+                    | u32::from(source & 0x7f)
             }
-            CanId::Anonymous { priority, discriminator, type_id_low } => {
-                (u32::from(priority & 0x1f) << 24) | (u32::from(discriminator & 0x3fff) << 10) | (u32::from(type_id_low & 3) << 8)
+            CanId::Anonymous {
+                priority,
+                discriminator,
+                type_id_low,
+            } => {
+                (u32::from(priority & 0x1f) << 24)
+                    | (u32::from(discriminator & 0x3fff) << 10)
+                    | (u32::from(type_id_low & 3) << 8)
             }
-            CanId::Service { priority, service_id, request, destination, source } => {
+            CanId::Service {
+                priority,
+                service_id,
+                request,
+                destination,
+                source,
+            } => {
                 (u32::from(priority & 0x1f) << 24)
                     | (u32::from(service_id) << 16)
                     | (u32::from(request) << 15)
@@ -88,11 +130,19 @@ pub struct TailByte {
 
 impl TailByte {
     pub fn decode(b: u8) -> TailByte {
-        TailByte { start: b & 0x80 != 0, end: b & 0x40 != 0, toggle: b & 0x20 != 0, transfer_id: b & 0x1f }
+        TailByte {
+            start: b & 0x80 != 0,
+            end: b & 0x40 != 0,
+            toggle: b & 0x20 != 0,
+            transfer_id: b & 0x1f,
+        }
     }
 
     pub fn encode(&self) -> u8 {
-        (u8::from(self.start) << 7) | (u8::from(self.end) << 6) | (u8::from(self.toggle) << 5) | (self.transfer_id & 0x1f)
+        (u8::from(self.start) << 7)
+            | (u8::from(self.end) << 6)
+            | (u8::from(self.toggle) << 5)
+            | (self.transfer_id & 0x1f)
     }
 }
 
@@ -101,11 +151,21 @@ pub fn frame_from_mavlink(msg: &MavMsg) -> Option<CanFrame> {
     match msg {
         MavMessage::CAN_FRAME(d) => {
             let n = usize::from(d.len).min(8);
-            Some(CanFrame { id: d.id & EXT_ID_MASK, data: d.data.get(..n)?.to_vec(), bus: d.bus, fd: false })
+            Some(CanFrame {
+                id: d.id & EXT_ID_MASK,
+                data: d.data.get(..n)?.to_vec(),
+                bus: d.bus,
+                fd: false,
+            })
         }
         MavMessage::CANFD_FRAME(d) => {
             let n = usize::from(d.len).min(64);
-            Some(CanFrame { id: d.id & EXT_ID_MASK, data: d.data.get(..n)?.to_vec(), bus: d.bus, fd: true })
+            Some(CanFrame {
+                id: d.id & EXT_ID_MASK,
+                data: d.data.get(..n)?.to_vec(),
+                bus: d.bus,
+                fd: true,
+            })
         }
         _ => None,
     }
@@ -158,21 +218,40 @@ mod tests {
 
     #[test]
     fn id_roundtrips() {
-        let m = CanId::Message { priority: 16, type_id: 341, source: 10 };
+        let m = CanId::Message {
+            priority: 16,
+            type_id: 341,
+            source: 10,
+        };
         assert_eq!(CanId::decode(m.encode()), m);
         assert_eq!(m.encode(), 0x1001_550A);
         assert_eq!(m.source(), 10);
-        let s = CanId::Service { priority: 30, service_id: 1, request: true, destination: 10, source: 127 };
+        let s = CanId::Service {
+            priority: 30,
+            service_id: 1,
+            request: true,
+            destination: 10,
+            source: 127,
+        };
         assert_eq!(CanId::decode(s.encode()), s);
         assert_eq!(CanId::decode(s.encode() | EFF_FLAG), s);
-        let a = CanId::Anonymous { priority: 30, discriminator: 0x1234, type_id_low: 1 };
+        let a = CanId::Anonymous {
+            priority: 30,
+            discriminator: 0x1234,
+            type_id_low: 1,
+        };
         assert_eq!(CanId::decode(a.encode()), a);
         assert_eq!(a.source(), 0);
     }
 
     #[test]
     fn tail_byte() {
-        let t = TailByte { start: true, end: false, toggle: true, transfer_id: 31 };
+        let t = TailByte {
+            start: true,
+            end: false,
+            toggle: true,
+            transfer_id: 31,
+        };
         assert_eq!(t.encode(), 0xBF);
         assert_eq!(TailByte::decode(0xBF), t);
         assert!(TailByte::decode(0x40).end);
@@ -180,22 +259,43 @@ mod tests {
 
     #[test]
     fn mavlink_tunnel_roundtrip() {
-        let f = CanFrame { id: 0x1001_550A, data: vec![1, 2, 3], bus: 0, fd: false };
+        let f = CanFrame {
+            id: 0x1001_550A,
+            data: vec![1, 2, 3],
+            bus: 0,
+            fd: false,
+        };
         let m = frame_to_mavlink(&f, 1, 1);
         match &m {
             MavMessage::CAN_FRAME(d) => assert_eq!(d.id & EFF_FLAG, EFF_FLAG),
             _ => unreachable!(),
         }
         assert_eq!(frame_from_mavlink(&m), Some(f));
-        let fd = CanFrame { id: 5, data: vec![7; 20], bus: 1, fd: true };
+        let fd = CanFrame {
+            id: 5,
+            data: vec![7; 20],
+            bus: 1,
+            fd: true,
+        };
         assert_eq!(frame_from_mavlink(&frame_to_mavlink(&fd, 1, 1)), Some(fd));
         // over-long len fields are clamped
-        let bogus = MavMessage::CAN_FRAME(CAN_FRAME_DATA { len: 200, ..Default::default() });
+        let bogus = MavMessage::CAN_FRAME(CAN_FRAME_DATA {
+            len: 200,
+            ..Default::default()
+        });
         assert_eq!(frame_from_mavlink(&bogus).unwrap().data.len(), 8);
-        let bogus = MavMessage::CANFD_FRAME(CANFD_FRAME_DATA { len: 255, ..Default::default() });
+        let bogus = MavMessage::CANFD_FRAME(CANFD_FRAME_DATA {
+            len: 255,
+            ..Default::default()
+        });
         assert_eq!(frame_from_mavlink(&bogus).unwrap().data.len(), 64);
         assert!(frame_from_mavlink(&MavMessage::HEARTBEAT(Default::default())).is_none());
-        let big = CanFrame { id: 1, data: vec![0; 100], bus: 0, fd: false };
+        let big = CanFrame {
+            id: 1,
+            data: vec![0; 100],
+            bus: 0,
+            fd: false,
+        };
         match frame_to_mavlink(&big, 1, 1) {
             MavMessage::CAN_FRAME(d) => assert_eq!(d.len, 8),
             _ => unreachable!(),

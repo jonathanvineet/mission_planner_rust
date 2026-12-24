@@ -85,7 +85,11 @@ impl FrameLayout {
     }
     /// Outputs the motor test can drive, in test order.
     pub fn test_sequence(&self) -> Vec<&MotorDef> {
-        let mut v: Vec<&MotorDef> = self.motors.iter().filter(|m| m.role != MotorRole::Servo && m.role != MotorRole::Steering).collect();
+        let mut v: Vec<&MotorDef> = self
+            .motors
+            .iter()
+            .filter(|m| m.role != MotorRole::Servo && m.role != MotorRole::Steering)
+            .collect();
         v.sort_by_key(|m| m.test_order);
         v
     }
@@ -178,20 +182,29 @@ struct JsonMotor {
 const LAYOUT_JSON: &str = include_str!("../assets/APMotorLayout.json");
 
 fn class_display(class: u8, fallback: &str) -> String {
-    FRAME_CLASSES.iter().find(|(c, _)| *c == class).map(|(_, n)| (*n).to_owned()).unwrap_or_else(|| fallback.to_owned())
+    FRAME_CLASSES
+        .iter()
+        .find(|(c, _)| *c == class)
+        .map(|(_, n)| (*n).to_owned())
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 fn type_display(t: u8, fallback: &str) -> String {
     if fallback == "default" {
         return String::new();
     }
-    FRAME_TYPES.iter().find(|(c, _)| *c == t).map(|(_, n)| (*n).to_owned()).unwrap_or_else(|| fallback.to_owned())
+    FRAME_TYPES
+        .iter()
+        .find(|(c, _)| *c == t)
+        .map(|(_, n)| (*n).to_owned())
+        .unwrap_or_else(|| fallback.to_owned())
 }
 
 /// Parse the AP_Motors JSON export. Roll factor is -x and pitch factor is +y in body
 /// coordinates (motor 1 of a Quad X is front-right with roll -0.5, pitch +0.5).
 pub fn parse_matrix_json(text: &str) -> Result<Vec<FrameLayout>, String> {
-    let f: JsonFile = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let f: JsonFile =
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
     if !f.version.starts_with("AP_Motors library test") {
         return Err(format!("unknown layout version {}", f.version));
     }
@@ -210,12 +223,20 @@ pub fn parse_matrix_json(text: &str) -> Result<Vec<FrameLayout>, String> {
                         "CCW" => Rotation::Ccw,
                         _ => Rotation::None,
                     };
-                    let (x, y) = if servo { (0.0, -1.0) } else { (-m.roll, m.pitch) };
+                    let (x, y) = if servo {
+                        (0.0, -1.0)
+                    } else {
+                        (-m.roll, m.pitch)
+                    };
                     MotorDef {
                         number: m.number,
                         test_order: m.test_order,
                         rotation,
-                        role: if servo { MotorRole::Servo } else { MotorRole::Motor },
+                        role: if servo {
+                            MotorRole::Servo
+                        } else {
+                            MotorRole::Motor
+                        },
                         x,
                         y,
                         yaw_factor: match rotation {
@@ -233,7 +254,11 @@ pub fn parse_matrix_json(text: &str) -> Result<Vec<FrameLayout>, String> {
                 frame_type: l.frame_type,
                 type_name: type_display(l.frame_type, &l.type_name),
                 motors,
-                note: if tri { "Output 7 drives the tail yaw servo" } else { "" },
+                note: if tri {
+                    "Output 7 drives the tail yaw servo"
+                } else {
+                    ""
+                },
             }
         })
         .collect())
@@ -245,11 +270,35 @@ fn m(number: u8, order: u8, rotation: Rotation, role: MotorRole, x: f32, y: f32)
         Rotation::Cw => -1.0,
         Rotation::None => 0.0,
     };
-    MotorDef { number, test_order: order, rotation, role, x, y, yaw_factor }
+    MotorDef {
+        number,
+        test_order: order,
+        rotation,
+        role,
+        x,
+        y,
+        yaw_factor,
+    }
 }
 
-fn layout(vehicle: VehicleType, class: u8, name: &str, ft: u8, type_name: &str, motors: Vec<MotorDef>, note: &'static str) -> FrameLayout {
-    FrameLayout { vehicle, class, class_name: name.to_owned(), frame_type: ft, type_name: type_name.to_owned(), motors, note }
+fn layout(
+    vehicle: VehicleType,
+    class: u8,
+    name: &str,
+    ft: u8,
+    type_name: &str,
+    motors: Vec<MotorDef>,
+    note: &'static str,
+) -> FrameLayout {
+    FrameLayout {
+        vehicle,
+        class,
+        class_name: name.to_owned(),
+        frame_type: ft,
+        type_name: type_name.to_owned(),
+        motors,
+        note,
+    }
 }
 
 /// Copter classes not in the matrix export.
@@ -258,12 +307,91 @@ fn special_copter() -> Vec<FrameLayout> {
     use Rotation::*;
     let c = VehicleType::Copter;
     vec![
-        layout(c, 6, "Heli", 0, "", vec![m(1, 1, None, Servo, -0.6, 0.4), m(2, 2, None, Servo, 0.6, 0.4), m(3, 3, None, Servo, 0.0, -0.5), m(4, 4, None, TailRotor, 0.0, -1.3), m(8, 5, Ccw, MainRotor, 0.0, 0.0)], "Swashplate servos 1-3, tail servo/ESC 4, main rotor ESC on output 8 (H_RSC)"),
-        layout(c, 8, "SingleCopter", 0, "", vec![m(1, 1, None, Servo, 0.0, 0.6), m(2, 2, None, Servo, 0.6, 0.0), m(3, 3, None, Servo, 0.0, -0.6), m(4, 4, None, Servo, -0.6, 0.0), m(5, 5, Ccw, Motor, 0.0, 0.0)], "Four control flaps on outputs 1-4, motor on output 5"),
-        layout(c, 9, "CoaxCopter", 0, "", vec![m(1, 1, None, Servo, 0.0, 0.6), m(2, 2, None, Servo, 0.6, 0.0), m(5, 3, Ccw, Motor, -0.08, 0.0), m(6, 4, Cw, Motor, 0.08, 0.0)], "Two flaps on outputs 1-2, counter-rotating motors on 5 and 6"),
-        layout(c, 10, "BiCopter", 0, "", vec![m(1, 1, Ccw, Motor, -1.0, 0.0), m(2, 2, Cw, Motor, 1.0, 0.0)], "Tilt servos for the left/right motors are SERVO functions 39/40"),
-        layout(c, 11, "Heli Dual", 0, "", vec![m(1, 1, None, Servo, -0.4, 0.9), m(2, 2, None, Servo, 0.4, 0.9), m(3, 3, None, Servo, 0.0, 0.7), m(4, 4, None, Servo, -0.4, -0.9), m(5, 5, None, Servo, 0.4, -0.9), m(6, 6, None, Servo, 0.0, -0.7), m(8, 7, Ccw, MainRotor, 0.0, 0.8), m(9, 8, Cw, MainRotor, 0.0, -0.8)], "Tandem: front swashplate 1-3, rear swashplate 4-6"),
-        layout(c, 13, "HeliQuad", 0, "", vec![m(1, 1, Ccw, MainRotor, 0.7, 0.7), m(2, 3, Ccw, MainRotor, -0.7, -0.7), m(3, 4, Cw, MainRotor, 0.7, -0.7), m(4, 2, Cw, MainRotor, -0.7, 0.7)], "Four collective-pitch rotors driven from one RSC"),
+        layout(
+            c,
+            6,
+            "Heli",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Servo, -0.6, 0.4),
+                m(2, 2, None, Servo, 0.6, 0.4),
+                m(3, 3, None, Servo, 0.0, -0.5),
+                m(4, 4, None, TailRotor, 0.0, -1.3),
+                m(8, 5, Ccw, MainRotor, 0.0, 0.0),
+            ],
+            "Swashplate servos 1-3, tail servo/ESC 4, main rotor ESC on output 8 (H_RSC)",
+        ),
+        layout(
+            c,
+            8,
+            "SingleCopter",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Servo, 0.0, 0.6),
+                m(2, 2, None, Servo, 0.6, 0.0),
+                m(3, 3, None, Servo, 0.0, -0.6),
+                m(4, 4, None, Servo, -0.6, 0.0),
+                m(5, 5, Ccw, Motor, 0.0, 0.0),
+            ],
+            "Four control flaps on outputs 1-4, motor on output 5",
+        ),
+        layout(
+            c,
+            9,
+            "CoaxCopter",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Servo, 0.0, 0.6),
+                m(2, 2, None, Servo, 0.6, 0.0),
+                m(5, 3, Ccw, Motor, -0.08, 0.0),
+                m(6, 4, Cw, Motor, 0.08, 0.0),
+            ],
+            "Two flaps on outputs 1-2, counter-rotating motors on 5 and 6",
+        ),
+        layout(
+            c,
+            10,
+            "BiCopter",
+            0,
+            "",
+            vec![m(1, 1, Ccw, Motor, -1.0, 0.0), m(2, 2, Cw, Motor, 1.0, 0.0)],
+            "Tilt servos for the left/right motors are SERVO functions 39/40",
+        ),
+        layout(
+            c,
+            11,
+            "Heli Dual",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Servo, -0.4, 0.9),
+                m(2, 2, None, Servo, 0.4, 0.9),
+                m(3, 3, None, Servo, 0.0, 0.7),
+                m(4, 4, None, Servo, -0.4, -0.9),
+                m(5, 5, None, Servo, 0.4, -0.9),
+                m(6, 6, None, Servo, 0.0, -0.7),
+                m(8, 7, Ccw, MainRotor, 0.0, 0.8),
+                m(9, 8, Cw, MainRotor, 0.0, -0.8),
+            ],
+            "Tandem: front swashplate 1-3, rear swashplate 4-6",
+        ),
+        layout(
+            c,
+            13,
+            "HeliQuad",
+            0,
+            "",
+            vec![
+                m(1, 1, Ccw, MainRotor, 0.7, 0.7),
+                m(2, 3, Ccw, MainRotor, -0.7, -0.7),
+                m(3, 4, Cw, MainRotor, 0.7, -0.7),
+                m(4, 2, Cw, MainRotor, -0.7, 0.7),
+            ],
+            "Four collective-pitch rotors driven from one RSC",
+        ),
     ]
 }
 
@@ -275,19 +403,185 @@ fn other_vehicles() -> Vec<FrameLayout> {
     let h = ThrusterHorizontal;
     let v = ThrusterVertical;
     vec![
-        layout(VehicleType::Plane, 0, "Plane", 0, "", vec![m(3, 1, Ccw, Throttle, 0.0, 1.0)], "Throttle output (SERVO3 by default); control surfaces are tested from Servo Output"),
-        layout(VehicleType::Plane, 1, "Plane", 1, "Twin engine", vec![m(73, 1, Ccw, Throttle, -0.6, 0.6), m(74, 2, Cw, Throttle, 0.6, 0.6)], "Throttle Left/Right (SERVO functions 73/74)"),
-        layout(VehicleType::Rover, 1, "Rover", 0, "Steering + throttle", vec![m(1, 1, None, Steering, 0.0, 0.8), m(3, 2, None, Throttle, 0.0, -0.6)], "Ground steering on SERVO1, throttle on SERVO3"),
-        layout(VehicleType::Rover, 1, "Rover", 1, "Skid steering", vec![m(1, 1, None, Throttle, -0.8, 0.0), m(3, 2, None, Throttle, 0.8, 0.0)], "Throttle Left (73) and Throttle Right (74)"),
-        layout(VehicleType::Rover, 2, "Boat", 0, "", vec![m(1, 1, None, Steering, 0.0, -0.9), m(3, 2, None, Throttle, 0.0, -0.7)], "Rudder on SERVO1, throttle on SERVO3"),
-        layout(VehicleType::Rover, 3, "BalanceBot", 0, "", vec![m(1, 1, None, Throttle, -0.8, 0.0), m(3, 2, None, Throttle, 0.8, 0.0)], "Left/right wheel motors"),
-        layout(s, 0, "Sub", 0, "BlueROV1", vec![m(1, 1, Ccw, h, 0.6, -0.6), m(2, 2, Cw, h, -0.6, -0.6), m(3, 3, Ccw, v, 0.6, 0.4), m(4, 4, Cw, v, -0.6, 0.4), m(5, 5, Ccw, v, 0.0, -0.3), m(6, 6, Cw, h, 0.0, 0.0)], ""),
-        layout(s, 0, "Sub", 1, "Vectored (BlueROV2)", vec![m(1, 1, Ccw, h, 0.6, 0.7), m(2, 2, Ccw, h, -0.6, 0.7), m(3, 3, Cw, h, 0.6, -0.7), m(4, 4, Cw, h, -0.6, -0.7), m(5, 5, Ccw, v, 0.8, 0.0), m(6, 6, Cw, v, -0.8, 0.0)], "4 vectored horizontal + 2 vertical thrusters"),
-        layout(s, 0, "Sub", 2, "Vectored 6DOF (Heavy)", vec![m(1, 1, Ccw, h, 0.6, 0.7), m(2, 2, Ccw, h, -0.6, 0.7), m(3, 3, Cw, h, 0.6, -0.7), m(4, 4, Cw, h, -0.6, -0.7), m(5, 5, Ccw, v, 0.8, 0.6), m(6, 6, Cw, v, -0.8, 0.6), m(7, 7, Cw, v, 0.8, -0.6), m(8, 8, Ccw, v, -0.8, -0.6)], "4 vectored horizontal + 4 vertical thrusters"),
-        layout(s, 0, "Sub", 3, "Vectored 6DOF 90°", vec![m(1, 1, Ccw, h, 0.0, 0.8), m(2, 2, Cw, h, 0.8, 0.0), m(3, 3, Ccw, h, 0.0, -0.8), m(4, 4, Cw, h, -0.8, 0.0), m(5, 5, Ccw, v, 0.6, 0.6), m(6, 6, Cw, v, -0.6, 0.6), m(7, 7, Cw, v, 0.6, -0.6), m(8, 8, Ccw, v, -0.6, -0.6)], ""),
-        layout(s, 0, "Sub", 4, "SimpleROV-3", vec![m(1, 1, Ccw, h, 0.6, -0.5), m(2, 2, Cw, h, -0.6, -0.5), m(3, 3, Ccw, v, 0.0, 0.0)], ""),
-        layout(s, 0, "Sub", 5, "SimpleROV-4", vec![m(1, 1, Ccw, h, 0.6, -0.5), m(2, 2, Cw, h, -0.6, -0.5), m(3, 3, Ccw, v, 0.6, 0.2), m(4, 4, Cw, v, -0.6, 0.2)], ""),
-        layout(s, 0, "Sub", 6, "SimpleROV-5", vec![m(1, 1, Ccw, h, 0.6, -0.5), m(2, 2, Cw, h, -0.6, -0.5), m(3, 3, Ccw, v, 0.6, 0.2), m(4, 4, Cw, v, -0.6, 0.2), m(5, 5, Ccw, h, 0.0, 0.0)], "Thruster 5 is lateral"),
+        layout(
+            VehicleType::Plane,
+            0,
+            "Plane",
+            0,
+            "",
+            vec![m(3, 1, Ccw, Throttle, 0.0, 1.0)],
+            "Throttle output (SERVO3 by default); control surfaces are tested from Servo Output",
+        ),
+        layout(
+            VehicleType::Plane,
+            1,
+            "Plane",
+            1,
+            "Twin engine",
+            vec![
+                m(73, 1, Ccw, Throttle, -0.6, 0.6),
+                m(74, 2, Cw, Throttle, 0.6, 0.6),
+            ],
+            "Throttle Left/Right (SERVO functions 73/74)",
+        ),
+        layout(
+            VehicleType::Rover,
+            1,
+            "Rover",
+            0,
+            "Steering + throttle",
+            vec![
+                m(1, 1, None, Steering, 0.0, 0.8),
+                m(3, 2, None, Throttle, 0.0, -0.6),
+            ],
+            "Ground steering on SERVO1, throttle on SERVO3",
+        ),
+        layout(
+            VehicleType::Rover,
+            1,
+            "Rover",
+            1,
+            "Skid steering",
+            vec![
+                m(1, 1, None, Throttle, -0.8, 0.0),
+                m(3, 2, None, Throttle, 0.8, 0.0),
+            ],
+            "Throttle Left (73) and Throttle Right (74)",
+        ),
+        layout(
+            VehicleType::Rover,
+            2,
+            "Boat",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Steering, 0.0, -0.9),
+                m(3, 2, None, Throttle, 0.0, -0.7),
+            ],
+            "Rudder on SERVO1, throttle on SERVO3",
+        ),
+        layout(
+            VehicleType::Rover,
+            3,
+            "BalanceBot",
+            0,
+            "",
+            vec![
+                m(1, 1, None, Throttle, -0.8, 0.0),
+                m(3, 2, None, Throttle, 0.8, 0.0),
+            ],
+            "Left/right wheel motors",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            0,
+            "BlueROV1",
+            vec![
+                m(1, 1, Ccw, h, 0.6, -0.6),
+                m(2, 2, Cw, h, -0.6, -0.6),
+                m(3, 3, Ccw, v, 0.6, 0.4),
+                m(4, 4, Cw, v, -0.6, 0.4),
+                m(5, 5, Ccw, v, 0.0, -0.3),
+                m(6, 6, Cw, h, 0.0, 0.0),
+            ],
+            "",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            1,
+            "Vectored (BlueROV2)",
+            vec![
+                m(1, 1, Ccw, h, 0.6, 0.7),
+                m(2, 2, Ccw, h, -0.6, 0.7),
+                m(3, 3, Cw, h, 0.6, -0.7),
+                m(4, 4, Cw, h, -0.6, -0.7),
+                m(5, 5, Ccw, v, 0.8, 0.0),
+                m(6, 6, Cw, v, -0.8, 0.0),
+            ],
+            "4 vectored horizontal + 2 vertical thrusters",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            2,
+            "Vectored 6DOF (Heavy)",
+            vec![
+                m(1, 1, Ccw, h, 0.6, 0.7),
+                m(2, 2, Ccw, h, -0.6, 0.7),
+                m(3, 3, Cw, h, 0.6, -0.7),
+                m(4, 4, Cw, h, -0.6, -0.7),
+                m(5, 5, Ccw, v, 0.8, 0.6),
+                m(6, 6, Cw, v, -0.8, 0.6),
+                m(7, 7, Cw, v, 0.8, -0.6),
+                m(8, 8, Ccw, v, -0.8, -0.6),
+            ],
+            "4 vectored horizontal + 4 vertical thrusters",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            3,
+            "Vectored 6DOF 90°",
+            vec![
+                m(1, 1, Ccw, h, 0.0, 0.8),
+                m(2, 2, Cw, h, 0.8, 0.0),
+                m(3, 3, Ccw, h, 0.0, -0.8),
+                m(4, 4, Cw, h, -0.8, 0.0),
+                m(5, 5, Ccw, v, 0.6, 0.6),
+                m(6, 6, Cw, v, -0.6, 0.6),
+                m(7, 7, Cw, v, 0.6, -0.6),
+                m(8, 8, Ccw, v, -0.6, -0.6),
+            ],
+            "",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            4,
+            "SimpleROV-3",
+            vec![
+                m(1, 1, Ccw, h, 0.6, -0.5),
+                m(2, 2, Cw, h, -0.6, -0.5),
+                m(3, 3, Ccw, v, 0.0, 0.0),
+            ],
+            "",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            5,
+            "SimpleROV-4",
+            vec![
+                m(1, 1, Ccw, h, 0.6, -0.5),
+                m(2, 2, Cw, h, -0.6, -0.5),
+                m(3, 3, Ccw, v, 0.6, 0.2),
+                m(4, 4, Cw, v, -0.6, 0.2),
+            ],
+            "",
+        ),
+        layout(
+            s,
+            0,
+            "Sub",
+            6,
+            "SimpleROV-5",
+            vec![
+                m(1, 1, Ccw, h, 0.6, -0.5),
+                m(2, 2, Cw, h, -0.6, -0.5),
+                m(3, 3, Ccw, v, 0.6, 0.2),
+                m(4, 4, Cw, v, -0.6, 0.2),
+                m(5, 5, Ccw, h, 0.0, 0.0),
+            ],
+            "Thruster 5 is lateral",
+        ),
     ]
 }
 
@@ -311,7 +605,9 @@ pub fn all_layouts() -> &'static [FrameLayout] {
 /// Copter-family layout for FRAME_CLASS/FRAME_TYPE (also used for QuadPlane Q_FRAME_*).
 /// Classes that ignore FRAME_TYPE match any type.
 pub fn copter_layout(class: u8, frame_type: u8) -> Option<&'static FrameLayout> {
-    let copters = all_layouts().iter().filter(|l| l.vehicle == VehicleType::Copter && l.class == class);
+    let copters = all_layouts()
+        .iter()
+        .filter(|l| l.vehicle == VehicleType::Copter && l.class == class);
     let mut first = None;
     for l in copters {
         if l.frame_type == frame_type {
@@ -319,7 +615,11 @@ pub fn copter_layout(class: u8, frame_type: u8) -> Option<&'static FrameLayout> 
         }
         first.get_or_insert(l);
     }
-    if class_uses_type(class) && !matches!(class, 5) { None } else { first }
+    if class_uses_type(class) && !matches!(class, 5) {
+        None
+    } else {
+        first
+    }
 }
 
 /// Frame types available for a copter class.
@@ -327,32 +627,85 @@ pub fn types_for_class(class: u8) -> Vec<(u8, String)> {
     let mut v: Vec<(u8, String)> = all_layouts()
         .iter()
         .filter(|l| l.vehicle == VehicleType::Copter && l.class == class)
-        .filter(|l| if class_uses_type(class) { !l.type_name.is_empty() || l.frame_type == 0 } else { l.frame_type == 0 })
-        .map(|l| (l.frame_type, if l.type_name.is_empty() { "default".to_owned() } else { l.type_name.clone() }))
+        .filter(|l| {
+            if class_uses_type(class) {
+                !l.type_name.is_empty() || l.frame_type == 0
+            } else {
+                l.frame_type == 0
+            }
+        })
+        .map(|l| {
+            (
+                l.frame_type,
+                if l.type_name.is_empty() {
+                    "default".to_owned()
+                } else {
+                    l.type_name.clone()
+                },
+            )
+        })
         .collect();
     v.dedup_by_key(|x| x.0);
     v
 }
 
 /// Layout for the connected vehicle, from its parameters.
-pub fn layout_for(vehicle: VehicleType, param: impl Fn(&str) -> Option<f64>) -> Option<&'static FrameLayout> {
+pub fn layout_for(
+    vehicle: VehicleType,
+    param: impl Fn(&str) -> Option<f64>,
+) -> Option<&'static FrameLayout> {
     let get = |n: &str| param(n).map(|v| v.max(0.0) as u8);
-    let find = |vt: VehicleType, class: u8, ft: u8| all_layouts().iter().find(|l| l.vehicle == vt && l.class == class && l.frame_type == ft);
+    let find = |vt: VehicleType, class: u8, ft: u8| {
+        all_layouts()
+            .iter()
+            .find(|l| l.vehicle == vt && l.class == class && l.frame_type == ft)
+    };
     match vehicle {
-        VehicleType::Copter => copter_layout(get("FRAME_CLASS").unwrap_or(1), get("FRAME_TYPE").unwrap_or(1)),
-        VehicleType::Heli => copter_layout(get("FRAME_CLASS").filter(|c| matches!(c, 6 | 11 | 13)).unwrap_or(6), 0),
+        VehicleType::Copter => copter_layout(
+            get("FRAME_CLASS").unwrap_or(1),
+            get("FRAME_TYPE").unwrap_or(1),
+        ),
+        VehicleType::Heli => copter_layout(
+            get("FRAME_CLASS")
+                .filter(|c| matches!(c, 6 | 11 | 13))
+                .unwrap_or(6),
+            0,
+        ),
         VehicleType::QuadPlane => match get("Q_ENABLE") {
             Some(0) => find(VehicleType::Plane, 0, 0),
-            _ => copter_layout(get("Q_FRAME_CLASS").unwrap_or(1), get("Q_FRAME_TYPE").unwrap_or(1)),
+            _ => copter_layout(
+                get("Q_FRAME_CLASS").unwrap_or(1),
+                get("Q_FRAME_TYPE").unwrap_or(1),
+            ),
         },
         VehicleType::Plane => {
-            let twin = (1..=16).any(|i| matches!(param(&format!("SERVO{i}_FUNCTION")).map(|v| v as i32), Some(73 | 74)));
-            find(VehicleType::Plane, if twin { 1 } else { 0 }, if twin { 1 } else { 0 })
+            let twin = (1..=16).any(|i| {
+                matches!(
+                    param(&format!("SERVO{i}_FUNCTION")).map(|v| v as i32),
+                    Some(73 | 74)
+                )
+            });
+            find(
+                VehicleType::Plane,
+                if twin { 1 } else { 0 },
+                if twin { 1 } else { 0 },
+            )
         }
         VehicleType::Rover => {
-            let class = get("FRAME_CLASS").filter(|c| (1..=3).contains(c)).unwrap_or(1);
-            let skid = (1..=16).any(|i| matches!(param(&format!("SERVO{i}_FUNCTION")).map(|v| v as i32), Some(73 | 74)));
-            find(VehicleType::Rover, class, if class == 1 && skid { 1 } else { 0 })
+            let class = get("FRAME_CLASS")
+                .filter(|c| (1..=3).contains(c))
+                .unwrap_or(1);
+            let skid = (1..=16).any(|i| {
+                matches!(
+                    param(&format!("SERVO{i}_FUNCTION")).map(|v| v as i32),
+                    Some(73 | 74)
+                )
+            });
+            find(
+                VehicleType::Rover,
+                class,
+                if class == 1 && skid { 1 } else { 0 },
+            )
         }
         VehicleType::Sub => find(VehicleType::Sub, 0, get("FRAME_CONFIG").unwrap_or(1)),
     }
@@ -402,7 +755,21 @@ mod tests {
 
     #[test]
     fn motor_counts_per_class() {
-        let cases = [(1u8, 0u8, 4usize), (2, 1, 6), (3, 1, 8), (4, 1, 8), (5, 10, 6), (7, 0, 3), (12, 1, 12), (14, 1, 10), (6, 0, 2), (8, 0, 1), (9, 0, 2), (13, 0, 4), (11, 0, 2)];
+        let cases = [
+            (1u8, 0u8, 4usize),
+            (2, 1, 6),
+            (3, 1, 8),
+            (4, 1, 8),
+            (5, 10, 6),
+            (7, 0, 3),
+            (12, 1, 12),
+            (14, 1, 10),
+            (6, 0, 2),
+            (8, 0, 1),
+            (9, 0, 2),
+            (13, 0, 4),
+            (11, 0, 2),
+        ];
         for (c, t, n) in cases {
             let l = copter_layout(c, t).unwrap_or_else(|| panic!("class {c} type {t}"));
             assert_eq!(l.motor_count(), n, "{}", l.title());
@@ -421,16 +788,67 @@ mod tests {
 
     #[test]
     fn vehicle_layouts_from_params() {
-        let p = |pairs: &'static [(&'static str, f64)]| move |n: &str| pairs.iter().find(|(k, _)| *k == n).map(|(_, v)| *v);
-        assert_eq!(layout_for(VehicleType::Copter, p(&[("FRAME_CLASS", 2.0), ("FRAME_TYPE", 1.0)])).unwrap().motor_count(), 6);
-        assert_eq!(layout_for(VehicleType::QuadPlane, p(&[("Q_FRAME_CLASS", 3.0), ("Q_FRAME_TYPE", 1.0)])).unwrap().motor_count(), 8);
-        assert_eq!(layout_for(VehicleType::Plane, p(&[])).unwrap().motor_count(), 1);
-        assert_eq!(layout_for(VehicleType::Plane, p(&[("SERVO7_FUNCTION", 73.0)])).unwrap().motor_count(), 2);
-        assert_eq!(layout_for(VehicleType::Rover, p(&[("SERVO1_FUNCTION", 73.0)])).unwrap().type_name, "Skid steering");
-        assert_eq!(layout_for(VehicleType::Rover, p(&[("FRAME_CLASS", 2.0)])).unwrap().class_name, "Boat");
-        assert_eq!(layout_for(VehicleType::Sub, p(&[("FRAME_CONFIG", 2.0)])).unwrap().motor_count(), 8);
-        assert_eq!(layout_for(VehicleType::Sub, p(&[])).unwrap().motor_count(), 6);
-        assert_eq!(layout_for(VehicleType::Heli, p(&[("FRAME_CLASS", 11.0)])).unwrap().class, 11);
+        let p = |pairs: &'static [(&'static str, f64)]| {
+            move |n: &str| pairs.iter().find(|(k, _)| *k == n).map(|(_, v)| *v)
+        };
+        assert_eq!(
+            layout_for(
+                VehicleType::Copter,
+                p(&[("FRAME_CLASS", 2.0), ("FRAME_TYPE", 1.0)])
+            )
+            .unwrap()
+            .motor_count(),
+            6
+        );
+        assert_eq!(
+            layout_for(
+                VehicleType::QuadPlane,
+                p(&[("Q_FRAME_CLASS", 3.0), ("Q_FRAME_TYPE", 1.0)])
+            )
+            .unwrap()
+            .motor_count(),
+            8
+        );
+        assert_eq!(
+            layout_for(VehicleType::Plane, p(&[]))
+                .unwrap()
+                .motor_count(),
+            1
+        );
+        assert_eq!(
+            layout_for(VehicleType::Plane, p(&[("SERVO7_FUNCTION", 73.0)]))
+                .unwrap()
+                .motor_count(),
+            2
+        );
+        assert_eq!(
+            layout_for(VehicleType::Rover, p(&[("SERVO1_FUNCTION", 73.0)]))
+                .unwrap()
+                .type_name,
+            "Skid steering"
+        );
+        assert_eq!(
+            layout_for(VehicleType::Rover, p(&[("FRAME_CLASS", 2.0)]))
+                .unwrap()
+                .class_name,
+            "Boat"
+        );
+        assert_eq!(
+            layout_for(VehicleType::Sub, p(&[("FRAME_CONFIG", 2.0)]))
+                .unwrap()
+                .motor_count(),
+            8
+        );
+        assert_eq!(
+            layout_for(VehicleType::Sub, p(&[])).unwrap().motor_count(),
+            6
+        );
+        assert_eq!(
+            layout_for(VehicleType::Heli, p(&[("FRAME_CLASS", 11.0)]))
+                .unwrap()
+                .class,
+            11
+        );
         for vt in VehicleType::ALL {
             assert!(!layouts_for_vehicle(vt).is_empty(), "{vt:?}");
         }

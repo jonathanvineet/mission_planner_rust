@@ -1,7 +1,10 @@
 //! mp-logs — DataFlash `.bin` / text `.log` / `.tlog` parsing, a unified graphing API, mode/event
 //! extraction, CSV & KML export and LogAnalyzer-style automatic checks. See docs/ARCHITECTURE.md and
 //! docs/mp-logs.md.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod analysis;
 pub mod data;
@@ -13,7 +16,9 @@ pub mod tlog;
 use std::path::Path;
 
 pub use analysis::{AnalysisReport, Status, TestResult, analyze};
-pub use data::{Column, LogData, LogFormat, LogKind, MessageTable, ParseStats, Series, Value, VehicleKind};
+pub use data::{
+    Column, LogData, LogFormat, LogKind, MessageTable, ParseStats, Series, Value, VehicleKind,
+};
 pub use dataflash::{DfWriter, parse_bin, parse_text, to_text_log};
 pub use events::{EventKind, LogEvent, ModeChange, events, mode_changes};
 pub use export::{TrackPoint, to_csv, to_csv_all, to_kml, track};
@@ -30,7 +35,10 @@ pub enum LogError {
 
 /// Guess the log type from the file name and first bytes.
 pub fn detect_kind(path: Option<&Path>, bytes: &[u8]) -> Option<LogKind> {
-    let ext = path.and_then(|p| p.extension()).and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    let ext = path
+        .and_then(|p| p.extension())
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
     match ext.as_deref() {
         Some("tlog") | Some("rlog") => return Some(LogKind::Tlog),
         Some("bin") | Some("px4log") => return Some(LogKind::DataFlashBin),
@@ -68,7 +76,13 @@ pub fn load(path: impl AsRef<Path>) -> Result<LogData, LogError> {
     let bytes = std::fs::read(path)?;
     let kind = detect_kind(Some(path), &bytes).ok_or(LogError::Unrecognised)?;
     let data = parse_bytes(kind, &bytes);
-    log::debug!("{}: {:?}, {} messages, {} bad bytes", path.display(), kind, data.stats.messages, data.stats.bad_bytes);
+    log::debug!(
+        "{}: {:?}, {} messages, {} bad bytes",
+        path.display(),
+        kind,
+        data.stats.messages,
+        data.stats.bad_bytes
+    );
     Ok(data)
 }
 
@@ -81,12 +95,21 @@ mod tests {
     fn detect_and_load() {
         let bin = dataflash::tests_support::sample();
         assert_eq!(detect_kind(None, &bin), Some(LogKind::DataFlashBin));
-        assert_eq!(detect_kind(Some(Path::new("a.log")), &bin), Some(LogKind::DataFlashBin));
-        assert_eq!(detect_kind(Some(Path::new("a.LOG")), b"FMT, 1"), Some(LogKind::DataFlashText));
+        assert_eq!(
+            detect_kind(Some(Path::new("a.log")), &bin),
+            Some(LogKind::DataFlashBin)
+        );
+        assert_eq!(
+            detect_kind(Some(Path::new("a.LOG")), b"FMT, 1"),
+            Some(LogKind::DataFlashText)
+        );
         assert_eq!(detect_kind(None, b"FMT, 128"), Some(LogKind::DataFlashText));
         let tl = tlog::tests::build_tlog();
         assert_eq!(detect_kind(None, &tl), Some(LogKind::Tlog));
-        assert_eq!(detect_kind(Some(Path::new("x.tlog")), &[]), Some(LogKind::Tlog));
+        assert_eq!(
+            detect_kind(Some(Path::new("x.tlog")), &[]),
+            Some(LogKind::Tlog)
+        );
         assert_eq!(detect_kind(None, b"hello"), None);
 
         let dir = std::env::temp_dir().join(format!("mplogs-{}", std::process::id()));
@@ -100,9 +123,15 @@ mod tests {
         let p3 = dir.join("x.dat");
         std::fs::write(&p3, b"zzz").unwrap();
         assert!(matches!(load(&p3), Err(LogError::Unrecognised)));
-        assert!(matches!(load(dir.join("missing.bin")), Err(LogError::Io(_))));
+        assert!(matches!(
+            load(dir.join("missing.bin")),
+            Err(LogError::Io(_))
+        ));
         let text = to_text_log(&parse_bytes(LogKind::DataFlashBin, &bin));
-        assert_eq!(parse_bytes(LogKind::DataFlashText, text.as_bytes()).count("GPS"), 10);
+        assert_eq!(
+            parse_bytes(LogKind::DataFlashText, text.as_bytes()).count("GPS"),
+            10
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

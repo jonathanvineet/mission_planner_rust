@@ -5,7 +5,7 @@ use std::io::Read;
 
 use serde_json::Value;
 
-use super::{FirmwareError, FirmwareFormat, Fetcher};
+use super::{Fetcher, FirmwareError, FirmwareFormat};
 
 /// Official manifest location (gzip-compressed JSON).
 pub const MANIFEST_URL: &str = "https://firmware.ardupilot.org/manifest.json.gz";
@@ -23,10 +23,16 @@ impl UsbId {
         let (a, b) = s.split_once('/').or_else(|| s.split_once(':'))?;
         let h = |x: &str| {
             let x = x.trim();
-            let x = x.strip_prefix("0x").or_else(|| x.strip_prefix("0X")).unwrap_or(x);
+            let x = x
+                .strip_prefix("0x")
+                .or_else(|| x.strip_prefix("0X"))
+                .unwrap_or(x);
             u16::from_str_radix(x, 16).ok()
         };
-        Some(UsbId { vid: h(a)?, pid: h(b)? })
+        Some(UsbId {
+            vid: h(a)?,
+            pid: h(b)?,
+        })
     }
 }
 
@@ -106,7 +112,10 @@ fn u(v: &Value, k: &str) -> Option<u64> {
 
 fn str_list(v: &Value, k: &str) -> Vec<String> {
     match v.get(k) {
-        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_string))
+            .collect(),
         Some(Value::String(x)) => vec![x.clone()],
         _ => Vec::new(),
     }
@@ -123,7 +132,10 @@ fn parse_entry(v: &Value) -> Option<ManifestEntry> {
         release: ReleaseType::parse(&s(v, "mav-firmware-version-type").unwrap_or_default()),
         format: FirmwareFormat::parse(&s(v, "format").unwrap_or_default()),
         url,
-        usb_ids: str_list(v, "USBID").iter().filter_map(|x| UsbId::parse(x)).collect(),
+        usb_ids: str_list(v, "USBID")
+            .iter()
+            .filter_map(|x| UsbId::parse(x))
+            .collect(),
         bootloader_str: str_list(v, "bootloader_str"),
         frame: s(v, "frame"),
         mav_type: s(v, "mav-type"),
@@ -150,9 +162,16 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Manifest, FirmwareError> {
     } else {
         bytes
     };
-    let v: Value = serde_json::from_slice(json).map_err(|e| FirmwareError::Manifest(format!("json: {e}")))?;
-    let list = v.get("firmware").and_then(Value::as_array).ok_or_else(|| FirmwareError::Manifest("no firmware list".into()))?;
-    let mut m = Manifest { format_version: s(&v, "format-version"), ..Default::default() };
+    let v: Value =
+        serde_json::from_slice(json).map_err(|e| FirmwareError::Manifest(format!("json: {e}")))?;
+    let list = v
+        .get("firmware")
+        .and_then(Value::as_array)
+        .ok_or_else(|| FirmwareError::Manifest("no firmware list".into()))?;
+    let mut m = Manifest {
+        format_version: s(&v, "format-version"),
+        ..Default::default()
+    };
     for e in list {
         match parse_entry(e) {
             Some(entry) => m.entries.push(entry),
@@ -199,7 +218,11 @@ fn board_matches(e: &ManifestEntry, b: &BoardQuery) -> bool {
     }
     if let Some(p) = &b.usb_product {
         let p = p.trim();
-        if !p.is_empty() && e.bootloader_str.iter().any(|x| x.trim().eq_ignore_ascii_case(p)) {
+        if !p.is_empty()
+            && e.bootloader_str
+                .iter()
+                .any(|x| x.trim().eq_ignore_ascii_case(p))
+        {
             return true;
         }
     }
@@ -208,7 +231,11 @@ fn board_matches(e: &ManifestEntry, b: &BoardQuery) -> bool {
 
 /// Candidates for a board and vehicle/release, best first: preferred format (apj > px4 > hex > other),
 /// then `latest`, then platform name. Empty if nothing identifies the board.
-pub fn select_candidates<'a>(m: &'a Manifest, board: &BoardQuery, want: &FirmwareQuery) -> Vec<&'a ManifestEntry> {
+pub fn select_candidates<'a>(
+    m: &'a Manifest,
+    board: &BoardQuery,
+    want: &FirmwareQuery,
+) -> Vec<&'a ManifestEntry> {
     let mut out: Vec<&ManifestEntry> = m
         .entries
         .iter()
@@ -221,14 +248,23 @@ pub fn select_candidates<'a>(m: &'a Manifest, board: &BoardQuery, want: &Firmwar
         })
         .collect();
     out.sort_by(|a, b| {
-        a.format.preference().cmp(&b.format.preference()).then(b.latest.cmp(&a.latest)).then(a.platform.cmp(&b.platform))
+        a.format
+            .preference()
+            .cmp(&b.format.preference())
+            .then(b.latest.cmp(&a.latest))
+            .then(a.platform.cmp(&b.platform))
     });
     out
 }
 
 /// Distinct vehicle types available for a board (for the GUI's vehicle buttons).
 pub fn vehicle_types_for_board(m: &Manifest, board: &BoardQuery) -> Vec<String> {
-    let mut v: Vec<String> = m.entries.iter().filter(|e| board_matches(e, board)).map(|e| e.vehicle_type.clone()).collect();
+    let mut v: Vec<String> = m
+        .entries
+        .iter()
+        .filter(|e| board_matches(e, board))
+        .map(|e| e.vehicle_type.clone())
+        .collect();
     v.sort();
     v.dedup();
     v
@@ -236,7 +272,12 @@ pub fn vehicle_types_for_board(m: &Manifest, board: &BoardQuery) -> Vec<String> 
 
 /// Distinct platforms (board names) matching a board query.
 pub fn platforms_for_board(m: &Manifest, board: &BoardQuery) -> Vec<String> {
-    let mut v: Vec<String> = m.entries.iter().filter(|e| board_matches(e, board)).map(|e| e.platform.clone()).collect();
+    let mut v: Vec<String> = m
+        .entries
+        .iter()
+        .filter(|e| board_matches(e, board))
+        .map(|e| e.platform.clone())
+        .collect();
     v.sort();
     v.dedup();
     v
@@ -278,15 +319,33 @@ mod tests {
 
     #[test]
     fn usb_id_and_release_parsing() {
-        assert_eq!(UsbId::parse("0x26AC/0x0011"), Some(UsbId { vid: 0x26ac, pid: 0x11 }));
-        assert_eq!(UsbId::parse("1209:5741"), Some(UsbId { vid: 0x1209, pid: 0x5741 }));
+        assert_eq!(
+            UsbId::parse("0x26AC/0x0011"),
+            Some(UsbId {
+                vid: 0x26ac,
+                pid: 0x11
+            })
+        );
+        assert_eq!(
+            UsbId::parse("1209:5741"),
+            Some(UsbId {
+                vid: 0x1209,
+                pid: 0x5741
+            })
+        );
         assert_eq!(UsbId::parse("nope"), None);
         assert_eq!(UsbId::parse("0xZZ/1"), None);
         assert_eq!(ReleaseType::parse("official"), ReleaseType::Official);
         assert_eq!(ReleaseType::parse("BETA"), ReleaseType::Beta);
         assert_eq!(ReleaseType::parse("DEV"), ReleaseType::Dev);
-        assert_eq!(ReleaseType::parse("stable-4.0.3"), ReleaseType::Stable("STABLE-4.0.3".into()));
-        assert_eq!(ReleaseType::parse("weird"), ReleaseType::Other("weird".into()));
+        assert_eq!(
+            ReleaseType::parse("stable-4.0.3"),
+            ReleaseType::Stable("STABLE-4.0.3".into())
+        );
+        assert_eq!(
+            ReleaseType::parse("weird"),
+            ReleaseType::Other("weird".into())
+        );
     }
 
     #[test]
@@ -297,7 +356,13 @@ mod tests {
         assert_eq!(m.skipped, 1);
         let e = &m.entries[0];
         assert_eq!(e.board_id, Some(140));
-        assert_eq!(e.usb_ids, vec![UsbId { vid: 0x2dae, pid: 0x1016 }]);
+        assert_eq!(
+            e.usb_ids,
+            vec![UsbId {
+                vid: 0x2dae,
+                pid: 0x1016
+            }]
+        );
         assert!(e.latest);
         assert_eq!(e.version.as_deref(), Some("4.5.7"));
         assert_eq!(m.entries[4].usb_ids.len(), 1);
@@ -319,36 +384,105 @@ mod tests {
     #[test]
     fn selection_by_board_id_usb_and_bootloader_string() {
         let m = manifest();
-        let want = FirmwareQuery { vehicle_type: "copter".into(), release: ReleaseType::Official, frame: None };
-        let by_id = select_candidates(&m, &BoardQuery { board_id: Some(140), ..Default::default() }, &want);
+        let want = FirmwareQuery {
+            vehicle_type: "copter".into(),
+            release: ReleaseType::Official,
+            frame: None,
+        };
+        let by_id = select_candidates(
+            &m,
+            &BoardQuery {
+                board_id: Some(140),
+                ..Default::default()
+            },
+            &want,
+        );
         assert_eq!(by_id.len(), 2);
         assert_eq!(by_id[0].format, FirmwareFormat::Apj);
         let by_usb = select_candidates(
             &m,
-            &BoardQuery { usb: Some(UsbId { vid: 0x2dae, pid: 0x1016 }), ..Default::default() },
+            &BoardQuery {
+                usb: Some(UsbId {
+                    vid: 0x2dae,
+                    pid: 0x1016,
+                }),
+                ..Default::default()
+            },
             &want,
         );
         assert_eq!(by_usb.len(), 2);
-        let by_bl = select_candidates(&m, &BoardQuery { usb_product: Some("cubeorange-bl".into()), ..Default::default() }, &want);
+        let by_bl = select_candidates(
+            &m,
+            &BoardQuery {
+                usb_product: Some("cubeorange-bl".into()),
+                ..Default::default()
+            },
+            &want,
+        );
         assert_eq!(by_bl.len(), 1);
         assert!(select_candidates(&m, &BoardQuery::default(), &want).is_empty());
-        let beta = FirmwareQuery { vehicle_type: "Copter".into(), release: ReleaseType::Beta, frame: Some("heli".into()) };
-        assert_eq!(select_candidates(&m, &BoardQuery { board_id: Some(140), ..Default::default() }, &beta).len(), 1);
-        let beta_quad = FirmwareQuery { frame: Some("quad".into()), ..beta };
-        assert!(select_candidates(&m, &BoardQuery { board_id: Some(140), ..Default::default() }, &beta_quad).is_empty());
+        let beta = FirmwareQuery {
+            vehicle_type: "Copter".into(),
+            release: ReleaseType::Beta,
+            frame: Some("heli".into()),
+        };
+        assert_eq!(
+            select_candidates(
+                &m,
+                &BoardQuery {
+                    board_id: Some(140),
+                    ..Default::default()
+                },
+                &beta
+            )
+            .len(),
+            1
+        );
+        let beta_quad = FirmwareQuery {
+            frame: Some("quad".into()),
+            ..beta
+        };
+        assert!(
+            select_candidates(
+                &m,
+                &BoardQuery {
+                    board_id: Some(140),
+                    ..Default::default()
+                },
+                &beta_quad
+            )
+            .is_empty()
+        );
         let stable = FirmwareQuery {
             vehicle_type: "Copter".into(),
             release: ReleaseType::Stable("STABLE-4.0.3".into()),
             frame: None,
         };
-        assert_eq!(select_candidates(&m, &BoardQuery { board_id: Some(9), ..Default::default() }, &stable).len(), 1);
+        assert_eq!(
+            select_candidates(
+                &m,
+                &BoardQuery {
+                    board_id: Some(9),
+                    ..Default::default()
+                },
+                &stable
+            )
+            .len(),
+            1
+        );
     }
 
     #[test]
     fn lists_for_gui() {
         let m = manifest();
-        let b = BoardQuery { board_id: Some(140), ..Default::default() };
-        assert_eq!(vehicle_types_for_board(&m, &b), vec!["Copter".to_string(), "Plane".to_string()]);
+        let b = BoardQuery {
+            board_id: Some(140),
+            ..Default::default()
+        };
+        assert_eq!(
+            vehicle_types_for_board(&m, &b),
+            vec!["Copter".to_string(), "Plane".to_string()]
+        );
         assert_eq!(platforms_for_board(&m, &b), vec!["CubeOrange".to_string()]);
     }
 
@@ -357,11 +491,18 @@ mod tests {
         struct F(Vec<u8>);
         impl Fetcher for F {
             fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
-                if url == MANIFEST_URL { Ok(self.0.clone()) } else { Err("404".into()) }
+                if url == MANIFEST_URL {
+                    Ok(self.0.clone())
+                } else {
+                    Err("404".into())
+                }
             }
         }
         let f = F(sample_manifest_json().into_bytes());
         assert_eq!(fetch_manifest(&f, MANIFEST_URL).unwrap().entries.len(), 6);
-        assert!(matches!(fetch_manifest(&f, "x"), Err(FirmwareError::Fetch(_))));
+        assert!(matches!(
+            fetch_manifest(&f, "x"),
+            Err(FirmwareError::Fetch(_))
+        ));
     }
 }

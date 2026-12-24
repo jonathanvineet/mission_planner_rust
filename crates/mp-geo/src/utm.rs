@@ -44,7 +44,11 @@ impl fmt::Display for Utm {
             Hemisphere::North => 'N',
             Hemisphere::South => 'S',
         };
-        write!(f, "{}{} {:.0} {:.0}", self.zone, h, self.easting, self.northing)
+        write!(
+            f,
+            "{}{} {:.0} {:.0}",
+            self.zone, h, self.easting, self.northing
+        )
     }
 }
 
@@ -102,22 +106,31 @@ fn series() -> Series {
     let n6 = n5 * n;
     let a_big = WGS84_A / (1.0 + n) * (1.0 + n2 / 4.0 + n4 / 64.0 + n6 / 256.0);
     let alpha = [
-        n / 2.0 - 2.0 / 3.0 * n2 + 5.0 / 16.0 * n3 + 41.0 / 180.0 * n4 - 127.0 / 288.0 * n5 + 7891.0 / 37800.0 * n6,
-        13.0 / 48.0 * n2 - 3.0 / 5.0 * n3 + 557.0 / 1440.0 * n4 + 281.0 / 630.0 * n5 - 1983433.0 / 1935360.0 * n6,
+        n / 2.0 - 2.0 / 3.0 * n2 + 5.0 / 16.0 * n3 + 41.0 / 180.0 * n4 - 127.0 / 288.0 * n5
+            + 7891.0 / 37800.0 * n6,
+        13.0 / 48.0 * n2 - 3.0 / 5.0 * n3 + 557.0 / 1440.0 * n4 + 281.0 / 630.0 * n5
+            - 1983433.0 / 1935360.0 * n6,
         61.0 / 240.0 * n3 - 103.0 / 140.0 * n4 + 15061.0 / 26880.0 * n5 + 167603.0 / 181440.0 * n6,
         49561.0 / 161280.0 * n4 - 179.0 / 168.0 * n5 + 6601661.0 / 7257600.0 * n6,
         34729.0 / 80640.0 * n5 - 3418889.0 / 1995840.0 * n6,
         212378941.0 / 319334400.0 * n6,
     ];
     let beta = [
-        n / 2.0 - 2.0 / 3.0 * n2 + 37.0 / 96.0 * n3 - 1.0 / 360.0 * n4 - 81.0 / 512.0 * n5 + 96199.0 / 604800.0 * n6,
-        1.0 / 48.0 * n2 + 1.0 / 15.0 * n3 - 437.0 / 1440.0 * n4 + 46.0 / 105.0 * n5 - 1118711.0 / 3870720.0 * n6,
+        n / 2.0 - 2.0 / 3.0 * n2 + 37.0 / 96.0 * n3 - 1.0 / 360.0 * n4 - 81.0 / 512.0 * n5
+            + 96199.0 / 604800.0 * n6,
+        1.0 / 48.0 * n2 + 1.0 / 15.0 * n3 - 437.0 / 1440.0 * n4 + 46.0 / 105.0 * n5
+            - 1118711.0 / 3870720.0 * n6,
         17.0 / 480.0 * n3 - 37.0 / 840.0 * n4 - 209.0 / 4480.0 * n5 + 5569.0 / 90720.0 * n6,
         4397.0 / 161280.0 * n4 - 11.0 / 504.0 * n5 - 830251.0 / 7257600.0 * n6,
         4583.0 / 161280.0 * n5 - 108847.0 / 3991680.0 * n6,
         20648693.0 / 638668800.0 * n6,
     ];
-    Series { a_big, alpha, beta, e }
+    Series {
+        a_big,
+        alpha,
+        beta,
+        e,
+    }
 }
 
 /// Convert to UTM in the standard zone for the position (with Norway/Svalbard exceptions).
@@ -129,7 +142,11 @@ pub fn lla_to_utm(p: Lla) -> Result<Utm, UtmError> {
         return Err(UtmError::LatitudeOutOfRange(p.lat));
     }
     let zone = utm_zone(p.lat, p.lon);
-    let hemi = if p.lat >= 0.0 { Hemisphere::North } else { Hemisphere::South };
+    let hemi = if p.lat >= 0.0 {
+        Hemisphere::North
+    } else {
+        Hemisphere::South
+    };
     lla_to_utm_zone(p, zone, hemi)
 }
 
@@ -169,7 +186,12 @@ pub fn lla_to_utm_zone(p: Lla, zone: u8, hemisphere: Hemisphere) -> Result<Utm, 
     if !x.is_finite() || !y.is_finite() {
         return Err(UtmError::NotFinite);
     }
-    Ok(Utm { zone, hemisphere, easting: x, northing: y })
+    Ok(Utm {
+        zone,
+        hemisphere,
+        easting: x,
+        northing: y,
+    })
 }
 
 /// Convert UTM back to geodetic (altitude 0).
@@ -182,7 +204,11 @@ pub fn utm_to_lla(u: &Utm) -> Result<Lla, UtmError> {
     }
     let s = series();
     let x = u.easting - FALSE_EASTING;
-    let y = if u.hemisphere == Hemisphere::South { u.northing - FALSE_NORTHING_SOUTH } else { u.northing };
+    let y = if u.hemisphere == Hemisphere::South {
+        u.northing - FALSE_NORTHING_SOUTH
+    } else {
+        u.northing
+    };
     let eta = x / (K0 * s.a_big);
     let xi = y / (K0 * s.a_big);
     let mut xi_p = xi;
@@ -212,7 +238,11 @@ pub fn utm_to_lla(u: &Utm) -> Result<Lla, UtmError> {
     }
     let lat = tau.atan().to_degrees();
     let lambda = sinh_eta.atan2(cos_xi).to_degrees();
-    Ok(Lla::new(lat, crate::types::wrap_180(central_meridian(u.zone) + lambda), 0.0))
+    Ok(Lla::new(
+        lat,
+        crate::types::wrap_180(central_meridian(u.zone) + lambda),
+        0.0,
+    ))
 }
 
 /// Parse "31N 448251.8 5411932.7" / "31 N 448251 5411932" / "56H 334368 6250948"
@@ -236,10 +266,19 @@ pub fn parse_utm(s: &str) -> Result<Utm, UtmError> {
         'C'..='M' => Hemisphere::South,
         _ => return Err(err()),
     };
-    let nums: Vec<f64> =
-        chars.as_str().split_whitespace().map(|t| t.parse::<f64>()).collect::<Result<_, _>>().map_err(|_| err())?;
+    let nums: Vec<f64> = chars
+        .as_str()
+        .split_whitespace()
+        .map(|t| t.parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|_| err())?;
     match nums.as_slice() {
-        [e, n] if e.is_finite() && n.is_finite() => Ok(Utm { zone: zone as u8, hemisphere, easting: *e, northing: *n }),
+        [e, n] if e.is_finite() && n.is_finite() => Ok(Utm {
+            zone: zone as u8,
+            hemisphere,
+            easting: *e,
+            northing: *n,
+        }),
         _ => Err(err()),
     }
 }
@@ -272,7 +311,16 @@ impl Mgrs {
         let div = 10f64.powi(5 - d as i32);
         let e = (self.easting / div).floor() as u64;
         let n = (self.northing / div).floor() as u64;
-        format!("{}{} {}{} {:0w$} {:0w$}", self.zone, self.band, self.col, self.row, e, n, w = d)
+        format!(
+            "{}{} {}{} {:0w$} {:0w$}",
+            self.zone,
+            self.band,
+            self.col,
+            self.row,
+            e,
+            n,
+            w = d
+        )
     }
 }
 
@@ -312,23 +360,46 @@ pub fn mgrs_to_utm(m: &Mgrs) -> Result<Utm, UtmError> {
         return Err(UtmError::NotFinite);
     }
     let band_u = m.band.to_ascii_uppercase();
-    let band_idx = BANDS.iter().position(|b| *b as char == band_u).ok_or_else(bad)?;
+    let band_idx = BANDS
+        .iter()
+        .position(|b| *b as char == band_u)
+        .ok_or_else(bad)?;
     let set = SET_COLS[((m.zone as usize) - 1) % 3];
-    let col_idx = set.iter().position(|c| *c as char == m.col.to_ascii_uppercase()).ok_or_else(bad)?;
-    let row_idx = ROWS.iter().position(|c| *c as char == m.row.to_ascii_uppercase()).ok_or_else(bad)? as i64;
+    let col_idx = set
+        .iter()
+        .position(|c| *c as char == m.col.to_ascii_uppercase())
+        .ok_or_else(bad)?;
+    let row_idx = ROWS
+        .iter()
+        .position(|c| *c as char == m.row.to_ascii_uppercase())
+        .ok_or_else(bad)? as i64;
     let row_off = if m.zone % 2 == 0 { 5 } else { 0 };
     let e100k = (col_idx as f64 + 1.0) * 100_000.0;
     let n100k = (row_idx - row_off).rem_euclid(20) as f64 * 100_000.0;
-    let hemisphere = if band_u >= 'N' { Hemisphere::North } else { Hemisphere::South };
+    let hemisphere = if band_u >= 'N' {
+        Hemisphere::North
+    } else {
+        Hemisphere::South
+    };
     let band_lat = (-80.0 + 8.0 * band_idx as f64).min(72.0);
-    let nb = lla_to_utm_zone(Lla::new(band_lat, central_meridian(m.zone), 0.0), m.zone, hemisphere)?.northing;
+    let nb = lla_to_utm_zone(
+        Lla::new(band_lat, central_meridian(m.zone), 0.0),
+        m.zone,
+        hemisphere,
+    )?
+    .northing;
     // a few metres of slack: the band edge at the zone edge can lie slightly south of the CM value
     let n_band = (nb / 100_000.0).floor() * 100_000.0 - 100_000.0;
     let mut n2m = 0.0;
     while n2m + n100k + m.northing < n_band {
         n2m += 2_000_000.0;
     }
-    Ok(Utm { zone: m.zone, hemisphere, easting: e100k + m.easting, northing: n2m + n100k + m.northing })
+    Ok(Utm {
+        zone: m.zone,
+        hemisphere,
+        easting: e100k + m.easting,
+        northing: n2m + n100k + m.northing,
+    })
 }
 
 /// MGRS → geodetic.
@@ -339,12 +410,20 @@ pub fn mgrs_to_lla(m: &Mgrs) -> Result<Lla, UtmError> {
 /// Parse an MGRS string such as "31U DQ 48251 11932", "31UDQ4825111932" or "4QFJ12345678".
 pub fn parse_mgrs(s: &str) -> Result<Mgrs, UtmError> {
     let err = || UtmError::Parse(s.to_string());
-    let c: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_uppercase()).collect();
+    let c: Vec<char> = s
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
     let nz = c.iter().take_while(|c| c.is_ascii_digit()).count();
     if nz == 0 || nz > 2 {
         return Err(err());
     }
-    let zone: u8 = c[..nz].iter().collect::<String>().parse().map_err(|_| err())?;
+    let zone: u8 = c[..nz]
+        .iter()
+        .collect::<String>()
+        .parse()
+        .map_err(|_| err())?;
     let rest = &c[nz..];
     if rest.len() < 3 {
         return Err(err());
@@ -367,7 +446,14 @@ pub fn parse_mgrs(s: &str) -> Result<Mgrs, UtmError> {
             digits[half..].parse::<f64>().map_err(|_| err())? * scale,
         )
     };
-    let m = Mgrs { zone, band, col, row, easting: e, northing: n };
+    let m = Mgrs {
+        zone,
+        band,
+        col,
+        row,
+        easting: e,
+        northing: n,
+    };
     mgrs_to_utm(&m)?;
     Ok(m)
 }
@@ -418,7 +504,8 @@ mod tests {
         assert_eq!(u.zone, 56);
         assert_eq!(u.hemisphere, Hemisphere::South);
         assert!(u.easting > 330_000.0 && u.easting < 340_000.0);
-        let mirror = lla_to_utm_zone(Lla::new(33.8568, 151.2153, 0.0), 56, Hemisphere::North).unwrap();
+        let mirror =
+            lla_to_utm_zone(Lla::new(33.8568, 151.2153, 0.0), 56, Hemisphere::North).unwrap();
         assert_abs_diff_eq!(u.northing, 10_000_000.0 - mirror.northing, epsilon = 1e-6);
         assert_abs_diff_eq!(u.easting, mirror.easting, epsilon = 1e-6);
         let back = utm_to_lla(&u).unwrap();
@@ -428,8 +515,24 @@ mod tests {
         assert!(lla_to_utm(Lla::new(f64::NAN, 0.0, 0.0)).is_err());
         assert!(lla_to_utm_zone(Lla::new(0.0, 0.0, 0.0), 0, Hemisphere::North).is_err());
         assert!(lla_to_utm_zone(Lla::new(90.0, 0.0, 0.0), 1, Hemisphere::North).is_err());
-        assert!(utm_to_lla(&Utm { zone: 61, hemisphere: Hemisphere::North, easting: 0.0, northing: 0.0 }).is_err());
-        assert!(utm_to_lla(&Utm { zone: 1, hemisphere: Hemisphere::North, easting: f64::NAN, northing: 0.0 }).is_err());
+        assert!(
+            utm_to_lla(&Utm {
+                zone: 61,
+                hemisphere: Hemisphere::North,
+                easting: 0.0,
+                northing: 0.0
+            })
+            .is_err()
+        );
+        assert!(
+            utm_to_lla(&Utm {
+                zone: 1,
+                hemisphere: Hemisphere::North,
+                easting: f64::NAN,
+                northing: 0.0
+            })
+            .is_err()
+        );
         let u = lla_to_utm_zone(Lla::new(10.0, 10.0, 0.0), 31, Hemisphere::North).unwrap();
         let b = utm_to_lla(&u).unwrap();
         assert_abs_diff_eq!(b.lon, 10.0, epsilon = 1e-9);
@@ -440,7 +543,10 @@ mod tests {
         let u = parse_utm("31N 448251.8 5411932.7").unwrap();
         assert_eq!(u.zone, 31);
         assert_eq!(u.hemisphere, Hemisphere::North);
-        assert_eq!(parse_utm("56 H 334873 6252266").unwrap().hemisphere, Hemisphere::South);
+        assert_eq!(
+            parse_utm("56 H 334873 6252266").unwrap().hemisphere,
+            Hemisphere::South
+        );
         assert!(parse_utm("99N 1 2").is_err());
         assert!(parse_utm("31N 1").is_err());
         assert!(parse_utm("").is_err());
@@ -472,7 +578,13 @@ mod tests {
         assert_eq!(&m.to_string()[..6], "56H LH");
         let u = mgrs_to_utm(&m).unwrap();
         assert_eq!(u.hemisphere, Hemisphere::South);
-        assert_abs_diff_eq!(u.northing, lla_to_utm(Lla::new(-33.8568, 151.2153, 0.0)).unwrap().northing, epsilon = 1e-6);
+        assert_abs_diff_eq!(
+            u.northing,
+            lla_to_utm(Lla::new(-33.8568, 151.2153, 0.0))
+                .unwrap()
+                .northing,
+            epsilon = 1e-6
+        );
         assert!(lla_to_mgrs(Lla::new(-85.0, 0.0, 0.0)).is_err());
     }
 

@@ -120,26 +120,85 @@ impl VehicleType {
     pub fn mode_table(self) -> &'static [(u32, &'static str)] {
         match self {
             VehicleType::Copter | VehicleType::Heli => &[
-                (0, "Stabilize"), (1, "Acro"), (2, "AltHold"), (3, "Auto"), (4, "Guided"), (5, "Loiter"),
-                (6, "RTL"), (7, "Circle"), (9, "Land"), (11, "Drift"), (13, "Sport"), (14, "Flip"),
-                (15, "AutoTune"), (16, "PosHold"), (17, "Brake"), (18, "Throw"), (19, "Avoid_ADSB"),
-                (20, "Guided_NoGPS"), (21, "Smart_RTL"), (22, "FlowHold"), (23, "Follow"), (24, "ZigZag"),
-                (25, "SystemID"), (26, "Heli_Autorotate"), (27, "Auto RTL"),
+                (0, "Stabilize"),
+                (1, "Acro"),
+                (2, "AltHold"),
+                (3, "Auto"),
+                (4, "Guided"),
+                (5, "Loiter"),
+                (6, "RTL"),
+                (7, "Circle"),
+                (9, "Land"),
+                (11, "Drift"),
+                (13, "Sport"),
+                (14, "Flip"),
+                (15, "AutoTune"),
+                (16, "PosHold"),
+                (17, "Brake"),
+                (18, "Throw"),
+                (19, "Avoid_ADSB"),
+                (20, "Guided_NoGPS"),
+                (21, "Smart_RTL"),
+                (22, "FlowHold"),
+                (23, "Follow"),
+                (24, "ZigZag"),
+                (25, "SystemID"),
+                (26, "Heli_Autorotate"),
+                (27, "Auto RTL"),
             ],
             VehicleType::Plane | VehicleType::QuadPlane => &[
-                (0, "Manual"), (1, "Circle"), (2, "Stabilize"), (3, "Training"), (4, "Acro"), (5, "FBWA"),
-                (6, "FBWB"), (7, "Cruise"), (8, "Autotune"), (10, "Auto"), (11, "RTL"), (12, "Loiter"),
-                (13, "Takeoff"), (14, "Avoid_ADSB"), (15, "Guided"), (17, "QStabilize"), (18, "QHover"),
-                (19, "QLoiter"), (20, "QLand"), (21, "QRTL"), (22, "QAutotune"), (23, "QAcro"), (24, "Thermal"),
+                (0, "Manual"),
+                (1, "Circle"),
+                (2, "Stabilize"),
+                (3, "Training"),
+                (4, "Acro"),
+                (5, "FBWA"),
+                (6, "FBWB"),
+                (7, "Cruise"),
+                (8, "Autotune"),
+                (10, "Auto"),
+                (11, "RTL"),
+                (12, "Loiter"),
+                (13, "Takeoff"),
+                (14, "Avoid_ADSB"),
+                (15, "Guided"),
+                (17, "QStabilize"),
+                (18, "QHover"),
+                (19, "QLoiter"),
+                (20, "QLand"),
+                (21, "QRTL"),
+                (22, "QAutotune"),
+                (23, "QAcro"),
+                (24, "Thermal"),
                 (25, "Loiter to QLand"),
             ],
             VehicleType::Rover => &[
-                (0, "Manual"), (1, "Acro"), (3, "Steering"), (4, "Hold"), (5, "Loiter"), (6, "Follow"),
-                (7, "Simple"), (8, "Dock"), (9, "Circle"), (10, "Auto"), (11, "RTL"), (12, "SmartRTL"), (15, "Guided"),
+                (0, "Manual"),
+                (1, "Acro"),
+                (3, "Steering"),
+                (4, "Hold"),
+                (5, "Loiter"),
+                (6, "Follow"),
+                (7, "Simple"),
+                (8, "Dock"),
+                (9, "Circle"),
+                (10, "Auto"),
+                (11, "RTL"),
+                (12, "SmartRTL"),
+                (15, "Guided"),
             ],
             VehicleType::Sub => &[
-                (0, "Stabilize"), (1, "Acro"), (2, "Depth Hold"), (3, "Auto"), (4, "Guided"), (7, "Circle"),
-                (9, "Surface"), (16, "Position Hold"), (19, "Manual"), (20, "Motor Detect"), (21, "Surftrak"),
+                (0, "Stabilize"),
+                (1, "Acro"),
+                (2, "Depth Hold"),
+                (3, "Auto"),
+                (4, "Guided"),
+                (7, "Circle"),
+                (9, "Surface"),
+                (16, "Position Hold"),
+                (19, "Manual"),
+                (20, "Motor Detect"),
+                (21, "Surftrak"),
             ],
         }
     }
@@ -148,7 +207,10 @@ impl VehicleType {
     /// (modes come from joystick buttons).
     pub fn mode_param_prefix(self) -> Option<(&'static str, &'static str)> {
         match self {
-            VehicleType::Copter | VehicleType::Heli | VehicleType::Plane | VehicleType::QuadPlane => Some(("FLTMODE", "FLTMODE_CH")),
+            VehicleType::Copter
+            | VehicleType::Heli
+            | VehicleType::Plane
+            | VehicleType::QuadPlane => Some(("FLTMODE", "FLTMODE_CH")),
             VehicleType::Rover => Some(("MODE", "MODE_CH")),
             VehicleType::Sub => None,
         }
@@ -374,7 +436,9 @@ impl VehicleSnapshot {
     }
 }
 
-const RC_NAMES: [&str; 8] = ["ch1in", "ch2in", "ch3in", "ch4in", "ch5in", "ch6in", "ch7in", "ch8in"];
+const RC_NAMES: [&str; 8] = [
+    "ch1in", "ch2in", "ch3in", "ch4in", "ch5in", "ch6in", "ch7in", "ch8in",
+];
 const SERVO_NAMES: [&str; 8] = [
     "ch1out", "ch2out", "ch3out", "ch4out", "ch5out", "ch6out", "ch7out", "ch8out",
 ];
@@ -638,7 +702,11 @@ pub enum ArmPolicy {
 }
 
 impl ArmPolicy {
-    pub const ALL: [ArmPolicy; 3] = [ArmPolicy::RequireGnss, ArmPolicy::AllowGnssFree, ArmPolicy::WarnOnly];
+    pub const ALL: [ArmPolicy; 3] = [
+        ArmPolicy::RequireGnss,
+        ArmPolicy::AllowGnssFree,
+        ArmPolicy::WarnOnly,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             ArmPolicy::RequireGnss => "Require healthy GNSS",
@@ -1015,26 +1083,51 @@ pub enum Command {
     SelectSysid(u8),
     // flight actions
     SetMode(String),
-    Arm { arm: bool, force: bool },
-    Takeoff { alt: f32 },
+    Arm {
+        arm: bool,
+        force: bool,
+    },
+    Takeoff {
+        alt: f32,
+    },
     ReturnToLaunch,
     Land,
-    FlyTo { lat: f64, lon: f64, alt: f32 },
-    SetHome { lat: f64, lon: f64, alt: f64 },
+    FlyTo {
+        lat: f64,
+        lon: f64,
+        alt: f32,
+    },
+    SetHome {
+        lat: f64,
+        lon: f64,
+        alt: f64,
+    },
     SetHomeHere,
     SetCurrentWaypoint(u16),
     RestartMission,
     ChangeAltitude(f32),
     ChangeSpeed(f32),
-    SetServo { channel: u8, pwm: u16 },
-    SetRelay { relay: u8, on: bool },
+    SetServo {
+        channel: u8,
+        pwm: u16,
+    },
+    SetRelay {
+        relay: u8,
+        on: bool,
+    },
     Reboot,
     // missions
     ReadMission(MissionKind),
-    WriteMission { kind: MissionKind, rows: Vec<MissionRow> },
+    WriteMission {
+        kind: MissionKind,
+        rows: Vec<MissionRow>,
+    },
     // params
     RefreshParams,
-    SetParam { name: String, value: f64 },
+    SetParam {
+        name: String,
+        value: f64,
+    },
     ResetParamsToDefault,
     // setup
     InstallFirmware(FirmwareOption),
@@ -1049,7 +1142,12 @@ pub enum Command {
     EscCalStart,
     /// MAV_CMD_DO_MOTOR_TEST: `motor` is the 1-based test-order number (A = 1). `count > 1` runs
     /// that many motors in sequence starting at `motor`.
-    MotorTest { motor: u8, throttle_pct: f32, duration_s: f32, count: u8 },
+    MotorTest {
+        motor: u8,
+        throttle_pct: f32,
+        duration_s: f32,
+        count: u8,
+    },
     /// Stop every motor test immediately (throttle 0 to all outputs).
     MotorTestStopAll,
     // simulation
@@ -1071,11 +1169,17 @@ pub enum Command {
     ClearAlerts,
     // logs
     ListLogs,
-    DownloadLog { id: u16, dest: String },
+    DownloadLog {
+        id: u16,
+        dest: String,
+    },
     OpenLog(String),
     StartTlogRecording,
     StopTlogRecording,
-    PlayTlog { path: String, speed: f32 },
+    PlayTlog {
+        path: String,
+        speed: f32,
+    },
     PauseTlog(bool),
     StopTlog,
     // joystick
@@ -1085,7 +1189,10 @@ pub enum Command {
     JoystickSetMapping(JoystickMapping),
     // SiK radio
     SikLoad,
-    SikSave { local: SikRadio, remote: Option<SikRadio> },
+    SikSave {
+        local: SikRadio,
+        remote: Option<SikRadio>,
+    },
     SikResetDefaults,
     SikUploadFirmware(String),
     // DroneCAN
@@ -1093,15 +1200,28 @@ pub enum Command {
     CanRefreshNodes,
     CanRestartNode(u8),
     CanReadNodeParams(u8),
-    CanSetNodeParam { node: u8, name: String, value: f64 },
-    CanUpdateFirmware { node: u8, path: String },
+    CanSetNodeParam {
+        node: u8,
+        name: String,
+        value: f64,
+    },
+    CanUpdateFirmware {
+        node: u8,
+        path: String,
+    },
     // antenna tracker
     TrackerConnect(ConnectionKind),
     TrackerDisconnect,
     TrackerSetMode(String),
     TrackerSetHomeHere,
-    TrackerServoTest { yaw_pwm: u16, pitch_pwm: u16 },
-    TrackerSetParam { name: String, value: f64 },
+    TrackerServoTest {
+        yaw_pwm: u16,
+        pitch_pwm: u16,
+    },
+    TrackerSetParam {
+        name: String,
+        value: f64,
+    },
     // scripts
     RefreshScripts,
     RunScript(String),
@@ -1120,14 +1240,20 @@ pub enum Command {
     FollowMeStop,
     // swarm
     SwarmSetLeader(u8),
-    SwarmSetFormation { formation: Formation, spacing_m: f32 },
+    SwarmSetFormation {
+        formation: Formation,
+        spacing_m: f32,
+    },
     /// Start/stop the followers holding formation on the leader.
     SwarmFollow(bool),
     SwarmArmAll(bool),
     SwarmSetModeAll(String),
     SwarmTakeoffAll(f32),
     // geotag
-    GeotagLoad { log: String, folder: String },
+    GeotagLoad {
+        log: String,
+        folder: String,
+    },
     GeotagEstimateOffset,
     GeotagSetOffset(f64),
     GeotagSetMode(GeotagMatch),
@@ -1147,13 +1273,33 @@ pub enum ToastLevel {
 
 #[derive(Debug, Clone)]
 pub enum BackendEvent {
-    Toast { level: ToastLevel, text: String },
-    MissionDownloaded { kind: MissionKind, rows: Vec<MissionRow>, home: Option<GeoPoint> },
-    MissionUploaded { kind: MissionKind, count: usize },
-    ParamWritten { name: String, ok: bool },
+    Toast {
+        level: ToastLevel,
+        text: String,
+    },
+    MissionDownloaded {
+        kind: MissionKind,
+        rows: Vec<MissionRow>,
+        home: Option<GeoPoint>,
+    },
+    MissionUploaded {
+        kind: MissionKind,
+        count: usize,
+    },
+    ParamWritten {
+        name: String,
+        ok: bool,
+    },
     LogOpened(Arc<LogData>),
-    LogDownloaded { id: u16, path: String },
-    CommandResult { what: String, ok: bool, text: String },
+    LogDownloaded {
+        id: u16,
+        path: String,
+    },
+    CommandResult {
+        what: String,
+        ok: bool,
+        text: String,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1168,8 +1314,14 @@ pub enum JoyButtonAction {
     Arm,
     Disarm,
     ChangeMode(String),
-    DoSetServo { channel: u8, pwm: u16 },
-    DoSetRelay { relay: u8, on: bool },
+    DoSetServo {
+        channel: u8,
+        pwm: u16,
+    },
+    DoSetRelay {
+        relay: u8,
+        on: bool,
+    },
     DigicamControl,
     MountMode,
     /// Sub: one of ArduSub's BTNn_FUNCTION values, forwarded via MANUAL_CONTROL buttons.
@@ -1184,7 +1336,9 @@ impl JoyButtonAction {
             JoyButtonAction::Disarm => "Disarm".into(),
             JoyButtonAction::ChangeMode(m) => format!("Mode {m}"),
             JoyButtonAction::DoSetServo { channel, pwm } => format!("Servo {channel} → {pwm}"),
-            JoyButtonAction::DoSetRelay { relay, on } => format!("Relay {relay} {}", if *on { "on" } else { "off" }),
+            JoyButtonAction::DoSetRelay { relay, on } => {
+                format!("Relay {relay} {}", if *on { "on" } else { "off" })
+            }
             JoyButtonAction::DigicamControl => "Camera trigger".into(),
             JoyButtonAction::MountMode => "Mount mode".into(),
             JoyButtonAction::SubFunction(f) => format!("Sub function {f}"),
@@ -1205,7 +1359,12 @@ pub struct JoyAxisMap {
 
 impl Default for JoyAxisMap {
     fn default() -> Self {
-        JoyAxisMap { axis: None, reverse: false, expo: 0.0, deadzone: 0.05 }
+        JoyAxisMap {
+            axis: None,
+            reverse: false,
+            expo: 0.0,
+            deadzone: 0.05,
+        }
     }
 }
 
@@ -1431,7 +1590,10 @@ pub enum NmeaSource {
 
 impl Default for NmeaSource {
     fn default() -> Self {
-        NmeaSource::Serial { port: String::new(), baud: 4800 }
+        NmeaSource::Serial {
+            port: String::new(),
+            baud: 4800,
+        }
     }
 }
 
@@ -1458,7 +1620,13 @@ pub struct FollowMeConfig {
 
 impl Default for FollowMeConfig {
     fn default() -> Self {
-        FollowMeConfig { source: NmeaSource::default(), offset_n_m: 0.0, offset_e_m: 0.0, alt_m: 20.0, rate_hz: 2.0 }
+        FollowMeConfig {
+            source: NmeaSource::default(),
+            offset_n_m: 0.0,
+            offset_e_m: 0.0,
+            alt_m: 20.0,
+            rate_hz: 2.0,
+        }
     }
 }
 
@@ -1485,7 +1653,12 @@ pub enum Formation {
 }
 
 impl Formation {
-    pub const ALL: [Formation; 4] = [Formation::LineAbreast, Formation::Column, Formation::Vee, Formation::Ring];
+    pub const ALL: [Formation; 4] = [
+        Formation::LineAbreast,
+        Formation::Column,
+        Formation::Vee,
+        Formation::Ring,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             Formation::LineAbreast => "Line abreast",
@@ -1554,7 +1727,11 @@ pub enum GeotagMatch {
 }
 
 impl GeotagMatch {
-    pub const ALL: [GeotagMatch; 3] = [GeotagMatch::Sequential, GeotagMatch::ByTime, GeotagMatch::ByTrack];
+    pub const ALL: [GeotagMatch; 3] = [
+        GeotagMatch::Sequential,
+        GeotagMatch::ByTime,
+        GeotagMatch::ByTrack,
+    ];
     pub fn label(self) -> &'static str {
         match self {
             GeotagMatch::Sequential => "CAM sequence",
@@ -1598,7 +1775,10 @@ pub struct GeotagStatus {
 pub fn location_txt(rows: &[GeotagRow]) -> String {
     let mut s = String::from("#name latitude/Y longitude/X height/Z yaw pitch roll\n");
     for r in rows.iter().filter(|r| r.matched) {
-        s.push_str(&format!("{} {:.8} {:.8} {:.2} {:.1} {:.1} {:.1}\n", r.file, r.lat, r.lon, r.alt_m, r.yaw_deg, r.pitch_deg, r.roll_deg));
+        s.push_str(&format!(
+            "{} {:.8} {:.8} {:.2} {:.1} {:.1} {:.1}\n",
+            r.file, r.lat, r.lon, r.alt_m, r.yaw_deg, r.pitch_deg, r.roll_deg
+        ));
     }
     s
 }
@@ -1641,9 +1821,16 @@ impl QuickDerived {
     }
 
     /// mAh/km, range and time left from totals; None while too little data.
-    pub fn estimates(mah_used: f32, distance_m: f32, capacity_mah: f32, remaining_pct: f32, current_a: f32) -> (Option<f32>, Option<f32>, Option<f32>) {
+    pub fn estimates(
+        mah_used: f32,
+        distance_m: f32,
+        capacity_mah: f32,
+        remaining_pct: f32,
+        current_a: f32,
+    ) -> (Option<f32>, Option<f32>, Option<f32>) {
         let left_mah = capacity_mah * remaining_pct.clamp(0.0, 100.0) / 100.0;
-        let per_km = (distance_m > 100.0 && mah_used > 1.0).then(|| mah_used / (distance_m / 1000.0));
+        let per_km =
+            (distance_m > 100.0 && mah_used > 1.0).then(|| mah_used / (distance_m / 1000.0));
         let range = per_km.filter(|p| *p > 0.0).map(|p| left_mah / p * 1000.0);
         let time = (current_a > 0.5).then(|| left_mah / (current_a * 1000.0) * 3600.0);
         (per_km, range, time)

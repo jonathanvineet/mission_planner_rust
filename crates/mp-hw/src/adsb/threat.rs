@@ -14,7 +14,9 @@ pub struct Ownship {
 }
 
 /// Alert levels, ordered by severity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum ThreatLevel {
     None,
     /// Traffic nearby.
@@ -74,7 +76,11 @@ pub struct Threat {
 /// Closest approach of a relative position `r` moving with relative velocity `v` (2D): (tcpa ≥ 0, miss distance).
 pub fn cpa_2d(r: [f64; 2], v: [f64; 2]) -> (f64, f64) {
     let vv = v[0] * v[0] + v[1] * v[1];
-    let t = if vv < 1e-9 { 0.0 } else { (-(r[0] * v[0] + r[1] * v[1]) / vv).max(0.0) };
+    let t = if vv < 1e-9 {
+        0.0
+    } else {
+        (-(r[0] * v[0] + r[1] * v[1]) / vv).max(0.0)
+    };
     let d = ((r[0] + v[0] * t).powi(2) + (r[1] + v[1] * t).powi(2)).sqrt();
     (t, d)
 }
@@ -82,7 +88,10 @@ pub fn cpa_2d(r: [f64; 2], v: [f64; 2]) -> (f64, f64) {
 /// Assess one aircraft; `None` if it has no position or inputs are not finite.
 pub fn assess(own: &Ownship, a: &Aircraft, cfg: &ThreatConfig) -> Option<Threat> {
     let pos = a.position?;
-    if !own.position.is_valid() || !pos.is_valid() || own.velocity_ned.iter().any(|x| !x.is_finite()) {
+    if !own.position.is_valid()
+        || !pos.is_valid()
+        || own.velocity_ned.iter().any(|x| !x.is_finite())
+    {
         return None;
     }
     let (n, e, mut up) = offset_neu(own.position, pos);
@@ -97,21 +106,42 @@ pub fn assess(own: &Ownship, a: &Aircraft, cfg: &ThreatConfig) -> Option<Threat>
     let (tcpa, miss) = if tcpa_raw > cfg.lookahead_s {
         // closest approach beyond the horizon: evaluate at the horizon
         let t = cfg.lookahead_s;
-        (t, ((n + rel_v[0] * t).powi(2) + (e + rel_v[1] * t).powi(2)).sqrt())
+        (
+            t,
+            ((n + rel_v[0] * t).powi(2) + (e + rel_v[1] * t).powi(2)).sqrt(),
+        )
     } else {
         (tcpa_raw, miss_raw)
     };
     let cpa_vertical = up + rel_vz_up * tcpa;
     let inside = |h: f64, v: f64, dh: f64, dv: f64| dh <= h && dv.abs() <= v;
     let level = if inside(cfg.danger_horizontal_m, cfg.danger_vertical_m, distance, up)
-        || (tcpa <= cfg.danger_time_s && inside(cfg.danger_horizontal_m, cfg.danger_vertical_m, miss, cpa_vertical))
-    {
+        || (tcpa <= cfg.danger_time_s
+            && inside(
+                cfg.danger_horizontal_m,
+                cfg.danger_vertical_m,
+                miss,
+                cpa_vertical,
+            )) {
         ThreatLevel::Danger
-    } else if inside(cfg.warning_horizontal_m, cfg.warning_vertical_m, distance, up)
-        || inside(cfg.warning_horizontal_m, cfg.warning_vertical_m, miss, cpa_vertical)
-    {
+    } else if inside(
+        cfg.warning_horizontal_m,
+        cfg.warning_vertical_m,
+        distance,
+        up,
+    ) || inside(
+        cfg.warning_horizontal_m,
+        cfg.warning_vertical_m,
+        miss,
+        cpa_vertical,
+    ) {
         ThreatLevel::Warning
-    } else if inside(cfg.advisory_horizontal_m, cfg.advisory_vertical_m, distance, up) {
+    } else if inside(
+        cfg.advisory_horizontal_m,
+        cfg.advisory_vertical_m,
+        distance,
+        up,
+    ) {
         ThreatLevel::Advisory
     } else {
         ThreatLevel::None
@@ -134,7 +164,13 @@ mod tests {
     use crate::adsb::AdsbSource;
     use std::time::Instant;
 
-    fn aircraft(lat: f64, lon: f64, alt: Option<f64>, hdg: Option<f64>, spd: Option<f64>) -> Aircraft {
+    fn aircraft(
+        lat: f64,
+        lon: f64,
+        alt: Option<f64>,
+        hdg: Option<f64>,
+        spd: Option<f64>,
+    ) -> Aircraft {
         Aircraft {
             icao: 1,
             callsign: None,
@@ -153,7 +189,10 @@ mod tests {
     }
 
     fn own() -> Ownship {
-        Ownship { position: GeoPoint::new(0.0, 0.0, 100.0), velocity_ned: [0.0; 3] }
+        Ownship {
+            position: GeoPoint::new(0.0, 0.0, 100.0),
+            velocity_ned: [0.0; 3],
+        }
     }
 
     #[test]
@@ -184,13 +223,22 @@ mod tests {
         let cfg = ThreatConfig::default();
         // close but well above: not danger/warning, advisory at most
         let high = aircraft(0.0, 0.001, Some(2000.0), None, None);
-        assert_eq!(assess(&own(), &high, &cfg).unwrap().level, ThreatLevel::None);
+        assert_eq!(
+            assess(&own(), &high, &cfg).unwrap().level,
+            ThreatLevel::None
+        );
         // 3 km away stationary at same altitude → advisory
         let adv = aircraft(0.027, 0.0, Some(100.0), None, None);
-        assert_eq!(assess(&own(), &adv, &cfg).unwrap().level, ThreatLevel::Advisory);
+        assert_eq!(
+            assess(&own(), &adv, &cfg).unwrap().level,
+            ThreatLevel::Advisory
+        );
         // 800 m → warning
         let warn = aircraft(0.0072, 0.0, Some(100.0), None, None);
-        assert_eq!(assess(&own(), &warn, &cfg).unwrap().level, ThreatLevel::Warning);
+        assert_eq!(
+            assess(&own(), &warn, &cfg).unwrap().level,
+            ThreatLevel::Warning
+        );
         // approaching, CPA in 50 s inside warning volume but beyond danger time → warning
         let approach = aircraft(0.05, 0.0, Some(100.0), Some(180.0), Some(110.0));
         let t = assess(&own(), &approach, &cfg).unwrap();
@@ -202,7 +250,10 @@ mod tests {
         assert_eq!(t.level, ThreatLevel::None);
         // unknown altitude assumed co-altitude
         let noalt = aircraft(0.0, 0.001, None, None, None);
-        assert_eq!(assess(&own(), &noalt, &cfg).unwrap().level, ThreatLevel::Danger);
+        assert_eq!(
+            assess(&own(), &noalt, &cfg).unwrap().level,
+            ThreatLevel::Danger
+        );
     }
 
     #[test]
@@ -211,8 +262,13 @@ mod tests {
         a.position = None;
         assert!(assess(&own(), &a, &ThreatConfig::default()).is_none());
         let a = aircraft(0.0, 0.0, None, None, None);
-        let bad = Ownship { velocity_ned: [f64::NAN, 0.0, 0.0], ..own() };
+        let bad = Ownship {
+            velocity_ned: [f64::NAN, 0.0, 0.0],
+            ..own()
+        };
         assert!(assess(&bad, &a, &ThreatConfig::default()).is_none());
-        assert!(ThreatLevel::Danger > ThreatLevel::Warning && ThreatLevel::Advisory > ThreatLevel::None);
+        assert!(
+            ThreatLevel::Danger > ThreatLevel::Warning && ThreatLevel::Advisory > ThreatLevel::None
+        );
     }
 }

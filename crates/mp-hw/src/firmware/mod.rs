@@ -22,12 +22,14 @@ use mavlink::dialects::ardupilotmega::{COMMAND_LONG_DATA, MavCmd, MavMessage};
 use mp_mavlink::{LinkError, MavHeader, MavMsg, MavTransport};
 
 pub use bootloader::{
-    BoardInfo, Bootloader, BootloaderConfig, FlashEvent, OTP_SIZE, OtpInfo, FlashJob, FlashStage, UploadOptions, spawn_upload,
+    BoardInfo, Bootloader, BootloaderConfig, FlashEvent, FlashJob, FlashStage, OTP_SIZE, OtpInfo,
+    UploadOptions, spawn_upload,
 };
 pub use image::{FirmwareImage, encode_apj, load_firmware_bytes, load_firmware_file, parse_apj};
 pub use manifest::{
-    BoardQuery, FirmwareQuery, MANIFEST_URL, Manifest, ManifestEntry, ReleaseType, UsbId, fetch_manifest, parse_manifest,
-    platforms_for_board, select_candidates, vehicle_types_for_board,
+    BoardQuery, FirmwareQuery, MANIFEST_URL, Manifest, ManifestEntry, ReleaseType, UsbId,
+    fetch_manifest, parse_manifest, platforms_for_board, select_candidates,
+    vehicle_types_for_board,
 };
 
 /// Errors from firmware parsing, download and flashing.
@@ -128,7 +130,10 @@ pub trait Fetcher: Send + Sync {
 }
 
 /// Download a manifest entry and parse it into a flashable image.
-pub fn download_firmware(fetcher: &dyn Fetcher, entry: &ManifestEntry) -> Result<FirmwareImage, FirmwareError> {
+pub fn download_firmware(
+    fetcher: &dyn Fetcher,
+    entry: &ManifestEntry,
+) -> Result<FirmwareImage, FirmwareError> {
     if !entry.format.is_flashable() {
         return Err(FirmwareError::UnknownFormat(format!("{:?}", entry.format)));
     }
@@ -160,7 +165,10 @@ pub fn request_reboot_to_bootloader(
     target_component: u8,
 ) -> Result<(), FirmwareError> {
     transport
-        .send(gcs, &reboot_to_bootloader_msg(target_system, target_component))
+        .send(
+            gcs,
+            &reboot_to_bootloader_msg(target_system, target_component),
+        )
         .map_err(|e: LinkError| FirmwareError::Link(e.to_string()))
 }
 
@@ -188,7 +196,10 @@ mod tests {
         assert_eq!(FirmwareFormat::parse("px4"), FirmwareFormat::Px4);
         assert_eq!(FirmwareFormat::parse("hex"), FirmwareFormat::Hex);
         assert_eq!(FirmwareFormat::parse("bin"), FirmwareFormat::Bin);
-        assert_eq!(FirmwareFormat::parse("ELF"), FirmwareFormat::Other("ELF".into()));
+        assert_eq!(
+            FirmwareFormat::parse("ELF"),
+            FirmwareFormat::Other("ELF".into())
+        );
         assert!(FirmwareFormat::Apj.preference() < FirmwareFormat::Hex.preference());
         assert!(!FirmwareFormat::Other("x".into()).is_flashable());
         assert!(FirmwareFormat::Bin.is_flashable());
@@ -214,17 +225,34 @@ mod tests {
         let m = parse_manifest(manifest::sample_manifest_json().as_bytes()).unwrap();
         let entry = &m.entries[0];
         let mut map = std::collections::HashMap::new();
-        map.insert(entry.url.clone(), encode_apj(140, &[1, 2, 3, 4, 5, 6, 7, 8], &[]).into_bytes());
+        map.insert(
+            entry.url.clone(),
+            encode_apj(140, &[1, 2, 3, 4, 5, 6, 7, 8], &[]).into_bytes(),
+        );
         let f = MapFetcher(map);
         let fw = download_firmware(&f, entry).unwrap();
         assert_eq!(fw.board_id, Some(140));
-        assert!(matches!(download_firmware(&f, &m.entries[3]), Err(FirmwareError::Fetch(_))));
-        assert!(matches!(download_firmware(&f, &m.entries[5]), Err(FirmwareError::UnknownFormat(_))));
+        assert!(matches!(
+            download_firmware(&f, &m.entries[3]),
+            Err(FirmwareError::Fetch(_))
+        ));
+        assert!(matches!(
+            download_firmware(&f, &m.entries[5]),
+            Err(FirmwareError::UnknownFormat(_))
+        ));
         // hex entries get the manifest's board id
         let hex_entry = &m.entries[1];
         let mut map = std::collections::HashMap::new();
-        map.insert(hex_entry.url.clone(), b":0400000001020304F2\n:00000001FF\n".to_vec());
-        assert_eq!(download_firmware(&MapFetcher(map), hex_entry).unwrap().board_id, Some(140));
+        map.insert(
+            hex_entry.url.clone(),
+            b":0400000001020304F2\n:00000001FF\n".to_vec(),
+        );
+        assert_eq!(
+            download_firmware(&MapFetcher(map), hex_entry)
+                .unwrap()
+                .board_id,
+            Some(140)
+        );
     }
 
     #[test]
@@ -242,7 +270,10 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         gcs.close();
-        assert!(matches!(request_reboot_to_bootloader(&gcs, crate::GCS_HEADER, 1, 1), Err(FirmwareError::Link(_))));
+        assert!(matches!(
+            request_reboot_to_bootloader(&gcs, crate::GCS_HEADER, 1, 1),
+            Err(FirmwareError::Link(_))
+        ));
     }
 
     #[test]

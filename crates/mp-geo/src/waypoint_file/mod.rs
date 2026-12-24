@@ -15,10 +15,15 @@ pub mod poly;
 pub mod wpl;
 
 pub use csv::{parse_csv, parse_csv_points, write_csv};
-pub use kml::{export_mission_kml, export_track_kml, parse_kml, parse_kmz, write_kmz, KmlDocument, KmlGeometry, Placemark};
-pub use plan::{parse_plan, write_plan, PlanFile};
-pub use poly::{parse_fen, parse_poly, parse_rally, write_fen, write_poly, write_rally, RallyPoint};
-pub use wpl::{parse_wpl110, write_wpl110, write_wpl110_with, LineEnding};
+pub use kml::{
+    KmlDocument, KmlGeometry, Placemark, export_mission_kml, export_track_kml, parse_kml,
+    parse_kmz, write_kmz,
+};
+pub use plan::{PlanFile, parse_plan, write_plan};
+pub use poly::{
+    RallyPoint, parse_fen, parse_poly, parse_rally, write_fen, write_poly, write_rally,
+};
+pub use wpl::{LineEnding, parse_wpl110, write_wpl110, write_wpl110_with};
 
 use crate::types::Lla;
 use serde::{Deserialize, Serialize};
@@ -134,11 +139,24 @@ impl Default for WpRow {
 impl WpRow {
     /// A row with the given command and position (relative-alt frame), params zero.
     pub fn nav(command: u16, p: Lla) -> Self {
-        WpRow { command, lat: p.lat, lon: p.lon, alt: p.alt as f32, ..Default::default() }
+        WpRow {
+            command,
+            lat: p.lat,
+            lon: p.lon,
+            alt: p.alt as f32,
+            ..Default::default()
+        }
     }
     /// A non-navigation (DO_/CONDITION_) row with params.
     pub fn command(command: u16, params: [f32; 4]) -> Self {
-        WpRow { command, p1: params[0], p2: params[1], p3: params[2], p4: params[3], ..Default::default() }
+        WpRow {
+            command,
+            p1: params[0],
+            p2: params[1],
+            p3: params[2],
+            p4: params[3],
+            ..Default::default()
+        }
     }
     /// Location (degrees / metres) of the row.
     pub fn lla(&self) -> Lla {
@@ -146,7 +164,10 @@ impl WpRow {
     }
     /// True if the vehicle flies to this row's location (NAV command with non-zero lat/lon).
     pub fn has_location(&self) -> bool {
-        cmd::is_nav_with_location(self.command) && !(self.lat == 0.0 && self.lon == 0.0) && self.lat.is_finite() && self.lon.is_finite()
+        cmd::is_nav_with_location(self.command)
+            && !(self.lat == 0.0 && self.lon == 0.0)
+            && self.lat.is_finite()
+            && self.lon.is_finite()
     }
 }
 
@@ -180,13 +201,20 @@ pub(crate) fn parse_int(tok: &str) -> Option<i64> {
         return Some(v);
     }
     let f: f64 = tok.parse().ok()?;
-    if f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e15 { Some(f as i64) } else { None }
+    if f.is_finite() && f.fract() == 0.0 && f.abs() < 9.0e15 {
+        Some(f as i64)
+    } else {
+        None
+    }
 }
 
 /// Split into lines accepting LF, CRLF and CR, stripping a UTF-8 BOM.
 pub(crate) fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let t = text.strip_prefix('\u{feff}').unwrap_or(text);
-    t.split(['\n', '\r']).enumerate().map(|(i, l)| (i + 1, l)).filter(|(_, l)| !l.trim().is_empty())
+    t.split(['\n', '\r'])
+        .enumerate()
+        .map(|(i, l)| (i + 1, l))
+        .filter(|(_, l)| !l.trim().is_empty())
 }
 
 /// Widen an f32 to the f64 of its shortest decimal representation (so 584.09f32 → 584.09,
@@ -200,7 +228,11 @@ pub(crate) fn f32_dec(v: f32) -> f64 {
 
 /// Format a float like C#'s `ToString(InvariantCulture)` round-trip (shortest repr).
 pub(crate) fn fmt_g(v: f64) -> String {
-    if v == v.trunc() && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
+    if v == v.trunc() && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
 }
 
 #[cfg(test)]
@@ -231,7 +263,10 @@ mod tests {
         assert_eq!(parse_int("x"), None);
         assert_eq!(parse_int("inf"), None);
         let l: Vec<_> = lines("\u{feff}a\r\nb\n\nc\rd").collect();
-        assert_eq!(l.iter().map(|x| x.1).collect::<Vec<_>>(), vec!["a", "b", "c", "d"]);
+        assert_eq!(
+            l.iter().map(|x| x.1).collect::<Vec<_>>(),
+            vec!["a", "b", "c", "d"]
+        );
         assert_eq!(fmt_g(1.0), "1");
         assert_eq!(fmt_g(1.5), "1.5");
         assert_eq!(fmt_g(-0.25), "-0.25");

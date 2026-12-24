@@ -32,12 +32,17 @@ pub fn parse_hex(text: &str) -> Result<HexImage, FirmwareError> {
             continue;
         }
         let err = |m: &str| FirmwareError::Hex(format!("line {}: {m}", lineno + 1));
-        let body = line.strip_prefix(':').ok_or_else(|| err("missing ':'"))?.as_bytes();
+        let body = line
+            .strip_prefix(':')
+            .ok_or_else(|| err("missing ':'"))?
+            .as_bytes();
         if body.len() < 10 || body.len() % 2 != 0 {
             return Err(err("bad record length"));
         }
-        let bytes: Vec<u8> =
-            (0..body.len() / 2).map(|i| hex_byte(body, i * 2)).collect::<Option<_>>().ok_or_else(|| err("bad hex digit"))?;
+        let bytes: Vec<u8> = (0..body.len() / 2)
+            .map(|i| hex_byte(body, i * 2))
+            .collect::<Option<_>>()
+            .ok_or_else(|| err("bad hex digit"))?;
         let count = usize::from(*bytes.first().ok_or_else(|| err("empty"))?);
         if bytes.len() != count + 5 {
             return Err(err("byte count mismatch"));
@@ -92,12 +97,17 @@ pub fn parse_hex(text: &str) -> Result<HexImage, FirmwareError> {
                 continue;
             }
             if u64::from(addr) < end {
-                return Err(FirmwareError::Hex(format!("overlapping data at 0x{addr:08X}")));
+                return Err(FirmwareError::Hex(format!(
+                    "overlapping data at 0x{addr:08X}"
+                )));
             }
         }
         segments.push((addr, data));
     }
-    Ok(HexImage { segments, start_address: start })
+    Ok(HexImage {
+        segments,
+        start_address: start,
+    })
 }
 
 impl HexImage {
@@ -116,7 +126,12 @@ impl HexImage {
         let Some(base) = self.base_address() else {
             return Ok((0, Vec::new()));
         };
-        let end = self.segments.iter().map(|(a, d)| u64::from(*a) + d.len() as u64).max().unwrap_or(0);
+        let end = self
+            .segments
+            .iter()
+            .map(|(a, d)| u64::from(*a) + d.len() as u64)
+            .max()
+            .unwrap_or(0);
         let size = end.saturating_sub(u64::from(base));
         if size > MAX_BINARY_SIZE as u64 {
             return Err(FirmwareError::TooLarge(size));
@@ -141,7 +156,10 @@ mod tests {
         b.extend_from_slice(data);
         let sum = b.iter().fold(0u8, |a, x| a.wrapping_add(*x));
         b.push(sum.wrapping_neg());
-        format!(":{}", b.iter().map(|x| format!("{x:02X}")).collect::<String>())
+        format!(
+            ":{}",
+            b.iter().map(|x| format!("{x:02X}")).collect::<String>()
+        )
     }
 
     #[test]
@@ -170,7 +188,13 @@ mod tests {
 
     #[test]
     fn segment_address_records() {
-        let text = [rec(0, 2, &[0x10, 0x00]), rec(0x0002, 0, &[0xaa]), rec(0, 3, &[0, 0, 0, 0]), rec(0, 1, &[])].join("\r\n");
+        let text = [
+            rec(0, 2, &[0x10, 0x00]),
+            rec(0x0002, 0, &[0xaa]),
+            rec(0, 3, &[0, 0, 0, 0]),
+            rec(0, 1, &[]),
+        ]
+        .join("\r\n");
         let h = parse_hex(&text).unwrap();
         assert_eq!(h.base_address(), Some(0x10002));
     }
@@ -181,7 +205,15 @@ mod tests {
         assert!(parse_hex(":00000001FE").is_err()); // bad checksum (should be FF)
         assert!(parse_hex(&rec(0, 0, &[1])).is_err()); // missing EOF
         assert!(parse_hex(&format!("{}\n{}", rec(0, 9, &[]), rec(0, 1, &[]))).is_err());
-        assert!(parse_hex(&format!("{}\n{}\n{}", rec(0, 0, &[1, 2]), rec(1, 0, &[3]), rec(0, 1, &[]))).is_err());
+        assert!(
+            parse_hex(&format!(
+                "{}\n{}\n{}",
+                rec(0, 0, &[1, 2]),
+                rec(1, 0, &[3]),
+                rec(0, 1, &[])
+            ))
+            .is_err()
+        );
         assert!(parse_hex(":0G000001FF").is_err());
         assert!(parse_hex(":0100000001").is_err());
         let empty = parse_hex(&rec(0, 1, &[])).unwrap();
@@ -190,7 +222,13 @@ mod tests {
 
     #[test]
     fn sparse_images_are_capped() {
-        let text = [rec(0, 0, &[1]), rec(0, 4, &[0x7f, 0x00]), rec(0, 0, &[2]), rec(0, 1, &[])].join("\n");
+        let text = [
+            rec(0, 0, &[1]),
+            rec(0, 4, &[0x7f, 0x00]),
+            rec(0, 0, &[2]),
+            rec(0, 1, &[]),
+        ]
+        .join("\n");
         let h = parse_hex(&text).unwrap();
         assert!(matches!(h.to_binary(), Err(FirmwareError::TooLarge(_))));
     }

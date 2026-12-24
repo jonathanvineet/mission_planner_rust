@@ -5,7 +5,9 @@
 //! All angles in/out of this module are **degrees** at the API edge (lat/lon/bearing) since
 //! they describe positions; distances are metres.
 
-use crate::types::{Ecef, Enu, Lla, Ned, EARTH_RADIUS_M, WGS84_A, WGS84_B, WGS84_E2, WGS84_F, wrap_360};
+use crate::types::{
+    EARTH_RADIUS_M, Ecef, Enu, Lla, Ned, WGS84_A, WGS84_B, WGS84_E2, WGS84_F, wrap_360,
+};
 
 /// Metres per degree of latitude used by ArduPilot's flat-earth approximation
 /// (`LATLON_TO_M` = 0.011131884502145034 m per 1e-7 deg).
@@ -30,7 +32,11 @@ pub fn ecef_to_lla(e: Ecef) -> Lla {
     if p < 1e-9 {
         // On the polar axis.
         let lat = if e.z >= 0.0 { 90.0 } else { -90.0 };
-        return Lla { lat, lon: 0.0, alt: e.z.abs() - WGS84_B };
+        return Lla {
+            lat,
+            lon: 0.0,
+            alt: e.z.abs() - WGS84_B,
+        };
     }
     let mut lat = e.z.atan2(p * (1.0 - WGS84_E2));
     for _ in 0..10 {
@@ -46,7 +52,11 @@ pub fn ecef_to_lla(e: Ecef) -> Lla {
     let (s, c) = lat.sin_cos();
     let n = WGS84_A / (1.0 - WGS84_E2 * s * s).sqrt();
     let alt = p * c + (e.z + WGS84_E2 * n * s) * s - n;
-    Lla { lat: lat.to_degrees(), lon: lon.to_degrees(), alt }
+    Lla {
+        lat: lat.to_degrees(),
+        lon: lon.to_degrees(),
+        alt,
+    }
 }
 
 /// ECEF point → NED offset relative to `origin`.
@@ -120,7 +130,11 @@ pub fn ned_to_lla_flat(origin: Lla, n: Ned) -> Lla {
     } else if lon < -180.0 {
         lon += 360.0;
     }
-    Lla { lat: origin.lat + n.n / FLAT_EARTH_M_PER_DEG, lon, alt: origin.alt - n.d }
+    Lla {
+        lat: origin.lat + n.n / FLAT_EARTH_M_PER_DEG,
+        lon,
+        alt: origin.alt - n.d,
+    }
 }
 
 /// Flat-earth ENU helpers.
@@ -180,30 +194,43 @@ pub fn vincenty_inverse(a: Lla, b: Lla) -> Option<VincentyResult> {
         let (sl, cl) = lambda.sin_cos();
         let sin_sigma = ((cu2 * sl).powi(2) + (cu1 * su2 - su1 * cu2 * cl).powi(2)).sqrt();
         if sin_sigma == 0.0 {
-            return Some(VincentyResult { distance: 0.0, initial_bearing: 0.0, final_bearing: 0.0 });
+            return Some(VincentyResult {
+                distance: 0.0,
+                initial_bearing: 0.0,
+                final_bearing: 0.0,
+            });
         }
         let cos_sigma = su1 * su2 + cu1 * cu2 * cl;
         let sigma = sin_sigma.atan2(cos_sigma);
         let sin_alpha = cu1 * cu2 * sl / sin_sigma;
         let cos2_alpha = 1.0 - sin_alpha * sin_alpha;
-        let cos_2sm = if cos2_alpha != 0.0 { cos_sigma - 2.0 * su1 * su2 / cos2_alpha } else { 0.0 };
+        let cos_2sm = if cos2_alpha != 0.0 {
+            cos_sigma - 2.0 * su1 * su2 / cos2_alpha
+        } else {
+            0.0
+        };
         let c = f / 16.0 * cos2_alpha * (4.0 + f * (4.0 - 3.0 * cos2_alpha));
         let prev = lambda;
         lambda = l
             + (1.0 - c)
                 * f
                 * sin_alpha
-                * (sigma + c * sin_sigma * (cos_2sm + c * cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)));
+                * (sigma
+                    + c * sin_sigma * (cos_2sm + c * cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)));
         if (lambda - prev).abs() < 1e-12 {
             let u_sq = cos2_alpha * (WGS84_A * WGS84_A - WGS84_B * WGS84_B) / (WGS84_B * WGS84_B);
-            let aa = 1.0 + u_sq / 16384.0 * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)));
+            let aa =
+                1.0 + u_sq / 16384.0 * (4096.0 + u_sq * (-768.0 + u_sq * (320.0 - 175.0 * u_sq)));
             let bb = u_sq / 1024.0 * (256.0 + u_sq * (-128.0 + u_sq * (74.0 - 47.0 * u_sq)));
             let ds = bb
                 * sin_sigma
                 * (cos_2sm
                     + bb / 4.0
                         * (cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)
-                            - bb / 6.0 * cos_2sm * (-3.0 + 4.0 * sin_sigma * sin_sigma) * (-3.0 + 4.0 * cos_2sm * cos_2sm)));
+                            - bb / 6.0
+                                * cos_2sm
+                                * (-3.0 + 4.0 * sin_sigma * sin_sigma)
+                                * (-3.0 + 4.0 * cos_2sm * cos_2sm)));
             let distance = WGS84_B * aa * (sigma - ds);
             let (sl, cl) = lambda.sin_cos();
             let a1 = (cu2 * sl).atan2(cu1 * su2 - su1 * cu2 * cl);
@@ -252,7 +279,10 @@ pub fn vincenty_direct(p: Lla, bearing_deg: f64, dist: f64) -> Lla {
             * (cos_2sm
                 + bb / 4.0
                     * (cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)
-                        - bb / 6.0 * cos_2sm * (-3.0 + 4.0 * sin_sigma * sin_sigma) * (-3.0 + 4.0 * cos_2sm * cos_2sm)));
+                        - bb / 6.0
+                            * cos_2sm
+                            * (-3.0 + 4.0 * sin_sigma * sin_sigma)
+                            * (-3.0 + 4.0 * cos_2sm * cos_2sm)));
         let prev = sigma;
         sigma = dist / (WGS84_B * aa) + ds;
         iter += 1;
@@ -261,13 +291,22 @@ pub fn vincenty_direct(p: Lla, bearing_deg: f64, dist: f64) -> Lla {
         }
     }
     let tmp = su1 * sin_sigma - cu1 * cos_sigma * ca1;
-    let lat2 = (su1 * cos_sigma + cu1 * sin_sigma * ca1).atan2((1.0 - f) * (sin_alpha * sin_alpha + tmp * tmp).sqrt());
+    let lat2 = (su1 * cos_sigma + cu1 * sin_sigma * ca1)
+        .atan2((1.0 - f) * (sin_alpha * sin_alpha + tmp * tmp).sqrt());
     let lambda = (sin_sigma * sa1).atan2(cu1 * cos_sigma - su1 * sin_sigma * ca1);
     let c = f / 16.0 * cos2_alpha * (4.0 + f * (4.0 - 3.0 * cos2_alpha));
     let l = lambda
-        - (1.0 - c) * f * sin_alpha * (sigma + c * sin_sigma * (cos_2sm + c * cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)));
+        - (1.0 - c)
+            * f
+            * sin_alpha
+            * (sigma
+                + c * sin_sigma * (cos_2sm + c * cos_sigma * (-1.0 + 2.0 * cos_2sm * cos_2sm)));
     let lon2 = crate::types::wrap_180(p.lon + l.to_degrees());
-    Lla { lat: lat2.to_degrees(), lon: lon2, alt: p.alt }
+    Lla {
+        lat: lat2.to_degrees(),
+        lon: lon2,
+        alt: p.alt,
+    }
 }
 
 /// Initial great-circle bearing from `a` to `b` in degrees [0,360).
@@ -290,9 +329,15 @@ pub fn destination(p: Lla, bearing_deg: f64, dist: f64) -> Lla {
     let t = bearing_deg.to_radians();
     let p1 = p.lat_rad();
     let l1 = p.lon_rad();
-    let p2 = (p1.sin() * d.cos() + p1.cos() * d.sin() * t.cos()).clamp(-1.0, 1.0).asin();
+    let p2 = (p1.sin() * d.cos() + p1.cos() * d.sin() * t.cos())
+        .clamp(-1.0, 1.0)
+        .asin();
     let l2 = l1 + (t.sin() * d.sin() * p1.cos()).atan2(d.cos() - p1.sin() * p2.sin());
-    Lla { lat: p2.to_degrees(), lon: crate::types::wrap_180(l2.to_degrees()), alt: p.alt }
+    Lla {
+        lat: p2.to_degrees(),
+        lon: crate::types::wrap_180(l2.to_degrees()),
+        alt: p.alt,
+    }
 }
 
 /// Great-circle midpoint (altitude averaged).
@@ -313,7 +358,11 @@ pub fn intermediate(a: Lla, b: Lla, f: f64) -> Lla {
     let x = sa * p1.cos() * l1.cos() + sb * p2.cos() * l2.cos();
     let y = sa * p1.cos() * l1.sin() + sb * p2.cos() * l2.sin();
     let z = sa * p1.sin() + sb * p2.sin();
-    Lla { lat: z.atan2(x.hypot(y)).to_degrees(), lon: y.atan2(x).to_degrees(), alt }
+    Lla {
+        lat: z.atan2(x.hypot(y)).to_degrees(),
+        lon: y.atan2(x).to_degrees(),
+        alt,
+    }
 }
 
 /// Signed cross-track distance (m) of `p` from the great circle `start`→`end`.
@@ -334,7 +383,11 @@ pub fn along_track_distance(start: Lla, end: Lla, p: Lla) -> f64 {
     let t12 = bearing(start, end).to_radians();
     let sign = (t12 - t13).cos().signum();
     let c = dxt.cos();
-    let ratio = if c.abs() < 1e-15 { 1.0 } else { (d13.cos() / c).clamp(-1.0, 1.0) };
+    let ratio = if c.abs() < 1e-15 {
+        1.0
+    } else {
+        (d13.cos() / c).clamp(-1.0, 1.0)
+    };
     sign * ratio.acos() * EARTH_RADIUS_M
 }
 
@@ -356,7 +409,10 @@ pub fn distance_to_segment(a: Lla, b: Lla, p: Lla) -> f64 {
 
 /// Total haversine length of a polyline (m).
 pub fn path_length(points: &[Lla]) -> f64 {
-    points.windows(2).map(|w| haversine_distance(w[0], w[1])).sum()
+    points
+        .windows(2)
+        .map(|w| haversine_distance(w[0], w[1]))
+        .sum()
 }
 
 /// Mission Planner compatible `newpos` (spherical, radius 6 378 100 m).
@@ -366,9 +422,15 @@ pub fn mp_newpos(p: Lla, bearing_deg: f64, dist: f64) -> Lla {
     let lon1 = p.lon_rad();
     let b = bearing_deg.to_radians();
     let d = dist / R;
-    let lat2 = (lat1.sin() * d.cos() + lat1.cos() * d.sin() * b.cos()).clamp(-1.0, 1.0).asin();
+    let lat2 = (lat1.sin() * d.cos() + lat1.cos() * d.sin() * b.cos())
+        .clamp(-1.0, 1.0)
+        .asin();
     let lon2 = lon1 + (b.sin() * d.sin() * lat1.cos()).atan2(d.cos() - lat1.sin() * lat2.sin());
-    Lla { lat: lat2.to_degrees(), lon: lon2.to_degrees(), alt: p.alt }
+    Lla {
+        lat: lat2.to_degrees(),
+        lon: lon2.to_degrees(),
+        alt: p.alt,
+    }
 }
 
 #[cfg(test)]
@@ -397,7 +459,12 @@ mod tests {
 
     #[test]
     fn ecef_roundtrip() {
-        for &(lat, lon, alt) in &[(45.0, 45.0, 0.0), (-33.9, 151.2, 1200.0), (89.9999, -10.0, -50.0), (0.0, 179.9, 10.0)] {
+        for &(lat, lon, alt) in &[
+            (45.0, 45.0, 0.0),
+            (-33.9, 151.2, 1200.0),
+            (89.9999, -10.0, -50.0),
+            (0.0, 179.9, 10.0),
+        ] {
             let p = Lla::new(lat, lon, alt);
             let q = ecef_to_lla(lla_to_ecef(p));
             assert_abs_diff_eq!(q.lat, lat, epsilon = 1e-10);
@@ -486,8 +553,16 @@ mod tests {
         let b = Lla::new(-dms(37.0, 39.0, 10.15610), dms(143.0, 55.0, 35.38390), 0.0);
         let r = vincenty_inverse(a, b).unwrap();
         assert_abs_diff_eq!(r.distance, 54_972.271, epsilon = 0.001);
-        assert_abs_diff_eq!(r.initial_bearing, dms(306.0, 52.0, 5.37), epsilon = 0.01 / 3600.0);
-        assert_abs_diff_eq!(r.final_bearing, dms(127.0, 10.0, 25.07) + 180.0, epsilon = 0.01 / 3600.0);
+        assert_abs_diff_eq!(
+            r.initial_bearing,
+            dms(306.0, 52.0, 5.37),
+            epsilon = 0.01 / 3600.0
+        );
+        assert_abs_diff_eq!(
+            r.final_bearing,
+            dms(127.0, 10.0, 25.07) + 180.0,
+            epsilon = 0.01 / 3600.0
+        );
         assert_abs_diff_eq!(vincenty_distance(a, b), 54_972.271, epsilon = 0.001);
         let c = vincenty_direct(a, r.initial_bearing, r.distance);
         assert_abs_diff_eq!(c.lat, b.lat, epsilon = 1e-9);
@@ -506,14 +581,34 @@ mod tests {
         let p = Lla::new(1.0, 1.0, 0.0);
         let one_deg = EARTH_RADIUS_M * 1f64.to_radians();
         assert_abs_diff_eq!(cross_track_distance(s, e, p), -one_deg, epsilon = 1.0);
-        assert_abs_diff_eq!(cross_track_distance(s, e, Lla::new(-1.0, 1.0, 0.0)), one_deg, epsilon = 1.0);
+        assert_abs_diff_eq!(
+            cross_track_distance(s, e, Lla::new(-1.0, 1.0, 0.0)),
+            one_deg,
+            epsilon = 1.0
+        );
         assert_abs_diff_eq!(along_track_distance(s, e, p), one_deg, epsilon = 1.0);
         assert!(along_track_distance(s, e, Lla::new(0.0, -1.0, 0.0)) < 0.0);
         assert_abs_diff_eq!(distance_to_segment(s, e, p), one_deg, epsilon = 1.0);
-        assert_abs_diff_eq!(distance_to_segment(s, e, Lla::new(0.0, 11.0, 0.0)), one_deg, epsilon = 1.0);
-        assert_abs_diff_eq!(distance_to_segment(s, e, Lla::new(0.0, -1.0, 0.0)), one_deg, epsilon = 1.0);
-        assert_abs_diff_eq!(distance_to_segment(s, s, p), haversine_distance(s, p), epsilon = 1e-9);
-        assert_abs_diff_eq!(path_length(&[s, Lla::new(0.0, 1.0, 0.0), Lla::new(0.0, 2.0, 0.0)]), 2.0 * one_deg, epsilon = 0.01);
+        assert_abs_diff_eq!(
+            distance_to_segment(s, e, Lla::new(0.0, 11.0, 0.0)),
+            one_deg,
+            epsilon = 1.0
+        );
+        assert_abs_diff_eq!(
+            distance_to_segment(s, e, Lla::new(0.0, -1.0, 0.0)),
+            one_deg,
+            epsilon = 1.0
+        );
+        assert_abs_diff_eq!(
+            distance_to_segment(s, s, p),
+            haversine_distance(s, p),
+            epsilon = 1e-9
+        );
+        assert_abs_diff_eq!(
+            path_length(&[s, Lla::new(0.0, 1.0, 0.0), Lla::new(0.0, 2.0, 0.0)]),
+            2.0 * one_deg,
+            epsilon = 0.01
+        );
         let i = intermediate(s, e, 0.0);
         assert_abs_diff_eq!(i.lon, 0.0, epsilon = 1e-12);
         assert_eq!(intermediate(s, s, 0.3).lat, 0.0);

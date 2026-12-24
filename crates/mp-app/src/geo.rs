@@ -75,7 +75,10 @@ pub fn polygon_area_m2(pts: &[(f64, f64)]) -> f64 {
         return 0.0;
     }
     let (olat, olon) = pts[0];
-    let local: Vec<(f64, f64)> = pts.iter().map(|&(la, lo)| offset_ne(olat, olon, la, lo)).collect();
+    let local: Vec<(f64, f64)> = pts
+        .iter()
+        .map(|&(la, lo)| offset_ne(olat, olon, la, lo))
+        .collect();
     let mut a = 0.0;
     for i in 0..local.len() {
         let (n1, e1) = local[i];

@@ -3,8 +3,8 @@
 
 use super::{FileError, WpRow};
 use crate::types::Lla;
-use quick_xml::events::Event;
 use quick_xml::Reader;
+use quick_xml::events::Event;
 use std::io::{Cursor, Read, Write};
 
 /// Maximum uncompressed size read from a KMZ entry (zip-bomb guard).
@@ -14,7 +14,10 @@ pub const MAX_KMZ_ENTRY: u64 = 64 * 1024 * 1024;
 pub enum KmlGeometry {
     Point(Lla),
     LineString(Vec<Lla>),
-    Polygon { outer: Vec<Lla>, inners: Vec<Vec<Lla>> },
+    Polygon {
+        outer: Vec<Lla>,
+        inners: Vec<Vec<Lla>>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -32,17 +35,41 @@ pub struct KmlDocument {
 impl KmlDocument {
     /// All polygon outer rings.
     pub fn polygons(&self) -> Vec<Vec<Lla>> {
-        self.geoms().filter_map(|g| if let KmlGeometry::Polygon { outer, .. } = g { Some(outer.clone()) } else { None }).collect()
+        self.geoms()
+            .filter_map(|g| {
+                if let KmlGeometry::Polygon { outer, .. } = g {
+                    Some(outer.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     /// All line strings (and tracks).
     pub fn linestrings(&self) -> Vec<Vec<Lla>> {
-        self.geoms().filter_map(|g| if let KmlGeometry::LineString(l) = g { Some(l.clone()) } else { None }).collect()
+        self.geoms()
+            .filter_map(|g| {
+                if let KmlGeometry::LineString(l) = g {
+                    Some(l.clone())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
     /// All points with their placemark names.
     pub fn points(&self) -> Vec<(String, Lla)> {
         self.placemarks
             .iter()
-            .flat_map(|p| p.geometry.iter().filter_map(move |g| if let KmlGeometry::Point(x) = g { Some((p.name.clone(), *x)) } else { None }))
+            .flat_map(|p| {
+                p.geometry.iter().filter_map(move |g| {
+                    if let KmlGeometry::Point(x) = g {
+                        Some((p.name.clone(), *x))
+                    } else {
+                        None
+                    }
+                })
+            })
             .collect()
     }
     fn geoms(&self) -> impl Iterator<Item = &KmlGeometry> {
@@ -109,7 +136,9 @@ pub fn parse_kml(text: &str) -> Result<KmlDocument, FileError> {
     let mut inners: Vec<Vec<Lla>> = Vec::new();
     let mut track: Vec<Lla> = Vec::new();
     loop {
-        let ev = reader.read_event().map_err(|e| FileError::Xml(format!("at byte {}: {e}", reader.buffer_position())))?;
+        let ev = reader
+            .read_event()
+            .map_err(|e| FileError::Xml(format!("at byte {}: {e}", reader.buffer_position())))?;
         match ev {
             Event::Start(e) => {
                 let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
@@ -171,7 +200,9 @@ pub fn parse_kml(text: &str) -> Result<KmlDocument, FileError> {
                                 "LinearRing" => {
                                     if in_ring(&stack, "innerBoundaryIs") {
                                         inners.push(pts);
-                                    } else if in_ring(&stack, "outerBoundaryIs") || in_ring(&stack, "Polygon") {
+                                    } else if in_ring(&stack, "outerBoundaryIs")
+                                        || in_ring(&stack, "Polygon")
+                                    {
                                         outer = pts;
                                     } else {
                                         p.geometry.push(KmlGeometry::LineString(pts));
@@ -182,7 +213,10 @@ pub fn parse_kml(text: &str) -> Result<KmlDocument, FileError> {
                         }
                     }
                     "coord" => {
-                        let v: Vec<f64> = text_buf.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+                        let v: Vec<f64> = text_buf
+                            .split_whitespace()
+                            .filter_map(|t| t.parse().ok())
+                            .collect();
                         if v.len() >= 2 {
                             let p = Lla::new(v[1], v[0], v.get(2).copied().unwrap_or(0.0));
                             if p.is_valid() {
@@ -192,12 +226,16 @@ pub fn parse_kml(text: &str) -> Result<KmlDocument, FileError> {
                     }
                     "Track" => {
                         if let Some(p) = current.as_mut() {
-                            p.geometry.push(KmlGeometry::LineString(std::mem::take(&mut track)));
+                            p.geometry
+                                .push(KmlGeometry::LineString(std::mem::take(&mut track)));
                         }
                     }
                     "Polygon" => {
                         if let Some(p) = current.as_mut() {
-                            p.geometry.push(KmlGeometry::Polygon { outer: std::mem::take(&mut outer), inners: std::mem::take(&mut inners) });
+                            p.geometry.push(KmlGeometry::Polygon {
+                                outer: std::mem::take(&mut outer),
+                                inners: std::mem::take(&mut inners),
+                            });
                         }
                     }
                     "Placemark" => {
@@ -218,16 +256,28 @@ pub fn parse_kml(text: &str) -> Result<KmlDocument, FileError> {
 
 /// Extract the KML text from a KMZ archive (prefers `doc.kml`, else the first `.kml`).
 pub fn kmz_to_kml(bytes: &[u8]) -> Result<String, FileError> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| FileError::Archive(e.to_string()))?;
-    let names: Vec<String> = (0..zip.len()).filter_map(|i| zip.name_for_index(i).map(str::to_string)).collect();
+    let mut zip =
+        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| FileError::Archive(e.to_string()))?;
+    let names: Vec<String> = (0..zip.len())
+        .filter_map(|i| zip.name_for_index(i).map(str::to_string))
+        .collect();
     let idx = names
         .iter()
         .position(|n| n.eq_ignore_ascii_case("doc.kml"))
-        .or_else(|| names.iter().position(|n| n.to_ascii_lowercase().ends_with(".kml")))
+        .or_else(|| {
+            names
+                .iter()
+                .position(|n| n.to_ascii_lowercase().ends_with(".kml"))
+        })
         .ok_or_else(|| FileError::Archive("no .kml entry in KMZ".into()))?;
-    let entry = zip.by_index(idx).map_err(|e| FileError::Archive(e.to_string()))?;
+    let entry = zip
+        .by_index(idx)
+        .map_err(|e| FileError::Archive(e.to_string()))?;
     let mut buf = Vec::new();
-    entry.take(MAX_KMZ_ENTRY + 1).read_to_end(&mut buf).map_err(|e| FileError::Archive(e.to_string()))?;
+    entry
+        .take(MAX_KMZ_ENTRY + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| FileError::Archive(e.to_string()))?;
     if buf.len() as u64 > MAX_KMZ_ENTRY {
         return Err(FileError::Archive("KML entry too large".into()));
     }
@@ -242,9 +292,12 @@ pub fn parse_kmz(bytes: &[u8]) -> Result<KmlDocument, FileError> {
 /// Package KML text as a KMZ (`doc.kml`, deflated).
 pub fn write_kmz(kml: &str) -> Result<Vec<u8>, FileError> {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    w.start_file("doc.kml", opts).map_err(|e| FileError::Archive(e.to_string()))?;
-    w.write_all(kml.as_bytes()).map_err(|e| FileError::Archive(e.to_string()))?;
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    w.start_file("doc.kml", opts)
+        .map_err(|e| FileError::Archive(e.to_string()))?;
+    w.write_all(kml.as_bytes())
+        .map_err(|e| FileError::Archive(e.to_string()))?;
     let c = w.finish().map_err(|e| FileError::Archive(e.to_string()))?;
     Ok(c.into_inner())
 }
@@ -284,14 +337,22 @@ pub fn xml_escape(s: &str) -> String {
 }
 
 fn coords(pts: &[Lla]) -> String {
-    pts.iter().map(|p| format!("{:.8},{:.8},{:.3}", p.lon, p.lat, p.alt)).collect::<Vec<_>>().join(" ")
+    pts.iter()
+        .map(|p| format!("{:.8},{:.8},{:.3}", p.lon, p.lat, p.alt))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 const KML_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n<Document>\n";
 
 /// Export a mission: one placemark per located row plus the flight path. `home` (if given) is
 /// drawn as a "Home" placemark and the path starts there.
-pub fn export_mission_kml(name: &str, rows: &[WpRow], home: Option<Lla>, mode: KmlAltitudeMode) -> String {
+pub fn export_mission_kml(
+    name: &str,
+    rows: &[WpRow],
+    home: Option<Lla>,
+    mode: KmlAltitudeMode,
+) -> String {
     let mut s = String::from(KML_HEAD);
     s.push_str(&format!("<name>{}</name>\n", xml_escape(name)));
     s.push_str("<Style id=\"path\"><LineStyle><color>ff00ffff</color><width>3</width></LineStyle></Style>\n");
@@ -373,9 +434,15 @@ mod tests {
         }
         let lines = d.linestrings();
         assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0], vec![Lla::new(-35.1, 149.1, 10.0), Lla::new(-35.3, 149.3, 20.0)]);
+        assert_eq!(
+            lines[0],
+            vec![Lla::new(-35.1, 149.1, 10.0), Lla::new(-35.3, 149.3, 20.0)]
+        );
         assert_eq!(lines[1].len(), 2); // invalid tuples dropped
-        assert_eq!(lines[2], vec![Lla::new(47.3, 8.5, 400.0), Lla::new(47.4, 8.6, 410.0)]);
+        assert_eq!(
+            lines[2],
+            vec![Lla::new(47.3, 8.5, 400.0), Lla::new(47.4, 8.6, 410.0)]
+        );
         let pts = d.points();
         assert_eq!(pts[0], ("Pole!".to_string(), Lla::new(-35.0, 149.0, 5.0)));
         assert_eq!(pts.len(), 2);
@@ -390,35 +457,65 @@ mod tests {
         assert!(parse_kmz(b"not a zip").is_err());
         // zip without kml
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        w.start_file("x.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        w.start_file("x.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
         let z2 = w.finish().unwrap().into_inner();
         assert!(matches!(parse_kmz(&z2), Err(FileError::Archive(_))));
-        assert!(parse_kml("<kml><Placemark></Wrong>").is_err() || parse_kml("<kml><Placemark></Wrong>").is_ok());
+        assert!(
+            parse_kml("<kml><Placemark></Wrong>").is_err()
+                || parse_kml("<kml><Placemark></Wrong>").is_ok()
+        );
     }
 
     #[test]
     fn export_and_reimport() {
         let rows = vec![
-            WpRow { seq: 0, ..WpRow::nav(cmd::NAV_WAYPOINT, Lla::new(-35.0, 149.0, 0.0)) },
-            WpRow { seq: 1, ..WpRow::nav(cmd::NAV_TAKEOFF, Lla::new(-35.001, 149.0, 20.0)) },
-            WpRow { seq: 2, ..WpRow::command(cmd::DO_CHANGE_SPEED, [0.0, 5.0, 0.0, 0.0]) },
-            WpRow { seq: 3, ..WpRow::nav(cmd::NAV_WAYPOINT, Lla::new(-35.002, 149.001, 30.0)) },
+            WpRow {
+                seq: 0,
+                ..WpRow::nav(cmd::NAV_WAYPOINT, Lla::new(-35.0, 149.0, 0.0))
+            },
+            WpRow {
+                seq: 1,
+                ..WpRow::nav(cmd::NAV_TAKEOFF, Lla::new(-35.001, 149.0, 20.0))
+            },
+            WpRow {
+                seq: 2,
+                ..WpRow::command(cmd::DO_CHANGE_SPEED, [0.0, 5.0, 0.0, 0.0])
+            },
+            WpRow {
+                seq: 3,
+                ..WpRow::nav(cmd::NAV_WAYPOINT, Lla::new(-35.002, 149.001, 30.0))
+            },
         ];
-        let k = export_mission_kml("m <1>", &rows, Some(Lla::new(-35.0, 149.0, 0.0)), KmlAltitudeMode::RelativeToGround);
+        let k = export_mission_kml(
+            "m <1>",
+            &rows,
+            Some(Lla::new(-35.0, 149.0, 0.0)),
+            KmlAltitudeMode::RelativeToGround,
+        );
         assert!(k.contains("m &lt;1&gt;"));
         let d = parse_kml(&k).unwrap();
         assert_eq!(d.points().len(), 3);
         assert_eq!(d.linestrings()[0].len(), 3);
-        let t = export_track_kml("trk", &[Lla::new(1.0, 2.0, 3.0), Lla::new(1.1, 2.1, 3.1)], KmlAltitudeMode::Absolute);
+        let t = export_track_kml(
+            "trk",
+            &[Lla::new(1.0, 2.0, 3.0), Lla::new(1.1, 2.1, 3.1)],
+            KmlAltitudeMode::Absolute,
+        );
         let d = parse_kml(&t).unwrap();
         assert_eq!(d.linestrings()[0][1], Lla::new(1.1, 2.1, 3.1));
-        assert!(export_track_kml("x", &[], KmlAltitudeMode::ClampToGround).contains("clampToGround"));
+        assert!(
+            export_track_kml("x", &[], KmlAltitudeMode::ClampToGround).contains("clampToGround")
+        );
         assert_eq!(xml_escape("a&'\""), "a&amp;&apos;&quot;");
     }
 
     #[test]
     fn coordinates_and_entities() {
-        assert_eq!(parse_coordinates(" 1,2,3\n4,5 "), vec![Lla::new(2.0, 1.0, 3.0), Lla::new(5.0, 4.0, 0.0)]);
+        assert_eq!(
+            parse_coordinates(" 1,2,3\n4,5 "),
+            vec![Lla::new(2.0, 1.0, 3.0), Lla::new(5.0, 4.0, 0.0)]
+        );
         assert_eq!(parse_coordinates("1 , 2"), vec![Lla::new(2.0, 1.0, 0.0)]);
         assert!(parse_coordinates("x,y").is_empty());
         assert_eq!(resolve_entity("#x41"), Some('A'));

@@ -97,9 +97,15 @@ mod tests {
         let (n, e, u) = offset_neu(o, p);
         assert!(n < 0.0 && e > 0.0);
         assert!((u - 50.0).abs() < 1e-9);
-        let (_, e2, _) = offset_neu(GeoPoint::new(0.0, 179.9, 0.0), GeoPoint::new(0.0, -179.9, 0.0));
+        let (_, e2, _) = offset_neu(
+            GeoPoint::new(0.0, 179.9, 0.0),
+            GeoPoint::new(0.0, -179.9, 0.0),
+        );
         assert!(e2 > 0.0 && e2 < 30_000.0);
-        let (_, e3, _) = offset_neu(GeoPoint::new(0.0, -179.9, 0.0), GeoPoint::new(0.0, 179.9, 0.0));
+        let (_, e3, _) = offset_neu(
+            GeoPoint::new(0.0, -179.9, 0.0),
+            GeoPoint::new(0.0, 179.9, 0.0),
+        );
         assert!(e3 < 0.0);
         assert_eq!(wrap_360(-90.0), 270.0);
         assert_eq!(wrap_360(720.0), 0.0);

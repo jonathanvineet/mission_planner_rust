@@ -35,7 +35,9 @@ pub fn format_size(format: &str) -> Option<usize> {
 
 fn cstr(b: &[u8]) -> String {
     let end = b.iter().position(|x| *x == 0).unwrap_or(b.len());
-    String::from_utf8_lossy(b.get(..end).unwrap_or(&[])).trim_end().to_string()
+    String::from_utf8_lossy(b.get(..end).unwrap_or(&[]))
+        .trim_end()
+        .to_string()
 }
 
 fn arr<const N: usize>(b: &[u8]) -> Option<[u8; N]> {
@@ -65,7 +67,11 @@ pub fn decode_field(c: char, b: &[u8]) -> Option<Value> {
         'Z' => Value::Text(cstr(b.get(..64)?)),
         'a' => {
             let s = b.get(..64)?;
-            Value::Array(s.chunks_exact(2).map(|c| f64::from(i16::from_le_bytes([c[0], c[1]]))).collect())
+            Value::Array(
+                s.chunks_exact(2)
+                    .map(|c| f64::from(i16::from_le_bytes([c[0], c[1]])))
+                    .collect(),
+            )
         }
         _ => return None,
     })
@@ -120,7 +126,10 @@ fn fmt_fmt() -> LogFormat {
         type_id: FMT_TYPE,
         name: "FMT".into(),
         format: "BBnNZ".into(),
-        columns: ["Type", "Length", "Name", "Format", "Columns"].iter().map(|s| s.to_string()).collect(),
+        columns: ["Type", "Length", "Name", "Format", "Columns"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
         length: FMT_LEN,
         ..Default::default()
     }
@@ -185,16 +194,28 @@ impl UnitInfo {
 
     fn apply(&self, data: &mut LogData) {
         for t in &mut data.tables {
-            let Some((u, m)) = self.fmtu.get(&t.format.type_id) else { continue };
+            let Some((u, m)) = self.fmtu.get(&t.format.type_id) else {
+                continue;
+            };
             if t.format.format.is_empty() {
                 continue;
             }
             let uc: Vec<char> = u.chars().collect();
             let mc: Vec<char> = m.chars().collect();
             let n = t.format.columns.len();
-            t.format.units = (0..n).map(|i| uc.get(i).and_then(|c| self.units.get(c).cloned())).collect();
+            t.format.units = (0..n)
+                .map(|i| uc.get(i).and_then(|c| self.units.get(c).cloned()))
+                .collect();
             t.format.multipliers = (0..n)
-                .map(|i| mc.get(i).and_then(|c| if *c == '-' || *c == '?' { None } else { self.mults.get(c).copied() }))
+                .map(|i| {
+                    mc.get(i).and_then(|c| {
+                        if *c == '-' || *c == '?' {
+                            None
+                        } else {
+                            self.mults.get(c).copied()
+                        }
+                    })
+                })
                 .collect();
             if let Some(i) = uc.iter().position(|c| *c == '#') {
                 if i < n {
@@ -217,7 +238,10 @@ pub fn parse_bin(bytes: &[u8]) -> LogData {
     let n = bytes.len();
     let mut i = 0usize;
     while i + 3 <= n {
-        let (Some(&h1), Some(&h2), Some(&t)) = (bytes.get(i), bytes.get(i + 1), bytes.get(i + 2)) else { break };
+        let (Some(&h1), Some(&h2), Some(&t)) = (bytes.get(i), bytes.get(i + 1), bytes.get(i + 2))
+        else {
+            break;
+        };
         if h1 != HEAD1 || h2 != HEAD2 {
             data.stats.bad_bytes += 1;
             i += 1;
@@ -265,8 +289,19 @@ pub fn parse_bin(bytes: &[u8]) -> LogData {
 }
 
 fn register_fmt(values: &[Value], formats: &mut [Option<Rc<LogFormat>>], data: &mut LogData) {
-    let (Some(Value::Num(ty)), Some(Value::Num(len)), Some(Value::Text(name)), Some(Value::Text(format)), Some(Value::Text(cols))) =
-        (values.first(), values.get(1), values.get(2), values.get(3), values.get(4))
+    let (
+        Some(Value::Num(ty)),
+        Some(Value::Num(len)),
+        Some(Value::Text(name)),
+        Some(Value::Text(format)),
+        Some(Value::Text(cols)),
+    ) = (
+        values.first(),
+        values.get(1),
+        values.get(2),
+        values.get(3),
+        values.get(4),
+    )
     else {
         return;
     };
@@ -274,7 +309,11 @@ fn register_fmt(values: &[Value], formats: &mut [Option<Rc<LogFormat>>], data: &
     if name.is_empty() || ty == FMT_TYPE {
         return;
     }
-    let columns: Vec<String> = cols.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let columns: Vec<String> = cols
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
     let f = LogFormat {
         type_id: ty,
         name: name.clone(),
@@ -306,7 +345,9 @@ pub fn parse_text(text: &str) -> LogData {
         let Some(&name) = parts.first() else { continue };
         if name == "FMT" {
             // FMT, type, length, name, format, col1,col2,...
-            let (Some(ty), Some(len), Some(n), Some(f)) = (parts.get(1), parts.get(2), parts.get(3), parts.get(4)) else {
+            let (Some(ty), Some(len), Some(n), Some(f)) =
+                (parts.get(1), parts.get(2), parts.get(3), parts.get(4))
+            else {
                 data.stats.bad_lines += 1;
                 continue;
             };
@@ -314,7 +355,13 @@ pub fn parse_text(text: &str) -> LogData {
                 data.stats.bad_lines += 1;
                 continue;
             };
-            let cols: Vec<String> = parts.get(5..).unwrap_or(&[]).iter().map(|s| s.to_string()).filter(|s| !s.is_empty()).collect();
+            let cols: Vec<String> = parts
+                .get(5..)
+                .unwrap_or(&[])
+                .iter()
+                .map(|s| s.to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
             let values = vec![
                 Value::Num(f64::from(ty)),
                 Value::Num(len as f64),
@@ -350,18 +397,28 @@ pub fn parse_text(text: &str) -> LogData {
         let mut fi = 0usize;
         for (ci, c) in chars.iter().enumerate() {
             let is_text = matches!(c, 'n' | 'N' | 'Z');
-            let take = if is_text && extra > 0 && chars.get(ci + 1..).is_some_and(|r| !r.iter().any(|x| matches!(x, 'n' | 'N' | 'Z'))) {
+            let take = if is_text
+                && extra > 0
+                && chars
+                    .get(ci + 1..)
+                    .is_some_and(|r| !r.iter().any(|x| matches!(x, 'n' | 'N' | 'Z')))
+            {
                 1 + extra
             } else {
                 1
             };
-            let Some(raw) = fields.get(fi..fi + take) else { break };
+            let Some(raw) = fields.get(fi..fi + take) else {
+                break;
+            };
             fi += take;
             let raw = raw.join(",");
             values.push(match c {
                 'n' | 'N' | 'Z' => Value::Text(raw),
                 'a' => Value::Array(
-                    raw.trim_matches(|c| c == '[' || c == ']').split_whitespace().filter_map(|s| s.parse().ok()).collect(),
+                    raw.trim_matches(|c| c == '[' || c == ']')
+                        .split_whitespace()
+                        .filter_map(|s| s.parse().ok())
+                        .collect(),
                 ),
                 _ => match raw.parse::<f64>() {
                     Ok(v) => Value::Num(v),
@@ -382,10 +439,22 @@ pub fn parse_text(text: &str) -> LogData {
 /// Serialise a log as a text `.log` (what Mission Planner's "convert .bin to .log" produces).
 pub fn to_text_log(data: &LogData) -> String {
     let mut out = String::new();
-    let mut fmts: Vec<&LogFormat> = data.tables.iter().map(|t| &t.format).filter(|f| !f.format.is_empty()).collect();
+    let mut fmts: Vec<&LogFormat> = data
+        .tables
+        .iter()
+        .map(|t| &t.format)
+        .filter(|f| !f.format.is_empty())
+        .collect();
     fmts.sort_by_key(|f| f.type_id);
     for f in &fmts {
-        out.push_str(&format!("FMT, {}, {}, {}, {}, {}\n", f.type_id, f.length, f.name, f.format, f.columns.join(",")));
+        out.push_str(&format!(
+            "FMT, {}, {}, {}, {}, {}\n",
+            f.type_id,
+            f.length,
+            f.name,
+            f.format,
+            f.columns.join(",")
+        ));
     }
     data.for_each_message(|name, _, vals| {
         if name == "FMT" {
@@ -416,7 +485,9 @@ impl DfWriter {
     }
     /// Emit an FMT record. Returns false if the format string has unknown characters or is too long.
     pub fn add_format(&mut self, type_id: u8, name: &str, format: &str, columns: &[&str]) -> bool {
-        let Some(size) = format_size(format) else { return false };
+        let Some(size) = format_size(format) else {
+            return false;
+        };
         if size + 3 > 255 || format.len() > 16 || name.len() > 4 {
             return false;
         }
@@ -431,12 +502,15 @@ impl DfWriter {
         for (c, v) in "BBnNZ".chars().zip(vals.iter()) {
             encode_field(c, v, &mut self.bytes);
         }
-        self.formats.insert(name.to_string(), (type_id, format.to_string()));
+        self.formats
+            .insert(name.to_string(), (type_id, format.to_string()));
         true
     }
     /// Emit a record of a previously added format. Returns false if the format is unknown.
     pub fn write(&mut self, name: &str, values: &[Value]) -> bool {
-        let Some((ty, fmt)) = self.formats.get(name) else { return false };
+        let Some((ty, fmt)) = self.formats.get(name) else {
+            return false;
+        };
         self.bytes.extend_from_slice(&[HEAD1, HEAD2, *ty]);
         for (i, c) in fmt.chars().enumerate() {
             let v = values.get(i).cloned().unwrap_or(Value::Num(0.0));
@@ -459,21 +533,95 @@ pub(crate) mod tests_support {
         let mut w = DfWriter::new();
         assert!(w.add_format(129, "PARM", "QNf", &["TimeUS", "Name", "Value"]));
         assert!(w.add_format(130, "ATT", "QccC", &["TimeUS", "Roll", "Pitch", "Yaw"]));
-        assert!(w.add_format(131, "GPS", "QBLLeB", &["TimeUS", "I", "Lat", "Lng", "Alt", "NSats"]));
+        assert!(w.add_format(
+            131,
+            "GPS",
+            "QBLLeB",
+            &["TimeUS", "I", "Lat", "Lng", "Alt", "NSats"]
+        ));
         assert!(w.add_format(132, "UNIT", "QbZ", &["TimeUS", "Id", "Label"]));
         assert!(w.add_format(133, "MULT", "Qbd", &["TimeUS", "Id", "Mult"]));
-        assert!(w.add_format(134, "FMTU", "QBNN", &["TimeUS", "FmtType", "UnitIds", "MultIds"]));
-        assert!(w.add_format(135, "AL1", "abBhHiIfdqQ", &["a", "b", "B", "h", "H", "i", "I", "f", "d", "q", "Q"]));
-        assert!(w.add_format(136, "AL2", "nNZMcCeE", &["n", "N", "Z", "M", "c", "C", "e", "E"]));
-        w.write("UNIT", &[Value::Num(0.0), Value::Num(f64::from(b'd')), Value::Text("deg".into())]);
-        w.write("UNIT", &[Value::Num(0.0), Value::Num(f64::from(b'#')), Value::Text("instance".into())]);
-        w.write("MULT", &[Value::Num(0.0), Value::Num(f64::from(b'2')), Value::Num(0.01)]);
-        w.write("FMTU", &[Value::Num(0.0), Value::Num(130.0), Value::Text("sddd".into()), Value::Text("F---".into())]);
-        w.write("FMTU", &[Value::Num(0.0), Value::Num(131.0), Value::Text("s#DUmS".into()), Value::Text("F-GG--".into())]);
-        w.write("PARM", &[Value::Num(1.0), Value::Text("ARMING_CHECK".into()), Value::Num(1.0)]);
+        assert!(w.add_format(
+            134,
+            "FMTU",
+            "QBNN",
+            &["TimeUS", "FmtType", "UnitIds", "MultIds"]
+        ));
+        assert!(w.add_format(
+            135,
+            "AL1",
+            "abBhHiIfdqQ",
+            &["a", "b", "B", "h", "H", "i", "I", "f", "d", "q", "Q"]
+        ));
+        assert!(w.add_format(
+            136,
+            "AL2",
+            "nNZMcCeE",
+            &["n", "N", "Z", "M", "c", "C", "e", "E"]
+        ));
+        w.write(
+            "UNIT",
+            &[
+                Value::Num(0.0),
+                Value::Num(f64::from(b'd')),
+                Value::Text("deg".into()),
+            ],
+        );
+        w.write(
+            "UNIT",
+            &[
+                Value::Num(0.0),
+                Value::Num(f64::from(b'#')),
+                Value::Text("instance".into()),
+            ],
+        );
+        w.write(
+            "MULT",
+            &[
+                Value::Num(0.0),
+                Value::Num(f64::from(b'2')),
+                Value::Num(0.01),
+            ],
+        );
+        w.write(
+            "FMTU",
+            &[
+                Value::Num(0.0),
+                Value::Num(130.0),
+                Value::Text("sddd".into()),
+                Value::Text("F---".into()),
+            ],
+        );
+        w.write(
+            "FMTU",
+            &[
+                Value::Num(0.0),
+                Value::Num(131.0),
+                Value::Text("s#DUmS".into()),
+                Value::Text("F-GG--".into()),
+            ],
+        );
+        w.write(
+            "PARM",
+            &[
+                Value::Num(1.0),
+                Value::Text("ARMING_CHECK".into()),
+                Value::Num(1.0),
+            ],
+        );
         for i in 0..10 {
             w.write_nums("ATT", &[i as f64 * 1e5, 1.5, -2.25, 359.99]);
-            w.write_nums("GPS", &[i as f64 * 1e5, (i % 2) as f64, -35.3632621, 149.1652374, 584.12, 12.0]);
+            w.write_nums(
+                "GPS",
+                &[
+                    i as f64 * 1e5,
+                    (i % 2) as f64,
+                    -35.3632621,
+                    149.1652374,
+                    584.12,
+                    12.0,
+                ],
+            );
         }
         w.write(
             "AL1",
@@ -506,7 +654,6 @@ pub(crate) mod tests_support {
         );
         w.bytes
     }
-
 }
 
 #[cfg(test)]
@@ -536,14 +683,17 @@ mod tests {
         ];
         assert_eq!(row, expect);
         let row = d.table("AL2").unwrap().row(0);
-        assert_eq!(&row[..6], &[
-            Value::Text("abcd".into()),
-            Value::Text("sixteen".into()),
-            Value::Text("a long message".into()),
-            Value::Num(5.0),
-            Value::Num(-1.25),
-            Value::Num(2.5),
-        ]);
+        assert_eq!(
+            &row[..6],
+            &[
+                Value::Text("abcd".into()),
+                Value::Text("sixteen".into()),
+                Value::Text("a long message".into()),
+                Value::Num(5.0),
+                Value::Num(-1.25),
+                Value::Num(2.5),
+            ]
+        );
         assert!((row[6].as_f64().unwrap() + 12345.67).abs() < 1e-6);
         assert!((row[7].as_f64().unwrap() - 1234567.89).abs() < 1e-6);
     }
@@ -581,21 +731,37 @@ mod tests {
     fn text_roundtrip() {
         let d = parse_bin(&sample());
         let text = to_text_log(&d);
-        assert!(text.starts_with("FMT, 128, 89, FMT, BBnNZ, Type,Length,Name,Format,Columns\nFMT, 129"));
+        assert!(
+            text.starts_with("FMT, 128, 89, FMT, BBnNZ, Type,Length,Name,Format,Columns\nFMT, 129")
+        );
         let t = parse_text(&text);
         assert_eq!(t.kind, LogKind::DataFlashText);
         assert_eq!(t.count("ATT"), 10);
-        assert_eq!(t.series("ATT", "Pitch").unwrap().v, d.series("ATT", "Pitch").unwrap().v);
+        assert_eq!(
+            t.series("ATT", "Pitch").unwrap().v,
+            d.series("ATT", "Pitch").unwrap().v
+        );
         assert_eq!(t.params.get("ARMING_CHECK"), Some(&1.0));
         assert_eq!(t.format("ATT").unwrap().units[1].as_deref(), Some("deg"));
-        assert_eq!(t.table("AL2").unwrap().get(0, "Z"), Some(Value::Text("a long message".into())));
-        assert_eq!(t.table("AL1").unwrap().get(0, "a"), d.table("AL1").unwrap().get(0, "a"));
+        assert_eq!(
+            t.table("AL2").unwrap().get(0, "Z"),
+            Some(Value::Text("a long message".into()))
+        );
+        assert_eq!(
+            t.table("AL1").unwrap().get(0, "a"),
+            d.table("AL1").unwrap().get(0, "a")
+        );
     }
 
     #[test]
     fn text_log_edge_cases() {
-        let t = parse_text("FMT, 140, 10, MSG, QZ, TimeUS,Message\nMSG, 100, hello, world\nGARBAGE, 1\nFMT, x\n\nMSG, 200\n");
-        assert_eq!(t.table("MSG").unwrap().get(0, "Message"), Some(Value::Text("hello,world".into())));
+        let t = parse_text(
+            "FMT, 140, 10, MSG, QZ, TimeUS,Message\nMSG, 100, hello, world\nGARBAGE, 1\nFMT, x\n\nMSG, 200\n",
+        );
+        assert_eq!(
+            t.table("MSG").unwrap().get(0, "Message"),
+            Some(Value::Text("hello,world".into()))
+        );
         assert_eq!(t.stats.bad_lines, 2);
         assert_eq!(t.count("MSG"), 2);
     }

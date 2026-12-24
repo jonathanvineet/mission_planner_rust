@@ -11,19 +11,20 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError};
 use mp_mavlink::{Frame, MavHeader, MavTransport};
 
+use super::CanError;
 use super::file::{
-    BEGIN_FIRMWARE_UPDATE_ID, BEGIN_FIRMWARE_UPDATE_SIGNATURE, BeginFirmwareUpdateRequest, BeginFirmwareUpdateResponse, FILE_READ_ID,
-    FILE_READ_SIGNATURE, FileServer, READ_CHUNK, ReadRequest,
+    BEGIN_FIRMWARE_UPDATE_ID, BEGIN_FIRMWARE_UPDATE_SIGNATURE, BeginFirmwareUpdateRequest,
+    BeginFirmwareUpdateResponse, FILE_READ_ID, FILE_READ_SIGNATURE, FileServer, READ_CHUNK,
+    ReadRequest,
 };
 use super::frame::{CanId, can_forward_cmd, frame_from_mavlink, frame_to_mavlink};
 use super::messages::signature_for;
 use super::monitor::MonitorConfig;
 use super::param::{
-    EXECUTE_OPCODE_ID, EXECUTE_OPCODE_SIGNATURE, ExecuteOpcodeRequest, ExecuteOpcodeResponse, GET_SET_ID, GET_SET_SIGNATURE,
-    GetSetRequest, GetSetResponse, Opcode,
+    EXECUTE_OPCODE_ID, EXECUTE_OPCODE_SIGNATURE, ExecuteOpcodeRequest, ExecuteOpcodeResponse,
+    GET_SET_ID, GET_SET_SIGNATURE, GetSetRequest, GetSetResponse, Opcode,
 };
 use super::transfer::{Reassembler, Transfer, encode_transfer};
-use super::CanError;
 
 const PRIORITY: u8 = 30;
 
@@ -38,17 +39,29 @@ fn send_transfer(
 ) -> Result<(), CanError> {
     for f in encode_transfer(id, cfg.bus, cfg.fd, tid, sig, payload) {
         transport
-            .send(header, &frame_to_mavlink(&f, cfg.target_system, cfg.target_component))
+            .send(
+                header,
+                &frame_to_mavlink(&f, cfg.target_system, cfg.target_component),
+            )
             .map_err(|e| CanError::Link(e.to_string()))?;
     }
     Ok(())
 }
 
-fn next_transfer(rx: &Receiver<Frame>, reasm: &mut Reassembler, bus: u8, deadline: Instant) -> Result<Option<Transfer>, CanError> {
-    let wait = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(50));
+fn next_transfer(
+    rx: &Receiver<Frame>,
+    reasm: &mut Reassembler,
+    bus: u8,
+    deadline: Instant,
+) -> Result<Option<Transfer>, CanError> {
+    let wait = deadline
+        .saturating_duration_since(Instant::now())
+        .min(Duration::from_millis(50));
     match rx.recv_timeout(wait) {
         Ok(f) => {
-            let Some(cf) = frame_from_mavlink(&f.msg) else { return Ok(None) };
+            let Some(cf) = frame_from_mavlink(&f.msg) else {
+                return Ok(None);
+            };
             if cf.bus != bus {
                 return Ok(None);
             }
@@ -73,14 +86,32 @@ pub struct ServiceClient {
 impl ServiceClient {
     pub fn new(transport: Arc<dyn MavTransport>, header: MavHeader, cfg: MonitorConfig) -> Self {
         let rx = transport.subscribe();
-        Self { transport, header, cfg, rx, reasm: Reassembler::new(), tid: 0, last_forward: None }
+        Self {
+            transport,
+            header,
+            cfg,
+            rx,
+            reasm: Reassembler::new(),
+            tid: 0,
+            last_forward: None,
+        }
     }
 
     /// Send MAV_CMD_CAN_FORWARD if it has not been refreshed recently.
     pub fn keep_forwarding(&mut self) -> Result<(), CanError> {
-        if self.last_forward.is_none_or(|t| t.elapsed() >= self.cfg.forward_refresh) {
+        if self
+            .last_forward
+            .is_none_or(|t| t.elapsed() >= self.cfg.forward_refresh)
+        {
             self.transport
-                .send(self.header, &can_forward_cmd(self.cfg.target_system, self.cfg.target_component, Some(self.cfg.bus)))
+                .send(
+                    self.header,
+                    &can_forward_cmd(
+                        self.cfg.target_system,
+                        self.cfg.target_component,
+                        Some(self.cfg.bus),
+                    ),
+                )
                 .map_err(|e| CanError::Link(e.to_string()))?;
             self.last_forward = Some(Instant::now());
         }
@@ -88,17 +119,49 @@ impl ServiceClient {
     }
 
     /// Generic service call; returns the response payload.
-    pub fn call(&mut self, node: u8, service_id: u8, signature: u64, payload: &[u8], timeout: Duration) -> Result<Transfer, CanError> {
+    pub fn call(
+        &mut self,
+        node: u8,
+        service_id: u8,
+        signature: u64,
+        payload: &[u8],
+        timeout: Duration,
+    ) -> Result<Transfer, CanError> {
         self.keep_forwarding()?;
         let tid = self.tid;
         self.tid = (self.tid + 1) & 0x1f;
-        let id = CanId::Service { priority: PRIORITY, service_id, request: true, destination: node, source: self.cfg.local_node_id };
-        send_transfer(self.transport.as_ref(), self.header, &self.cfg, id, tid, signature, payload)?;
+        let id = CanId::Service {
+            priority: PRIORITY,
+            service_id,
+            request: true,
+            destination: node,
+            source: self.cfg.local_node_id,
+        };
+        send_transfer(
+            self.transport.as_ref(),
+            self.header,
+            &self.cfg,
+            id,
+            tid,
+            signature,
+            payload,
+        )?;
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             if let Some(t) = next_transfer(&self.rx, &mut self.reasm, self.cfg.bus, deadline)? {
-                if let CanId::Service { service_id: s, request: false, destination, source, .. } = t.id {
-                    if s == service_id && source == node && destination == self.cfg.local_node_id && t.transfer_id == tid {
+                if let CanId::Service {
+                    service_id: s,
+                    request: false,
+                    destination,
+                    source,
+                    ..
+                } = t.id
+                {
+                    if s == service_id
+                        && source == node
+                        && destination == self.cfg.local_node_id
+                        && t.transfer_id == tid
+                    {
                         return Ok(t);
                     }
                 }
@@ -108,13 +171,28 @@ impl ServiceClient {
     }
 
     /// `param.GetSet`.
-    pub fn param_get_set(&mut self, node: u8, req: &GetSetRequest, timeout: Duration) -> Result<GetSetResponse, CanError> {
-        let t = self.call(node, GET_SET_ID, GET_SET_SIGNATURE, &req.encode(self.cfg.fd), timeout)?;
+    pub fn param_get_set(
+        &mut self,
+        node: u8,
+        req: &GetSetRequest,
+        timeout: Duration,
+    ) -> Result<GetSetResponse, CanError> {
+        let t = self.call(
+            node,
+            GET_SET_ID,
+            GET_SET_SIGNATURE,
+            &req.encode(self.cfg.fd),
+            timeout,
+        )?;
         GetSetResponse::decode(&t.payload, t.fd)
     }
 
     /// Read every parameter by index until the node returns an empty name (max 1024).
-    pub fn param_list(&mut self, node: u8, timeout: Duration) -> Result<Vec<GetSetResponse>, CanError> {
+    pub fn param_list(
+        &mut self,
+        node: u8,
+        timeout: Duration,
+    ) -> Result<Vec<GetSetResponse>, CanError> {
         let mut out = Vec::new();
         for i in 0..1024u16 {
             let r = self.param_get_set(node, &GetSetRequest::get_index(i), timeout)?;
@@ -127,10 +205,23 @@ impl ServiceClient {
     }
 
     fn opcode(&mut self, node: u8, opcode: Opcode, timeout: Duration) -> Result<(), CanError> {
-        let req = ExecuteOpcodeRequest { opcode, argument: 0 };
-        let t = self.call(node, EXECUTE_OPCODE_ID, EXECUTE_OPCODE_SIGNATURE, &req.encode(), timeout)?;
+        let req = ExecuteOpcodeRequest {
+            opcode,
+            argument: 0,
+        };
+        let t = self.call(
+            node,
+            EXECUTE_OPCODE_ID,
+            EXECUTE_OPCODE_SIGNATURE,
+            &req.encode(),
+            timeout,
+        )?;
         let r = ExecuteOpcodeResponse::decode(&t.payload)?;
-        if r.ok { Ok(()) } else { Err(CanError::Rejected(format!("{opcode:?}"))) }
+        if r.ok {
+            Ok(())
+        } else {
+            Err(CanError::Rejected(format!("{opcode:?}")))
+        }
     }
 
     /// `ExecuteOpcode SAVE`.
@@ -150,7 +241,10 @@ pub enum FirmwareUpdateEvent {
     /// BeginFirmwareUpdate accepted (or the node started reading).
     Accepted,
     /// Bytes served so far / total.
-    Progress { offset: u64, size: u64 },
+    Progress {
+        offset: u64,
+        size: u64,
+    },
     Finished(Result<(), CanError>),
 }
 
@@ -211,12 +305,23 @@ pub fn spawn_firmware_update(
                     }
                     if last_forward.is_none_or(|t| t.elapsed() >= cfg.forward_refresh) {
                         transport
-                            .send(header, &can_forward_cmd(cfg.target_system, cfg.target_component, Some(cfg.bus)))
+                            .send(
+                                header,
+                                &can_forward_cmd(
+                                    cfg.target_system,
+                                    cfg.target_component,
+                                    Some(cfg.bus),
+                                ),
+                            )
                             .map_err(|e| CanError::Link(e.to_string()))?;
                         last_forward = Some(Instant::now());
                     }
-                    if !accepted && last_begin.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
-                        let req = BeginFirmwareUpdateRequest { source_node_id: cfg.local_node_id, image_file_remote_path: path.clone() };
+                    if !accepted && last_begin.is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+                    {
+                        let req = BeginFirmwareUpdateRequest {
+                            source_node_id: cfg.local_node_id,
+                            image_file_remote_path: path.clone(),
+                        };
                         let id = CanId::Service {
                             priority: PRIORITY,
                             service_id: BEGIN_FIRMWARE_UPDATE_ID,
@@ -224,14 +329,37 @@ pub fn spawn_firmware_update(
                             destination: node,
                             source: cfg.local_node_id,
                         };
-                        send_transfer(transport.as_ref(), header, &cfg, id, tid, BEGIN_FIRMWARE_UPDATE_SIGNATURE, &req.encode(cfg.fd))?;
+                        send_transfer(
+                            transport.as_ref(),
+                            header,
+                            &cfg,
+                            id,
+                            tid,
+                            BEGIN_FIRMWARE_UPDATE_SIGNATURE,
+                            &req.encode(cfg.fd),
+                        )?;
                         tid = (tid + 1) & 0x1f;
                         last_begin = Some(Instant::now());
                     }
-                    let Some(t) = next_transfer(&rx, &mut reasm, cfg.bus, Instant::now() + Duration::from_millis(50))? else {
+                    let Some(t) = next_transfer(
+                        &rx,
+                        &mut reasm,
+                        cfg.bus,
+                        Instant::now() + Duration::from_millis(50),
+                    )?
+                    else {
                         continue;
                     };
-                    let CanId::Service { service_id, request, destination, source, priority } = t.id else { continue };
+                    let CanId::Service {
+                        service_id,
+                        request,
+                        destination,
+                        source,
+                        priority,
+                    } = t.id
+                    else {
+                        continue;
+                    };
                     if source != node || destination != cfg.local_node_id {
                         continue;
                     }
@@ -239,7 +367,10 @@ pub fn spawn_firmware_update(
                         (BEGIN_FIRMWARE_UPDATE_ID, false) => {
                             let resp = BeginFirmwareUpdateResponse::decode(&t.payload, t.fd)?;
                             if !resp.accepted() {
-                                return Err(CanError::Rejected(format!("BeginFirmwareUpdate error {} {}", resp.error, resp.message)));
+                                return Err(CanError::Rejected(format!(
+                                    "BeginFirmwareUpdate error {} {}",
+                                    resp.error, resp.message
+                                )));
                             }
                             if !accepted {
                                 accepted = true;
@@ -255,8 +386,22 @@ pub fn spawn_firmware_update(
                             last_activity = Instant::now();
                             let req = ReadRequest::decode(&t.payload, t.fd)?;
                             let resp = server.read(&req);
-                            let id = CanId::Service { priority, service_id: FILE_READ_ID, request: false, destination: source, source: cfg.local_node_id };
-                            send_transfer(transport.as_ref(), header, &cfg, id, t.transfer_id, FILE_READ_SIGNATURE, &resp.encode(cfg.fd))?;
+                            let id = CanId::Service {
+                                priority,
+                                service_id: FILE_READ_ID,
+                                request: false,
+                                destination: source,
+                                source: cfg.local_node_id,
+                            };
+                            send_transfer(
+                                transport.as_ref(),
+                                header,
+                                &cfg,
+                                id,
+                                t.transfer_id,
+                                FILE_READ_SIGNATURE,
+                                &resp.encode(cfg.fd),
+                            )?;
                             let offset = (req.offset + resp.data.len() as u64).min(size);
                             let _ = tx.send(FirmwareUpdateEvent::Progress { offset, size });
                             if resp.error == 0 && resp.data.len() < READ_CHUNK {
@@ -270,7 +415,11 @@ pub fn spawn_firmware_update(
             let _ = tx.send(FirmwareUpdateEvent::Finished(r));
         })
         .ok();
-    FirmwareUpdateJob { events, cancel, handle }
+    FirmwareUpdateJob {
+        events,
+        cancel,
+        handle,
+    }
 }
 
 #[cfg(test)]
@@ -282,18 +431,45 @@ mod tests {
     use mp_mavlink::MemoryLink;
 
     /// Fake CAN node 10 behind an autopilot. `handler` maps (service_id, payload, fd) -> response payload.
-    fn fake_node(ap: MemoryLink, stop: Arc<AtomicBool>, handler: impl Fn(u8, &[u8]) -> Option<Vec<u8>> + Send + 'static) -> JoinHandle<()> {
+    fn fake_node(
+        ap: MemoryLink,
+        stop: Arc<AtomicBool>,
+        handler: impl Fn(u8, &[u8]) -> Option<Vec<u8>> + Send + 'static,
+    ) -> JoinHandle<()> {
         let rx = ap.subscribe();
         std::thread::spawn(move || {
             let mut reasm = Reassembler::new();
-            let h = MavHeader { system_id: 1, component_id: 1, sequence: 0 };
+            let h = MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: 0,
+            };
             while !stop.load(Ordering::Relaxed) {
-                let Ok(f) = rx.recv_timeout(Duration::from_millis(20)) else { continue };
-                let Some(cf) = frame_from_mavlink(&f.msg) else { continue };
-                let Some(t) = reasm.push(&cf, f.rx_time, &signature_for) else { continue };
-                if let CanId::Service { service_id, request: true, destination: 10, source, .. } = t.id {
+                let Ok(f) = rx.recv_timeout(Duration::from_millis(20)) else {
+                    continue;
+                };
+                let Some(cf) = frame_from_mavlink(&f.msg) else {
+                    continue;
+                };
+                let Some(t) = reasm.push(&cf, f.rx_time, &signature_for) else {
+                    continue;
+                };
+                if let CanId::Service {
+                    service_id,
+                    request: true,
+                    destination: 10,
+                    source,
+                    ..
+                } = t.id
+                {
                     if let Some(resp) = handler(service_id, &t.payload) {
-                        let id = CanId::Service { priority: 30, service_id, request: false, destination: source, source: 10 };
+                        let id = CanId::Service {
+                            priority: 30,
+                            service_id,
+                            request: false,
+                            destination: source,
+                            source: 10,
+                        };
                         let sig = signature_for(&id).unwrap_or(0);
                         for fr in encode_transfer(id, 0, false, t.transfer_id, sig, &resp) {
                             let _ = ap.send(h, &frame_to_mavlink(&fr, 255, 190));
@@ -318,7 +494,11 @@ mod tests {
             GET_SET_ID => {
                 let req = GetSetRequest::decode(p, false).ok()?;
                 let mut st = s2.lock();
-                let idx = if req.name.is_empty() { Some(req.index as usize) } else { st.iter().position(|x| x.0 == req.name) };
+                let idx = if req.name.is_empty() {
+                    Some(req.index as usize)
+                } else {
+                    st.iter().position(|x| x.0 == req.name)
+                };
                 let resp = match idx.and_then(|i| st.get_mut(i)) {
                     Some(entry) => {
                         if let ParamValue::Integer(v) = req.value {
@@ -338,7 +518,13 @@ mod tests {
             }
             EXECUTE_OPCODE_ID => {
                 let req = ExecuteOpcodeRequest::decode(p).ok()?;
-                Some(ExecuteOpcodeResponse { argument: 0, ok: req.opcode == Opcode::Save }.encode())
+                Some(
+                    ExecuteOpcodeResponse {
+                        argument: 0,
+                        ok: req.opcode == Opcode::Save,
+                    }
+                    .encode(),
+                )
             }
             _ => None,
         });
@@ -347,12 +533,24 @@ mod tests {
         let list = c.param_list(10, t).unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!(list[1].name, "GPS_TYPE");
-        let r = c.param_get_set(10, &GetSetRequest::set("GPS_TYPE", ParamValue::Integer(9)), t).unwrap();
+        let r = c
+            .param_get_set(
+                10,
+                &GetSetRequest::set("GPS_TYPE", ParamValue::Integer(9)),
+                t,
+            )
+            .unwrap();
         assert_eq!(r.value, ParamValue::Integer(9));
         assert_eq!(store.lock()[1].1, 9);
         c.param_save(10, t).unwrap();
-        assert_eq!(c.param_erase(10, t), Err(CanError::Rejected("Erase".into())));
-        assert_eq!(c.param_get_set(11, &GetSetRequest::get_index(0), Duration::from_millis(100)), Err(CanError::Timeout(11)));
+        assert_eq!(
+            c.param_erase(10, t),
+            Err(CanError::Rejected("Erase".into()))
+        );
+        assert_eq!(
+            c.param_get_set(11, &GetSetRequest::get_index(0), Duration::from_millis(100)),
+            Err(CanError::Timeout(11))
+        );
         stop.store(true, Ordering::Relaxed);
         let _ = node.join();
     }
@@ -366,7 +564,11 @@ mod tests {
         let ap_rx = ap.subscribe();
         let r2 = received.clone();
         let node = std::thread::spawn(move || {
-            let h = MavHeader { system_id: 1, component_id: 1, sequence: 0 };
+            let h = MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: 0,
+            };
             let mut reasm = Reassembler::new();
             let mut offset = 0u64;
             let mut tid = 0u8;
@@ -379,21 +581,64 @@ mod tests {
                 }
             };
             while Instant::now() < deadline {
-                let Ok(f) = ap_rx.recv_timeout(Duration::from_millis(20)) else { continue };
+                let Ok(f) = ap_rx.recv_timeout(Duration::from_millis(20)) else {
+                    continue;
+                };
                 if matches!(f.msg, MavMessage::COMMAND_LONG(_)) {
                     continue;
                 }
-                let Some(cf) = frame_from_mavlink(&f.msg) else { continue };
-                let Some(t) = reasm.push(&cf, f.rx_time, &signature_for) else { continue };
+                let Some(cf) = frame_from_mavlink(&f.msg) else {
+                    continue;
+                };
+                let Some(t) = reasm.push(&cf, f.rx_time, &signature_for) else {
+                    continue;
+                };
                 match t.id {
-                    CanId::Service { service_id: BEGIN_FIRMWARE_UPDATE_ID, request: true, source, .. } if path.is_empty() => {
+                    CanId::Service {
+                        service_id: BEGIN_FIRMWARE_UPDATE_ID,
+                        request: true,
+                        source,
+                        ..
+                    } if path.is_empty() => {
                         let req = BeginFirmwareUpdateRequest::decode(&t.payload, false).unwrap();
                         path = req.image_file_remote_path;
-                        let ok = BeginFirmwareUpdateResponse { error: 0, message: String::new() };
-                        send(CanId::Service { priority: 30, service_id: BEGIN_FIRMWARE_UPDATE_ID, request: false, destination: source, source: 10 }, t.transfer_id, ok.encode(false));
-                        send(CanId::Service { priority: 30, service_id: FILE_READ_ID, request: true, destination: source, source: 10 }, tid, ReadRequest { offset, path: path.clone() }.encode(false));
+                        let ok = BeginFirmwareUpdateResponse {
+                            error: 0,
+                            message: String::new(),
+                        };
+                        send(
+                            CanId::Service {
+                                priority: 30,
+                                service_id: BEGIN_FIRMWARE_UPDATE_ID,
+                                request: false,
+                                destination: source,
+                                source: 10,
+                            },
+                            t.transfer_id,
+                            ok.encode(false),
+                        );
+                        send(
+                            CanId::Service {
+                                priority: 30,
+                                service_id: FILE_READ_ID,
+                                request: true,
+                                destination: source,
+                                source: 10,
+                            },
+                            tid,
+                            ReadRequest {
+                                offset,
+                                path: path.clone(),
+                            }
+                            .encode(false),
+                        );
                     }
-                    CanId::Service { service_id: FILE_READ_ID, request: false, source, .. } => {
+                    CanId::Service {
+                        service_id: FILE_READ_ID,
+                        request: false,
+                        source,
+                        ..
+                    } => {
                         let resp = ReadResponse::decode(&t.payload, false).unwrap();
                         r2.lock().extend_from_slice(&resp.data);
                         offset += resp.data.len() as u64;
@@ -401,19 +646,43 @@ mod tests {
                             return;
                         }
                         tid = (tid + 1) & 0x1f;
-                        send(CanId::Service { priority: 30, service_id: FILE_READ_ID, request: true, destination: source, source: 10 }, tid, ReadRequest { offset, path: path.clone() }.encode(false));
+                        send(
+                            CanId::Service {
+                                priority: 30,
+                                service_id: FILE_READ_ID,
+                                request: true,
+                                destination: source,
+                                source: 10,
+                            },
+                            tid,
+                            ReadRequest {
+                                offset,
+                                path: path.clone(),
+                            }
+                            .encode(false),
+                        );
                     }
                     _ => {}
                 }
             }
         });
-        let job = spawn_firmware_update(Arc::new(gcs), crate::GCS_HEADER, MonitorConfig::default(), 10, image.clone(), "fw.bin", Duration::from_secs(5));
+        let job = spawn_firmware_update(
+            Arc::new(gcs),
+            crate::GCS_HEADER,
+            MonitorConfig::default(),
+            10,
+            image.clone(),
+            "fw.bin",
+            Duration::from_secs(5),
+        );
         let mut accepted = false;
         let mut last_progress = None;
         let result = loop {
             match job.events.recv_timeout(Duration::from_secs(10)).unwrap() {
                 FirmwareUpdateEvent::Accepted => accepted = true,
-                FirmwareUpdateEvent::Progress { offset, size } => last_progress = Some((offset, size)),
+                FirmwareUpdateEvent::Progress { offset, size } => {
+                    last_progress = Some((offset, size))
+                }
                 FirmwareUpdateEvent::Finished(r) => break r,
             }
         };
@@ -430,11 +699,27 @@ mod tests {
         let (gcs, ap) = mp_mavlink::memory_pair();
         let stop = Arc::new(AtomicBool::new(false));
         let node = fake_node(ap, stop.clone(), |svc, _| {
-            (svc == BEGIN_FIRMWARE_UPDATE_ID).then(|| BeginFirmwareUpdateResponse { error: 1, message: "bad mode".into() }.encode(false))
+            (svc == BEGIN_FIRMWARE_UPDATE_ID).then(|| {
+                BeginFirmwareUpdateResponse {
+                    error: 1,
+                    message: "bad mode".into(),
+                }
+                .encode(false)
+            })
         });
-        let job = spawn_firmware_update(Arc::new(gcs), crate::GCS_HEADER, MonitorConfig::default(), 10, vec![1; 10], "fw.bin", Duration::from_secs(5));
+        let job = spawn_firmware_update(
+            Arc::new(gcs),
+            crate::GCS_HEADER,
+            MonitorConfig::default(),
+            10,
+            vec![1; 10],
+            "fw.bin",
+            Duration::from_secs(5),
+        );
         let r = loop {
-            if let FirmwareUpdateEvent::Finished(r) = job.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            if let FirmwareUpdateEvent::Finished(r) =
+                job.events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
                 break r;
             }
         };
@@ -442,18 +727,38 @@ mod tests {
         stop.store(true, Ordering::Relaxed);
         let _ = node.join();
         let (gcs, _ap) = mp_mavlink::memory_pair();
-        let job = spawn_firmware_update(Arc::new(gcs), crate::GCS_HEADER, MonitorConfig::default(), 10, vec![1; 10], "fw.bin", Duration::from_millis(150));
+        let job = spawn_firmware_update(
+            Arc::new(gcs),
+            crate::GCS_HEADER,
+            MonitorConfig::default(),
+            10,
+            vec![1; 10],
+            "fw.bin",
+            Duration::from_millis(150),
+        );
         let r = loop {
-            if let FirmwareUpdateEvent::Finished(r) = job.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            if let FirmwareUpdateEvent::Finished(r) =
+                job.events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
                 break r;
             }
         };
         assert_eq!(r, Err(CanError::Timeout(10)));
         let (gcs, _ap) = mp_mavlink::memory_pair();
-        let job = spawn_firmware_update(Arc::new(gcs), crate::GCS_HEADER, MonitorConfig::default(), 10, vec![1; 10], "fw.bin", Duration::from_secs(5));
+        let job = spawn_firmware_update(
+            Arc::new(gcs),
+            crate::GCS_HEADER,
+            MonitorConfig::default(),
+            10,
+            vec![1; 10],
+            "fw.bin",
+            Duration::from_secs(5),
+        );
         job.cancel();
         let r = loop {
-            if let FirmwareUpdateEvent::Finished(r) = job.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            if let FirmwareUpdateEvent::Finished(r) =
+                job.events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
                 break r;
             }
         };

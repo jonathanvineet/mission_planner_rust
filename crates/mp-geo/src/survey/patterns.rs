@@ -2,25 +2,45 @@
 
 use crate::geodesy::{destination, mp_newpos};
 use crate::types::Lla;
-use crate::waypoint_file::{cmd, frame, renumber, WpRow};
+use crate::waypoint_file::{WpRow, cmd, frame, renumber};
 
 /// `count` points evenly spaced on a circle of `radius` m around `center`, starting at compass
 /// `start_bearing` and going clockwise (or counter-clockwise). Altitude = `alt`.
-pub fn orbit_points(center: Lla, radius: f64, count: usize, start_bearing: f64, clockwise: bool, alt: f64) -> Vec<Lla> {
+pub fn orbit_points(
+    center: Lla,
+    radius: f64,
+    count: usize,
+    start_bearing: f64,
+    clockwise: bool,
+    alt: f64,
+) -> Vec<Lla> {
     if count == 0 || !radius.is_finite() || radius < 0.0 {
         return Vec::new();
     }
     let count = count.min(100_000);
     let step = 360.0 / count as f64 * if clockwise { 1.0 } else { -1.0 };
-    (0..count).map(|i| destination(center, start_bearing + step * i as f64, radius).with_alt(alt)).collect()
+    (0..count)
+        .map(|i| destination(center, start_bearing + step * i as f64, radius).with_alt(alt))
+        .collect()
 }
 
 /// Archimedean spiral with radius going `radii.0` → `radii.1` (m) over `turns` turns,
 /// `points_per_turn` samples per turn; altitude interpolated `alts.0` → `alts.1`.
-pub fn spiral_points(center: Lla, radii: (f64, f64), alts: (f64, f64), turns: f64, points_per_turn: usize, clockwise: bool) -> Vec<Lla> {
+pub fn spiral_points(
+    center: Lla,
+    radii: (f64, f64),
+    alts: (f64, f64),
+    turns: f64,
+    points_per_turn: usize,
+    clockwise: bool,
+) -> Vec<Lla> {
     let (start_radius, end_radius) = radii;
     let (start_alt, end_alt) = alts;
-    if !(turns.is_finite() && turns > 0.0) || points_per_turn == 0 || !start_radius.is_finite() || !end_radius.is_finite() {
+    if !(turns.is_finite() && turns > 0.0)
+        || points_per_turn == 0
+        || !start_radius.is_finite()
+        || !end_radius.is_finite()
+    {
         return Vec::new();
     }
     let n = ((turns * points_per_turn as f64).ceil() as usize).min(1_000_000);
@@ -38,9 +58,24 @@ pub fn spiral_points(center: Lla, radii: (f64, f64), alts: (f64, f64), turns: f6
 /// Mission Planner `CircleSurveyMission.createGrid`: ROI at the centre, then for each altitude
 /// from `start_alt` to `end_alt` step `separation`, `photos` waypoints around the circle each
 /// followed by a `DO_DIGICAM_CONTROL` shot. Rows are numbered from 1.
-pub fn circle_survey(center: Lla, start_alt: f64, end_alt: f64, separation: f64, radius: f64, photos: u32, start_heading: f64) -> Vec<WpRow> {
-    let mut rows = vec![WpRow { frame: frame::GLOBAL_RELATIVE_ALT, ..WpRow::nav(cmd::DO_SET_ROI, center) }];
-    if photos == 0 || !(separation.is_finite() && separation > 0.0) || !start_alt.is_finite() || !end_alt.is_finite() {
+pub fn circle_survey(
+    center: Lla,
+    start_alt: f64,
+    end_alt: f64,
+    separation: f64,
+    radius: f64,
+    photos: u32,
+    start_heading: f64,
+) -> Vec<WpRow> {
+    let mut rows = vec![WpRow {
+        frame: frame::GLOBAL_RELATIVE_ALT,
+        ..WpRow::nav(cmd::DO_SET_ROI, center)
+    }];
+    if photos == 0
+        || !(separation.is_finite() && separation > 0.0)
+        || !start_alt.is_finite()
+        || !end_alt.is_finite()
+    {
         return rows;
     }
     let step = (360 / photos).max(1) as f64;
@@ -50,9 +85,15 @@ pub fn circle_survey(center: Lla, start_alt: f64, end_alt: f64, separation: f64,
         let mut h = start_heading;
         while h <= start_heading + 360.0 {
             let p = mp_newpos(center, h, radius);
-            rows.push(WpRow { p1: 2.0, ..WpRow::nav(cmd::NAV_WAYPOINT, p.with_alt(alt)) });
+            rows.push(WpRow {
+                p1: 2.0,
+                ..WpRow::nav(cmd::NAV_WAYPOINT, p.with_alt(alt))
+            });
             // MP: DO_DIGICAM_CONTROL(0,0,0,0, x=0, y(lat/param5)=1, 0) -> shoot
-            rows.push(WpRow { lat: 1.0, ..WpRow::command(cmd::DO_DIGICAM_CONTROL, [0.0; 4]) });
+            rows.push(WpRow {
+                lat: 1.0,
+                ..WpRow::command(cmd::DO_DIGICAM_CONTROL, [0.0; 4])
+            });
             h += step;
         }
         alt += separation;
@@ -96,7 +137,10 @@ mod tests {
         assert_abs_diff_eq!(haversine_distance(c, p[20]), 110.0, epsilon = 1e-6);
         assert_eq!(p[20].alt, 40.0);
         assert!(spiral_points(c, (1.0, 2.0), (0.0, 0.0), 0.0, 10, true).is_empty());
-        assert_eq!(spiral_points(c, (1.0, 2.0), (0.0, 0.0), 1.0, 4, false).len(), 5);
+        assert_eq!(
+            spiral_points(c, (1.0, 2.0), (0.0, 0.0), 1.0, 4, false).len(),
+            5
+        );
     }
 
     #[test]

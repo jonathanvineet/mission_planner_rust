@@ -25,7 +25,11 @@ pub struct TestResult {
 
 impl TestResult {
     fn new(name: &'static str, status: Status, message: impl Into<String>) -> Self {
-        Self { name, status, message: message.into() }
+        Self {
+            name,
+            status,
+            message: message.into(),
+        }
     }
     fn na(name: &'static str, why: &str) -> Self {
         Self::new(name, Status::NotApplicable, why)
@@ -43,7 +47,11 @@ pub struct AnalysisReport {
 impl AnalysisReport {
     /// Worst status over all tests.
     pub fn overall(&self) -> Status {
-        self.results.iter().map(|r| r.status).max().unwrap_or(Status::NotApplicable)
+        self.results
+            .iter()
+            .map(|r| r.status)
+            .max()
+            .unwrap_or(Status::NotApplicable)
     }
     /// Result of a named test.
     pub fn get(&self, name: &str) -> Option<&TestResult> {
@@ -51,7 +59,10 @@ impl AnalysisReport {
     }
     /// Plain-text report like LogAnalyzer's console output.
     pub fn to_text(&self) -> String {
-        let mut s = format!("Vehicle: {:?}\nDuration: {:.1} s\n", self.vehicle, self.duration_s);
+        let mut s = format!(
+            "Vehicle: {:?}\nDuration: {:.1} s\n",
+            self.vehicle, self.duration_s
+        );
         for r in &self.results {
             let tag = match r.status {
                 Status::NotApplicable => "N/A ",
@@ -77,7 +88,10 @@ fn min_of(v: &[f64]) -> Option<f64> {
 
 /// Run every test.
 pub fn analyze(d: &LogData) -> AnalysisReport {
-    let duration_s = d.time_range_us().map(|(a, b)| (b - a) as f64 / 1e6).unwrap_or(0.0);
+    let duration_s = d
+        .time_range_us()
+        .map(|(a, b)| (b - a) as f64 / 1e6)
+        .unwrap_or(0.0);
     let results = vec![
         check_empty(d),
         check_vibration(d),
@@ -92,7 +106,11 @@ pub fn analyze(d: &LogData) -> AnalysisReport {
         check_events(d),
         check_performance(d),
     ];
-    AnalysisReport { results, vehicle: d.vehicle, duration_s }
+    AnalysisReport {
+        results,
+        vehicle: d.vehicle,
+        duration_s,
+    }
 }
 
 /// Log contains flight data.
@@ -101,11 +119,24 @@ pub fn check_empty(d: &LogData) -> TestResult {
     if n == 0 {
         return TestResult::new("Empty", Status::Fail, "log contains no messages");
     }
-    let has_flight = ["ATT", "GPS", "IMU", "CTUN", "ATTITUDE", "GLOBAL_POSITION_INT"].iter().any(|m| d.count(m) > 0);
+    let has_flight = [
+        "ATT",
+        "GPS",
+        "IMU",
+        "CTUN",
+        "ATTITUDE",
+        "GLOBAL_POSITION_INT",
+    ]
+    .iter()
+    .any(|m| d.count(m) > 0);
     if has_flight {
         TestResult::new("Empty", Status::Good, format!("{n} messages"))
     } else {
-        TestResult::new("Empty", Status::Warn, format!("{n} messages but no attitude/GPS/IMU data"))
+        TestResult::new(
+            "Empty",
+            Status::Warn,
+            format!("{n} messages but no attitude/GPS/IMU data"),
+        )
     }
 }
 
@@ -114,19 +145,44 @@ pub fn check_vibration(d: &LogData) -> TestResult {
     const N: &str = "Vibration";
     let Some(t) = d.table("VIBE") else {
         return match d.table("VIBRATION") {
-            Some(t) => vib_from(t.num("vibration_x"), t.num("vibration_y"), t.num("vibration_z"), [t.num("clipping_0"), t.num("clipping_1"), t.num("clipping_2")]),
+            Some(t) => vib_from(
+                t.num("vibration_x"),
+                t.num("vibration_y"),
+                t.num("vibration_z"),
+                [
+                    t.num("clipping_0"),
+                    t.num("clipping_1"),
+                    t.num("clipping_2"),
+                ],
+            ),
             None => TestResult::na(N, "no VIBE data"),
         };
     };
-    vib_from(t.num("VibeX"), t.num("VibeY"), t.num("VibeZ"), [t.num("Clip0"), t.num("Clip1"), t.num("Clip2")])
+    vib_from(
+        t.num("VibeX"),
+        t.num("VibeY"),
+        t.num("VibeZ"),
+        [t.num("Clip0"), t.num("Clip1"), t.num("Clip2")],
+    )
 }
 
-fn vib_from(x: Option<&[f64]>, y: Option<&[f64]>, z: Option<&[f64]>, clips: [Option<&[f64]>; 3]) -> TestResult {
+fn vib_from(
+    x: Option<&[f64]>,
+    y: Option<&[f64]>,
+    z: Option<&[f64]>,
+    clips: [Option<&[f64]>; 3],
+) -> TestResult {
     const N: &str = "Vibration";
     let mx = [x, y, z].map(|c| c.and_then(max_of).unwrap_or(0.0));
     let worst = mx.iter().copied().fold(0.0, f64::max);
-    let clip: f64 = clips.iter().filter_map(|c| c.and_then(|v| Some(max_of(v)? - min_of(v)?))).sum();
-    let msg = format!("max X {:.1} Y {:.1} Z {:.1} m/s², clipping events {clip:.0}", mx[0], mx[1], mx[2]);
+    let clip: f64 = clips
+        .iter()
+        .filter_map(|c| c.and_then(|v| Some(max_of(v)? - min_of(v)?)))
+        .sum();
+    let msg = format!(
+        "max X {:.1} Y {:.1} Z {:.1} m/s², clipping events {clip:.0}",
+        mx[0], mx[1], mx[2]
+    );
     let status = if worst > 60.0 {
         Status::Fail
     } else if worst > 30.0 || clip > 0.0 {
@@ -147,7 +203,9 @@ pub fn check_compass(d: &LogData) -> TestResult {
         msgs.push(m);
     };
     let p = |k: &str| d.params.get(k).copied();
-    if let (Some(x), Some(y), Some(z)) = (p("COMPASS_OFS_X"), p("COMPASS_OFS_Y"), p("COMPASS_OFS_Z")) {
+    if let (Some(x), Some(y), Some(z)) =
+        (p("COMPASS_OFS_X"), p("COMPASS_OFS_Y"), p("COMPASS_OFS_Z"))
+    {
         let l = (x * x + y * y + z * z).sqrt();
         let s = if l > 500.0 {
             Status::Fail
@@ -160,7 +218,13 @@ pub fn check_compass(d: &LogData) -> TestResult {
     }
     if let Some(t) = d.table("MAG") {
         if let (Some(ox), Some(oy), Some(oz)) = (t.num("OfsX"), t.num("OfsY"), t.num("OfsZ")) {
-            let l = ox.iter().zip(oy).zip(oz).map(|((a, b), c)| (a * a + b * b + c * c).sqrt()).filter(|v| v.is_finite()).fold(0.0, f64::max);
+            let l = ox
+                .iter()
+                .zip(oy)
+                .zip(oz)
+                .map(|((a, b), c)| (a * a + b * b + c * c).sqrt())
+                .filter(|v| v.is_finite())
+                .fold(0.0, f64::max);
             let s = if l > 500.0 {
                 Status::Fail
             } else if l > 300.0 {
@@ -171,7 +235,13 @@ pub fn check_compass(d: &LogData) -> TestResult {
             bump(s, format!("logged offsets max {l:.0}"), &mut status);
         }
         if let (Some(x), Some(y), Some(z)) = (t.num("MagX"), t.num("MagY"), t.num("MagZ")) {
-            let field: Vec<f64> = x.iter().zip(y).zip(z).map(|((a, b), c)| (a * a + b * b + c * c).sqrt()).filter(|v| v.is_finite()).collect();
+            let field: Vec<f64> = x
+                .iter()
+                .zip(y)
+                .zip(z)
+                .map(|((a, b), c)| (a * a + b * b + c * c).sqrt())
+                .filter(|v| v.is_finite())
+                .collect();
             if let (Some(lo), Some(hi)) = (min_of(&field), max_of(&field)) {
                 if lo > 0.0 {
                     let pct = (hi - lo) / lo;
@@ -182,9 +252,20 @@ pub fn check_compass(d: &LogData) -> TestResult {
                     } else {
                         Status::Good
                     };
-                    bump(s, format!("field length {lo:.0}..{hi:.0} ({:.0}% variation)", pct * 100.0), &mut status);
+                    bump(
+                        s,
+                        format!(
+                            "field length {lo:.0}..{hi:.0} ({:.0}% variation)",
+                            pct * 100.0
+                        ),
+                        &mut status,
+                    );
                     if lo < 120.0 || hi > 550.0 {
-                        bump(Status::Warn, "field length outside recommended 120..550".into(), &mut status);
+                        bump(
+                            Status::Warn,
+                            "field length outside recommended 120..550".into(),
+                            &mut status,
+                        );
                     }
                 }
             }
@@ -201,12 +282,16 @@ pub fn check_gps(d: &LogData) -> TestResult {
     const N: &str = "GPS";
     let (sats, hdop, status_col) = match d.kind {
         LogKind::Tlog => {
-            let Some(t) = d.table("GPS_RAW_INT") else { return TestResult::na(N, "no GPS data") };
+            let Some(t) = d.table("GPS_RAW_INT") else {
+                return TestResult::na(N, "no GPS data");
+            };
             let eph: Option<Vec<f64>> = t.num("eph").map(|e| e.iter().map(|v| v / 100.0).collect());
             (t.num("satellites_visible").map(<[f64]>::to_vec), eph, None)
         }
         _ => {
-            let Some(t) = d.table("GPS") else { return TestResult::na(N, "no GPS data") };
+            let Some(t) = d.table("GPS") else {
+                return TestResult::na(N, "no GPS data");
+            };
             let inst = d.instances("GPS").first().copied();
             let pick = |f: &str| d.series_instance("GPS", inst, f).map(|s| s.v);
             let _ = t;
@@ -217,12 +302,28 @@ pub fn check_gps(d: &LogData) -> TestResult {
     let mask: Vec<bool> = match &status_col {
         Some(st) => {
             let first = st.iter().position(|s| *s >= 3.0);
-            (0..st.len()).map(|i| first.is_some_and(|f| i >= f)).collect()
+            (0..st.len())
+                .map(|i| first.is_some_and(|f| i >= f))
+                .collect()
         }
-        None => vec![true; sats.as_ref().map(Vec::len).unwrap_or(0).max(hdop.as_ref().map(Vec::len).unwrap_or(0))],
+        None => vec![
+            true;
+            sats.as_ref()
+                .map(Vec::len)
+                .unwrap_or(0)
+                .max(hdop.as_ref().map(Vec::len).unwrap_or(0))
+        ],
     };
     let sel = |v: &Option<Vec<f64>>| -> Vec<f64> {
-        v.as_ref().map(|v| v.iter().zip(mask.iter()).filter(|(_, m)| **m).map(|(x, _)| *x).collect()).unwrap_or_default()
+        v.as_ref()
+            .map(|v| {
+                v.iter()
+                    .zip(mask.iter())
+                    .filter(|(_, m)| **m)
+                    .map(|(x, _)| *x)
+                    .collect()
+            })
+            .unwrap_or_default()
     };
     let (s, h) = (sel(&sats), sel(&hdop));
     let mut status = Status::Good;
@@ -250,7 +351,10 @@ pub fn check_gps(d: &LogData) -> TestResult {
     if s.is_empty() && h.is_empty() {
         return TestResult::new(N, Status::Warn, "no 3D fix in log");
     }
-    let glitches = events(d).iter().filter(|e| e.kind == EventKind::Error && e.code == Some(11) && e.text.ends_with("glitch")).count();
+    let glitches = events(d)
+        .iter()
+        .filter(|e| e.kind == EventKind::Error && e.code == Some(11) && e.text.ends_with("glitch"))
+        .count();
     if glitches > 0 {
         status = Status::Fail;
         msgs.push(format!("{glitches} GPS glitch error(s)"));
@@ -266,12 +370,23 @@ pub fn check_ekf(d: &LogData) -> TestResult {
     } else if d.count("NKF4") > 0 {
         ("NKF4", &["SV", "SP", "SH", "SMX", "SVT"])
     } else if d.count("EKF_STATUS_REPORT") > 0 {
-        ("EKF_STATUS_REPORT", &["velocity_variance", "pos_horiz_variance", "pos_vert_variance", "compass_variance", "terrain_alt_variance"])
+        (
+            "EKF_STATUS_REPORT",
+            &[
+                "velocity_variance",
+                "pos_horiz_variance",
+                "pos_vert_variance",
+                "compass_variance",
+                "terrain_alt_variance",
+            ],
+        )
     } else {
         return TestResult::na(N, "no EKF variance data");
     };
     let mut worst = (0.0f64, "");
-    let Some(t) = d.table(msg) else { return TestResult::na(N, "no EKF variance data") };
+    let Some(t) = d.table(msg) else {
+        return TestResult::na(N, "no EKF variance data");
+    };
     for f in fields {
         if let Some(m) = t.num(f).and_then(max_of) {
             if m > worst.0 {
@@ -279,7 +394,12 @@ pub fn check_ekf(d: &LogData) -> TestResult {
             }
         }
     }
-    let errs = events(d).iter().filter(|e| e.kind == EventKind::Error && e.code == Some(16) && !e.text.ends_with("resolved")).count();
+    let errs = events(d)
+        .iter()
+        .filter(|e| {
+            e.kind == EventKind::Error && e.code == Some(16) && !e.text.ends_with("resolved")
+        })
+        .count();
     let mut status = if worst.0 > 1.0 {
         Status::Fail
     } else if worst.0 > 0.5 {
@@ -299,14 +419,21 @@ pub fn check_ekf(d: &LogData) -> TestResult {
 pub fn check_vcc(d: &LogData) -> TestResult {
     const N: &str = "VCC";
     let vcc: Option<Vec<f64>> = match d.kind {
-        LogKind::Tlog => d.table("POWER_STATUS").and_then(|t| t.num("Vcc")).map(|v| v.iter().map(|x| x / 1000.0).collect()),
+        LogKind::Tlog => d
+            .table("POWER_STATUS")
+            .and_then(|t| t.num("Vcc"))
+            .map(|v| v.iter().map(|x| x / 1000.0).collect()),
         _ => d.table("POWR").and_then(|t| t.num("Vcc")).map(|v| {
             let mv = max_of(v).is_some_and(|m| m > 100.0);
             v.iter().map(|x| if mv { x / 1000.0 } else { *x }).collect()
         }),
     };
-    let Some(v) = vcc else { return TestResult::na(N, "no board voltage data") };
-    let (Some(lo), Some(hi)) = (min_of(&v), max_of(&v)) else { return TestResult::na(N, "no board voltage data") };
+    let Some(v) = vcc else {
+        return TestResult::na(N, "no board voltage data");
+    };
+    let (Some(lo), Some(hi)) = (min_of(&v), max_of(&v)) else {
+        return TestResult::na(N, "no board voltage data");
+    };
     let status = if lo < 4.6 {
         Status::Fail
     } else if hi - lo > 0.3 {
@@ -321,15 +448,33 @@ pub fn check_vcc(d: &LogData) -> TestResult {
 pub fn check_battery(d: &LogData) -> TestResult {
     const N: &str = "Battery";
     let volts = match d.kind {
-        LogKind::Tlog => d.table("SYS_STATUS").and_then(|t| t.num("voltage_battery")).map(|v| v.iter().map(|x| x / 1000.0).collect::<Vec<_>>()),
-        _ => d.table("BAT").or_else(|| d.table("CURR")).and_then(|t| t.num("Volt")).map(<[f64]>::to_vec),
+        LogKind::Tlog => d
+            .table("SYS_STATUS")
+            .and_then(|t| t.num("voltage_battery"))
+            .map(|v| v.iter().map(|x| x / 1000.0).collect::<Vec<_>>()),
+        _ => d
+            .table("BAT")
+            .or_else(|| d.table("CURR"))
+            .and_then(|t| t.num("Volt"))
+            .map(<[f64]>::to_vec),
     };
-    let fs = events(d).iter().filter(|e| e.kind == EventKind::Error && e.code == Some(6) && !e.text.ends_with("resolved")).count();
+    let fs = events(d)
+        .iter()
+        .filter(|e| {
+            e.kind == EventKind::Error && e.code == Some(6) && !e.text.ends_with("resolved")
+        })
+        .count();
     let Some(v) = volts else {
-        return if fs > 0 { TestResult::new(N, Status::Fail, format!("{fs} battery failsafe(s)")) } else { TestResult::na(N, "no battery data") };
+        return if fs > 0 {
+            TestResult::new(N, Status::Fail, format!("{fs} battery failsafe(s)"))
+        } else {
+            TestResult::na(N, "no battery data")
+        };
     };
     let v: Vec<f64> = v.into_iter().filter(|x| *x > 0.5).collect();
-    let (Some(lo), Some(hi)) = (min_of(&v), max_of(&v)) else { return TestResult::na(N, "no battery voltage") };
+    let (Some(lo), Some(hi)) = (min_of(&v), max_of(&v)) else {
+        return TestResult::na(N, "no battery voltage");
+    };
     let mut status = Status::Good;
     let mut msg = format!("battery {lo:.2}..{hi:.2} V");
     if let Some(low) = d.params.get("BATT_LOW_VOLT").filter(|x| **x > 0.0) {
@@ -349,20 +494,38 @@ pub fn check_battery(d: &LogData) -> TestResult {
 pub fn check_brownout(d: &LogData) -> TestResult {
     const N: &str = "Brownout";
     let ev = events(d);
-    let armed = ev.iter().rfind(|e| matches!(e.kind, EventKind::Armed | EventKind::Disarmed)).map(|e| e.kind == EventKind::Armed);
-    let Some(armed) = armed else { return TestResult::na(N, "no arm/disarm events") };
+    let armed = ev
+        .iter()
+        .rfind(|e| matches!(e.kind, EventKind::Armed | EventKind::Disarmed))
+        .map(|e| e.kind == EventKind::Armed);
+    let Some(armed) = armed else {
+        return TestResult::na(N, "no arm/disarm events");
+    };
     let alt = d
         .table("CTUN")
         .and_then(|t| t.num("BAlt").or_else(|| t.num("BarAlt")))
         .and_then(|v| v.iter().rev().copied().find(|x| x.is_finite()));
     let alt = alt.or_else(|| {
-        d.table("GLOBAL_POSITION_INT").and_then(|t| t.num("relative_alt")).and_then(|v| v.iter().rev().copied().find(|x| x.is_finite())).map(|mm| mm / 1000.0)
+        d.table("GLOBAL_POSITION_INT")
+            .and_then(|t| t.num("relative_alt"))
+            .and_then(|v| v.iter().rev().copied().find(|x| x.is_finite()))
+            .map(|mm| mm / 1000.0)
     });
-    let Some(alt) = alt else { return TestResult::na(N, "no altitude data") };
+    let Some(alt) = alt else {
+        return TestResult::na(N, "no altitude data");
+    };
     if armed && alt > 3.0 {
-        TestResult::new(N, Status::Fail, format!("log ends while armed at {alt:.1} m — truncated log / brownout?"))
+        TestResult::new(
+            N,
+            Status::Fail,
+            format!("log ends while armed at {alt:.1} m — truncated log / brownout?"),
+        )
     } else {
-        TestResult::new(N, Status::Good, format!("final altitude {alt:.1} m, armed: {armed}"))
+        TestResult::new(
+            N,
+            Status::Good,
+            format!("final altitude {alt:.1} m, armed: {armed}"),
+        )
     }
 }
 
@@ -372,8 +535,16 @@ pub fn check_motors(d: &LogData) -> TestResult {
     if !matches!(d.vehicle, VehicleKind::Copter | VehicleKind::Unknown) {
         return TestResult::na(N, "not a multicopter");
     }
-    let (msg, pre) = if d.count("RCOU") > 0 { ("RCOU", "C") } else if d.count("SERVO_OUTPUT_RAW") > 0 { ("SERVO_OUTPUT_RAW", "servo") } else { return TestResult::na(N, "no motor output data") };
-    let Some(t) = d.table(msg) else { return TestResult::na(N, "no motor output data") };
+    let (msg, pre) = if d.count("RCOU") > 0 {
+        ("RCOU", "C")
+    } else if d.count("SERVO_OUTPUT_RAW") > 0 {
+        ("SERVO_OUTPUT_RAW", "servo")
+    } else {
+        return TestResult::na(N, "no motor output data");
+    };
+    let Some(t) = d.table(msg) else {
+        return TestResult::na(N, "no motor output data");
+    };
     let frame_motors = match d.params.get("FRAME_CLASS").map(|v| *v as i64) {
         Some(1) => 4,
         Some(2) => 6,
@@ -382,20 +553,39 @@ pub fn check_motors(d: &LogData) -> TestResult {
         _ => 4,
     };
     let chans: Vec<&[f64]> = (1..=frame_motors)
-        .filter_map(|i| if msg == "RCOU" { t.num(&format!("{pre}{i}")) } else { t.num(&format!("servo{i}_raw")) })
+        .filter_map(|i| {
+            if msg == "RCOU" {
+                t.num(&format!("{pre}{i}"))
+            } else {
+                t.num(&format!("servo{i}_raw"))
+            }
+        })
         .collect();
     if chans.len() < 2 {
         return TestResult::na(N, "fewer than 2 motor channels");
     }
-    let pwm_max = d.params.get("MOT_PWM_MAX").copied().filter(|v| *v > 1000.0).unwrap_or(2000.0);
-    let pwm_min = d.params.get("MOT_PWM_MIN").copied().filter(|v| *v > 800.0).unwrap_or(1000.0);
+    let pwm_max = d
+        .params
+        .get("MOT_PWM_MAX")
+        .copied()
+        .filter(|v| *v > 1000.0)
+        .unwrap_or(2000.0);
+    let pwm_min = d
+        .params
+        .get("MOT_PWM_MIN")
+        .copied()
+        .filter(|v| *v > 800.0)
+        .unwrap_or(1000.0);
     let sat_level = pwm_max - 0.03 * (pwm_max - pwm_min);
     let rows = chans.iter().map(|c| c.len()).min().unwrap_or(0);
     let (mut active, mut saturated) = (0usize, 0usize);
     let mut sums = vec![0.0; chans.len()];
     let mut hover_rows = 0usize;
     for r in 0..rows {
-        let vals: Vec<f64> = chans.iter().map(|c| c.get(r).copied().unwrap_or(0.0)).collect();
+        let vals: Vec<f64> = chans
+            .iter()
+            .map(|c| c.get(r).copied().unwrap_or(0.0))
+            .collect();
         let avg = vals.iter().sum::<f64>() / vals.len() as f64;
         if avg < pwm_min + 0.1 * (pwm_max - pwm_min) {
             continue; // disarmed / idle
@@ -483,7 +673,10 @@ pub fn check_params(d: &LogData) -> TestResult {
 /// Errors and failsafes reported by the autopilot (crash → fail).
 pub fn check_events(d: &LogData) -> TestResult {
     const N: &str = "Events";
-    let errs: Vec<_> = events(d).into_iter().filter(|e| e.kind == EventKind::Error && !e.text.ends_with("resolved")).collect();
+    let errs: Vec<_> = events(d)
+        .into_iter()
+        .filter(|e| e.kind == EventKind::Error && !e.text.ends_with("resolved"))
+        .collect();
     if errs.is_empty() {
         return TestResult::new(N, Status::Good, "no errors");
     }
@@ -491,15 +684,29 @@ pub fn check_events(d: &LogData) -> TestResult {
     let mut kinds: Vec<String> = errs.iter().map(|e| e.text.clone()).collect();
     kinds.sort();
     kinds.dedup();
-    TestResult::new(N, if crash { Status::Fail } else { Status::Warn }, format!("{} error(s): {}", errs.len(), kinds.join(", ")))
+    TestResult::new(
+        N,
+        if crash { Status::Fail } else { Status::Warn },
+        format!("{} error(s): {}", errs.len(), kinds.join(", ")),
+    )
 }
 
 /// Main loop overruns (PM.NLon / PM.NLoop): >6% warn, >10% fail.
 pub fn check_performance(d: &LogData) -> TestResult {
     const N: &str = "Performance";
-    let Some(t) = d.table("PM") else { return TestResult::na(N, "no PM data") };
-    let (Some(lon), Some(nl)) = (t.num("NLon"), t.num("NLoop")) else { return TestResult::na(N, "no loop counts") };
-    let worst = lon.iter().zip(nl).filter(|(_, n)| **n > 0.0).map(|(a, n)| a * 100.0 / n).filter(|v| v.is_finite()).fold(0.0, f64::max);
+    let Some(t) = d.table("PM") else {
+        return TestResult::na(N, "no PM data");
+    };
+    let (Some(lon), Some(nl)) = (t.num("NLon"), t.num("NLoop")) else {
+        return TestResult::na(N, "no loop counts");
+    };
+    let worst = lon
+        .iter()
+        .zip(nl)
+        .filter(|(_, n)| **n > 0.0)
+        .map(|(a, n)| a * 100.0 / n)
+        .filter(|v| v.is_finite())
+        .fold(0.0, f64::max);
     let status = if worst > 10.0 {
         Status::Fail
     } else if worst > 6.0 {
@@ -512,7 +719,11 @@ pub fn check_performance(d: &LogData) -> TestResult {
 
 /// Human readable text for an ERR (re-exported convenience).
 pub fn describe_error(subsys: u32, code: u32) -> String {
-    format!("{}: {}", err_subsystem_name(subsys), err_code_text(subsys, code))
+    format!(
+        "{}: {}",
+        err_subsystem_name(subsys),
+        err_code_text(subsys, code)
+    )
 }
 
 #[cfg(test)]
@@ -525,9 +736,18 @@ mod tests {
     fn log(tables: &[Table]) -> LogData {
         let mut d = LogData::new(LogKind::DataFlashBin);
         for (name, cols, rows) in tables {
-            d.add_format(LogFormat { name: name.to_string(), columns: cols.iter().map(|s| s.to_string()).collect(), format: "Q".into(), ..Default::default() });
+            d.add_format(LogFormat {
+                name: name.to_string(),
+                columns: cols.iter().map(|s| s.to_string()).collect(),
+                format: "Q".into(),
+                ..Default::default()
+            });
             for (i, r) in rows.iter().enumerate() {
-                d.push(name, Some(i as u64 * 100_000), r.iter().map(|v| Value::Num(*v)).collect());
+                d.push(
+                    name,
+                    Some(i as u64 * 100_000),
+                    r.iter().map(|v| Value::Num(*v)).collect(),
+                );
             }
         }
         d.finalize();
@@ -546,49 +766,127 @@ mod tests {
 
     #[test]
     fn vibration_levels() {
-        let good = log(&[("VIBE", &["TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2"], vec![vec![0.0, 5.0, 6.0, 10.0, 0.0, 0.0, 0.0]; 3])]);
+        let good = log(&[(
+            "VIBE",
+            &[
+                "TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2",
+            ],
+            vec![vec![0.0, 5.0, 6.0, 10.0, 0.0, 0.0, 0.0]; 3],
+        )]);
         assert_eq!(check_vibration(&good).status, Status::Good);
-        let bad = log(&[("VIBE", &["TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2"], vec![vec![0.0, 5.0, 6.0, 70.0, 0.0, 0.0, 0.0]])]);
+        let bad = log(&[(
+            "VIBE",
+            &[
+                "TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2",
+            ],
+            vec![vec![0.0, 5.0, 6.0, 70.0, 0.0, 0.0, 0.0]],
+        )]);
         assert_eq!(check_vibration(&bad).status, Status::Fail);
-        let clip = log(&[("VIBE", &["TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2"], vec![vec![0.0, 5.0, 6.0, 7.0, 0.0, 0.0, 0.0], vec![0.0, 5.0, 6.0, 7.0, 3.0, 0.0, 0.0]])]);
+        let clip = log(&[(
+            "VIBE",
+            &[
+                "TimeUS", "VibeX", "VibeY", "VibeZ", "Clip0", "Clip1", "Clip2",
+            ],
+            vec![
+                vec![0.0, 5.0, 6.0, 7.0, 0.0, 0.0, 0.0],
+                vec![0.0, 5.0, 6.0, 7.0, 3.0, 0.0, 0.0],
+            ],
+        )]);
         assert_eq!(check_vibration(&clip).status, Status::Warn);
-        assert_eq!(check_vibration(&LogData::default()).status, Status::NotApplicable);
+        assert_eq!(
+            check_vibration(&LogData::default()).status,
+            Status::NotApplicable
+        );
     }
 
     #[test]
     fn compass_offsets_and_interference() {
-        let mut d = log(&[("MAG", &["TimeUS", "MagX", "MagY", "MagZ", "OfsX", "OfsY", "OfsZ"], vec![vec![0.0, 200.0, 0.0, 300.0, 10.0, 10.0, 10.0], vec![0.0, 400.0, 0.0, 300.0, 10.0, 10.0, 10.0]])]);
+        let mut d = log(&[(
+            "MAG",
+            &["TimeUS", "MagX", "MagY", "MagZ", "OfsX", "OfsY", "OfsZ"],
+            vec![
+                vec![0.0, 200.0, 0.0, 300.0, 10.0, 10.0, 10.0],
+                vec![0.0, 400.0, 0.0, 300.0, 10.0, 10.0, 10.0],
+            ],
+        )]);
         let r = check_compass(&d);
         assert_eq!(r.status, Status::Fail, "{}", r.message); // 360 -> 500 = 39% variation
         d.params.insert("COMPASS_OFS_X".into(), 400.0);
         d.params.insert("COMPASS_OFS_Y".into(), 0.0);
         d.params.insert("COMPASS_OFS_Z".into(), 0.0);
-        assert!(check_compass(&d).message.contains("offset params length 400"));
-        assert_eq!(check_compass(&LogData::default()).status, Status::NotApplicable);
+        assert!(
+            check_compass(&d)
+                .message
+                .contains("offset params length 400")
+        );
+        assert_eq!(
+            check_compass(&LogData::default()).status,
+            Status::NotApplicable
+        );
     }
 
     #[test]
     fn gps_quality() {
-        let d = log(&[("GPS", &["TimeUS", "Status", "NSats", "HDop"], vec![vec![0.0, 1.0, 3.0, 99.0], vec![0.0, 3.0, 12.0, 0.8], vec![0.0, 3.0, 11.0, 0.9]])]);
+        let d = log(&[(
+            "GPS",
+            &["TimeUS", "Status", "NSats", "HDop"],
+            vec![
+                vec![0.0, 1.0, 3.0, 99.0],
+                vec![0.0, 3.0, 12.0, 0.8],
+                vec![0.0, 3.0, 11.0, 0.9],
+            ],
+        )]);
         assert_eq!(check_gps(&d).status, Status::Good, "pre-fix rows ignored");
-        let d = log(&[("GPS", &["TimeUS", "Status", "NSats", "HDop"], vec![vec![0.0, 3.0, 5.0, 4.0]])]);
+        let d = log(&[(
+            "GPS",
+            &["TimeUS", "Status", "NSats", "HDop"],
+            vec![vec![0.0, 3.0, 5.0, 4.0]],
+        )]);
         assert_eq!(check_gps(&d).status, Status::Warn);
         let d = log(&[
-            ("GPS", &["TimeUS", "Status", "NSats", "HDop"], vec![vec![0.0, 3.0, 12.0, 0.8]]),
-            ("ERR", &["TimeUS", "Subsys", "ECode"], vec![vec![0.0, 11.0, 2.0]]),
+            (
+                "GPS",
+                &["TimeUS", "Status", "NSats", "HDop"],
+                vec![vec![0.0, 3.0, 12.0, 0.8]],
+            ),
+            (
+                "ERR",
+                &["TimeUS", "Subsys", "ECode"],
+                vec![vec![0.0, 11.0, 2.0]],
+            ),
         ]);
         assert_eq!(check_gps(&d).status, Status::Fail);
-        let d = log(&[("GPS", &["TimeUS", "Status", "NSats", "HDop"], vec![vec![0.0, 1.0, 3.0, 9.0]])]);
+        let d = log(&[(
+            "GPS",
+            &["TimeUS", "Status", "NSats", "HDop"],
+            vec![vec![0.0, 1.0, 3.0, 9.0]],
+        )]);
         assert_eq!(check_gps(&d).status, Status::Warn);
     }
 
     #[test]
     fn ekf_vcc_battery_perf() {
         let d = log(&[
-            ("XKF4", &["TimeUS", "SV", "SP", "SH", "SM", "SVT"], vec![vec![0.0, 0.1, 0.7, 0.1, 0.1, 0.1]]),
-            ("POWR", &["TimeUS", "Vcc"], vec![vec![0.0, 5.0], vec![0.0, 5.4]]),
-            ("BAT", &["TimeUS", "Volt"], vec![vec![0.0, 12.6], vec![0.0, 10.2]]),
-            ("PM", &["TimeUS", "NLon", "NLoop"], vec![vec![0.0, 50.0, 400.0]]),
+            (
+                "XKF4",
+                &["TimeUS", "SV", "SP", "SH", "SM", "SVT"],
+                vec![vec![0.0, 0.1, 0.7, 0.1, 0.1, 0.1]],
+            ),
+            (
+                "POWR",
+                &["TimeUS", "Vcc"],
+                vec![vec![0.0, 5.0], vec![0.0, 5.4]],
+            ),
+            (
+                "BAT",
+                &["TimeUS", "Volt"],
+                vec![vec![0.0, 12.6], vec![0.0, 10.2]],
+            ),
+            (
+                "PM",
+                &["TimeUS", "NLon", "NLoop"],
+                vec![vec![0.0, 50.0, 400.0]],
+            ),
         ]);
         assert_eq!(check_ekf(&d).status, Status::Warn);
         assert_eq!(check_vcc(&d).status, Status::Warn);
@@ -606,9 +904,24 @@ mod tests {
     fn brownout_motors_params_events() {
         let d = log(&[
             ("EV", &["TimeUS", "Id"], vec![vec![0.0, 10.0]]),
-            ("CTUN", &["TimeUS", "BAlt"], vec![vec![0.0, 0.0], vec![0.0, 25.0]]),
-            ("RCOU", &["TimeUS", "C1", "C2", "C3", "C4"], vec![vec![0.0, 1500.0, 1500.0, 1700.0, 1300.0], vec![0.0, 1990.0, 1500.0, 1500.0, 1500.0]]),
-            ("ERR", &["TimeUS", "Subsys", "ECode"], vec![vec![0.0, 12.0, 1.0]]),
+            (
+                "CTUN",
+                &["TimeUS", "BAlt"],
+                vec![vec![0.0, 0.0], vec![0.0, 25.0]],
+            ),
+            (
+                "RCOU",
+                &["TimeUS", "C1", "C2", "C3", "C4"],
+                vec![
+                    vec![0.0, 1500.0, 1500.0, 1700.0, 1300.0],
+                    vec![0.0, 1990.0, 1500.0, 1500.0, 1500.0],
+                ],
+            ),
+            (
+                "ERR",
+                &["TimeUS", "Subsys", "ECode"],
+                vec![vec![0.0, 12.0, 1.0]],
+            ),
         ]);
         assert_eq!(check_brownout(&d).status, Status::Fail);
         let m = check_motors(&d);
@@ -620,7 +933,10 @@ mod tests {
         assert_eq!(check_params(&d).status, Status::Fail);
         d.params.remove("BAD");
         assert_eq!(check_params(&d).status, Status::Warn);
-        assert_eq!(check_params(&LogData::default()).status, Status::NotApplicable);
+        assert_eq!(
+            check_params(&LogData::default()).status,
+            Status::NotApplicable
+        );
         assert_eq!(check_events(&LogData::default()).status, Status::Good);
         assert_eq!(describe_error(11, 2), "GPS: glitch");
     }

@@ -4,29 +4,42 @@
 //! inclusion zone and outside every exclusion zone.
 
 use crate::geodesy::haversine_distance;
-use crate::polygon::{open_ring, point_in_polygon_xy, point_segment_distance_xy, LocalProjection};
+use crate::polygon::{LocalProjection, open_ring, point_in_polygon_xy, point_segment_distance_xy};
 use crate::types::Lla;
-use crate::waypoint_file::{cmd, frame, WpRow};
+use crate::waypoint_file::{WpRow, cmd, frame};
 use serde::{Deserialize, Serialize};
 
 /// One fence zone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FenceZone {
-    Polygon { points: Vec<Lla>, inclusion: bool },
-    Circle { center: Lla, radius: f64, inclusion: bool },
+    Polygon {
+        points: Vec<Lla>,
+        inclusion: bool,
+    },
+    Circle {
+        center: Lla,
+        radius: f64,
+        inclusion: bool,
+    },
 }
 
 impl FenceZone {
     pub fn is_inclusion(&self) -> bool {
         match self {
-            FenceZone::Polygon { inclusion, .. } | FenceZone::Circle { inclusion, .. } => *inclusion,
+            FenceZone::Polygon { inclusion, .. } | FenceZone::Circle { inclusion, .. } => {
+                *inclusion
+            }
         }
     }
 
     /// Signed horizontal margin (m): positive when `p` satisfies this zone, negative when breached.
     pub fn margin(&self, p: Lla) -> f64 {
         match self {
-            FenceZone::Circle { center, radius, inclusion } => {
+            FenceZone::Circle {
+                center,
+                radius,
+                inclusion,
+            } => {
                 let d = haversine_distance(*center, p);
                 if *inclusion { radius - d } else { d - radius }
             }
@@ -83,7 +96,11 @@ impl Geofence {
         }
         for (i, z) in self.zones.iter().enumerate() {
             if z.margin(p) < 0.0 {
-                v.push(if z.is_inclusion() { Breach::OutsideInclusion(i) } else { Breach::InsideExclusion(i) });
+                v.push(if z.is_inclusion() {
+                    Breach::OutsideInclusion(i)
+                } else {
+                    Breach::InsideExclusion(i)
+                });
             }
         }
         v
@@ -119,15 +136,28 @@ impl Geofence {
     /// MISSION_TYPE_FENCE uploads and Mission Planner's fence `.waypoints` files.
     pub fn to_wp_rows(&self) -> Vec<WpRow> {
         let mut rows = Vec::new();
-        let base = WpRow { frame: frame::GLOBAL, ..Default::default() };
+        let base = WpRow {
+            frame: frame::GLOBAL,
+            ..Default::default()
+        };
         if let Some(r) = self.return_point {
-            rows.push(WpRow { command: cmd::NAV_FENCE_RETURN_POINT, lat: r.lat, lon: r.lon, alt: r.alt as f32, ..base });
+            rows.push(WpRow {
+                command: cmd::NAV_FENCE_RETURN_POINT,
+                lat: r.lat,
+                lon: r.lon,
+                alt: r.alt as f32,
+                ..base
+            });
         }
         for (group, z) in self.zones.iter().enumerate() {
             match z {
                 FenceZone::Polygon { points, inclusion } => {
                     let ring = open_ring(points);
-                    let c = if *inclusion { cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION } else { cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION };
+                    let c = if *inclusion {
+                        cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION
+                    } else {
+                        cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION
+                    };
                     for p in ring {
                         rows.push(WpRow {
                             command: c,
@@ -139,8 +169,16 @@ impl Geofence {
                         });
                     }
                 }
-                FenceZone::Circle { center, radius, inclusion } => rows.push(WpRow {
-                    command: if *inclusion { cmd::NAV_FENCE_CIRCLE_INCLUSION } else { cmd::NAV_FENCE_CIRCLE_EXCLUSION },
+                FenceZone::Circle {
+                    center,
+                    radius,
+                    inclusion,
+                } => rows.push(WpRow {
+                    command: if *inclusion {
+                        cmd::NAV_FENCE_CIRCLE_INCLUSION
+                    } else {
+                        cmd::NAV_FENCE_CIRCLE_EXCLUSION
+                    },
                     p1: *radius as f32,
                     lat: center.lat,
                     lon: center.lon,
@@ -161,20 +199,30 @@ impl Geofence {
             let r = rows[i];
             match r.command {
                 cmd::NAV_FENCE_RETURN_POINT => g.return_point = Some(r.lla()),
-                cmd::NAV_FENCE_CIRCLE_INCLUSION | cmd::NAV_FENCE_CIRCLE_EXCLUSION => g.zones.push(FenceZone::Circle {
-                    center: r.lla().with_alt(0.0),
-                    radius: r.p1 as f64,
-                    inclusion: r.command == cmd::NAV_FENCE_CIRCLE_INCLUSION,
-                }),
-                cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION | cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION => {
-                    let n = if r.p1.is_finite() && r.p1 >= 1.0 { (r.p1 as usize).min(rows.len() - i) } else { 1 };
+                cmd::NAV_FENCE_CIRCLE_INCLUSION | cmd::NAV_FENCE_CIRCLE_EXCLUSION => {
+                    g.zones.push(FenceZone::Circle {
+                        center: r.lla().with_alt(0.0),
+                        radius: r.p1 as f64,
+                        inclusion: r.command == cmd::NAV_FENCE_CIRCLE_INCLUSION,
+                    })
+                }
+                cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION
+                | cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION => {
+                    let n = if r.p1.is_finite() && r.p1 >= 1.0 {
+                        (r.p1 as usize).min(rows.len() - i)
+                    } else {
+                        1
+                    };
                     let pts: Vec<Lla> = rows[i..i + n]
                         .iter()
                         .take_while(|q| q.command == r.command)
                         .map(|q| Lla::new(q.lat, q.lon, 0.0))
                         .collect();
                     let used = pts.len().max(1);
-                    g.zones.push(FenceZone::Polygon { points: pts, inclusion: r.command == cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION });
+                    g.zones.push(FenceZone::Polygon {
+                        points: pts,
+                        inclusion: r.command == cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION,
+                    });
                     i += used;
                     continue;
                 }
@@ -192,14 +240,26 @@ mod tests {
     use approx::assert_abs_diff_eq;
 
     fn square(lat: f64, lon: f64, d: f64) -> Vec<Lla> {
-        vec![Lla::new(lat, lon, 0.0), Lla::new(lat, lon + d, 0.0), Lla::new(lat + d, lon + d, 0.0), Lla::new(lat + d, lon, 0.0)]
+        vec![
+            Lla::new(lat, lon, 0.0),
+            Lla::new(lat, lon + d, 0.0),
+            Lla::new(lat + d, lon + d, 0.0),
+            Lla::new(lat + d, lon, 0.0),
+        ]
     }
 
     fn fence() -> Geofence {
         Geofence {
             zones: vec![
-                FenceZone::Polygon { points: square(0.0, 0.0, 0.01), inclusion: true },
-                FenceZone::Circle { center: Lla::new(0.005, 0.005, 0.0), radius: 100.0, inclusion: false },
+                FenceZone::Polygon {
+                    points: square(0.0, 0.0, 0.01),
+                    inclusion: true,
+                },
+                FenceZone::Circle {
+                    center: Lla::new(0.005, 0.005, 0.0),
+                    radius: 100.0,
+                    inclusion: false,
+                },
             ],
             max_alt: Some(120.0),
             min_alt: Some(-5.0),
@@ -211,10 +271,22 @@ mod tests {
     fn breach_tests() {
         let f = fence();
         assert!(!f.is_breached(Lla::new(0.002, 0.002, 50.0)));
-        assert_eq!(f.breaches(Lla::new(0.002, 0.002, 150.0)), vec![Breach::MaxAlt]);
-        assert_eq!(f.breaches(Lla::new(0.002, 0.002, -10.0)), vec![Breach::MinAlt]);
-        assert_eq!(f.breaches(Lla::new(0.02, 0.002, 50.0)), vec![Breach::OutsideInclusion(0)]);
-        assert_eq!(f.breaches(Lla::new(0.005, 0.005, 50.0)), vec![Breach::InsideExclusion(1)]);
+        assert_eq!(
+            f.breaches(Lla::new(0.002, 0.002, 150.0)),
+            vec![Breach::MaxAlt]
+        );
+        assert_eq!(
+            f.breaches(Lla::new(0.002, 0.002, -10.0)),
+            vec![Breach::MinAlt]
+        );
+        assert_eq!(
+            f.breaches(Lla::new(0.02, 0.002, 50.0)),
+            vec![Breach::OutsideInclusion(0)]
+        );
+        assert_eq!(
+            f.breaches(Lla::new(0.005, 0.005, 50.0)),
+            vec![Breach::InsideExclusion(1)]
+        );
         assert!(f.zones[0].is_inclusion());
     }
 
@@ -233,9 +305,16 @@ mod tests {
         let d = f.distance_to_fence(Lla::new(0.002, 0.002, 119.0)).unwrap();
         assert_abs_diff_eq!(d, 1.0, epsilon = 1e-9);
         assert_eq!(Geofence::default().distance_to_fence(Lla::default()), None);
-        let degenerate = FenceZone::Polygon { points: vec![Lla::default()], inclusion: true };
+        let degenerate = FenceZone::Polygon {
+            points: vec![Lla::default()],
+            inclusion: true,
+        };
         assert_eq!(degenerate.margin(Lla::default()), f64::INFINITY);
-        let inc = FenceZone::Circle { center: Lla::default(), radius: 50.0, inclusion: true };
+        let inc = FenceZone::Circle {
+            center: Lla::default(),
+            radius: 50.0,
+            inclusion: true,
+        };
         assert!(inc.margin(Lla::default()) > 49.0);
     }
 
@@ -257,7 +336,19 @@ mod tests {
             _ => panic!(),
         }
         // malformed vertex counts never panic
-        let bad = vec![WpRow { command: cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION, p1: 99.0, ..Default::default() }, WpRow { command: cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION, p1: f32::NAN, ..Default::default() }, WpRow::default()];
+        let bad = vec![
+            WpRow {
+                command: cmd::NAV_FENCE_POLYGON_VERTEX_EXCLUSION,
+                p1: 99.0,
+                ..Default::default()
+            },
+            WpRow {
+                command: cmd::NAV_FENCE_POLYGON_VERTEX_INCLUSION,
+                p1: f32::NAN,
+                ..Default::default()
+            },
+            WpRow::default(),
+        ];
         let g = Geofence::from_wp_rows(&bad);
         assert_eq!(g.zones.len(), 2);
     }

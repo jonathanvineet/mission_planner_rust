@@ -71,7 +71,12 @@ impl FakeRadio {
             "I2" => Some(vec![self.board_type.clone()]),
             "I3" => Some(vec![self.frequency.clone()]),
             "I4" => Some(vec![self.board_version.clone()]),
-            "I5" => Some(self.params.iter().map(|(r, n, v)| format!("S{r}:{n}={v}")).collect()),
+            "I5" => Some(
+                self.params
+                    .iter()
+                    .map(|(r, n, v)| format!("S{r}:{n}={v}"))
+                    .collect(),
+            ),
             "I7" => Some(vec![self.rssi_line.clone()]),
             "&W" => {
                 self.eeprom = self.params.clone();
@@ -265,8 +270,12 @@ mod tests {
         assert_eq!(read_all(&mut m), "ATI\r\nSiK 2.0 on HM-TRP\r\n");
         m.write_all(b"ATS3?\r\n").unwrap();
         assert_eq!(read_all(&mut m), "ATS3?\r\n25\r\n");
-        m.write_all(b"ATS77?\r\nATS0=1\r\nATSx=1\r\nHELLO\r\nRTI\r\n").unwrap();
-        assert_eq!(read_all(&mut m), "ATS77?\r\nERROR\r\nATS0=1\r\nERROR\r\nATSx=1\r\nERROR\r\nHELLO\r\nERROR\r\nRTI\r\n");
+        m.write_all(b"ATS77?\r\nATS0=1\r\nATSx=1\r\nHELLO\r\nRTI\r\n")
+            .unwrap();
+        assert_eq!(
+            read_all(&mut m),
+            "ATS77?\r\nERROR\r\nATS0=1\r\nERROR\r\nATSx=1\r\nERROR\r\nHELLO\r\nERROR\r\nRTI\r\n"
+        );
         m.write_all(b"AT&T\r\nAT\r\n").unwrap();
         assert_eq!(read_all(&mut m), "AT&T\r\nAT\r\nOK\r\n");
         m.write_all(b"ATO\r\n").unwrap();

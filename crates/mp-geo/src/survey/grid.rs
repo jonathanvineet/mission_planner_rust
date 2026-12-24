@@ -2,9 +2,12 @@
 //! (`CreateCorridor`) and rotary/spiral (`CreateRotary`) patterns. Computation is done in the
 //! UTM zone of the first polygon vertex, as MP does.
 
-use crate::polygon::{offset_polygon_xy, point_in_polygon_xy, segment_intersection_xy, line_intersection_xy, LocalProjection};
-use crate::types::{wrap_360, Lla, Xy};
-use crate::utm::{lla_to_utm_zone, utm_to_lla, utm_zone, Hemisphere, Utm};
+use crate::polygon::{
+    LocalProjection, line_intersection_xy, offset_polygon_xy, point_in_polygon_xy,
+    segment_intersection_xy,
+};
+use crate::types::{Lla, Xy, wrap_360};
+use crate::utm::{Hemisphere, Utm, lla_to_utm_zone, utm_to_lla, utm_zone};
 use serde::{Deserialize, Serialize};
 
 /// Role of a generated point (MP tags).
@@ -99,7 +102,11 @@ pub(crate) enum Planar {
 impl Planar {
     pub(crate) fn for_point(p: Lla) -> Planar {
         if (-80.0..=84.0).contains(&p.lat) && p.lon.is_finite() {
-            let h = if p.lat >= 0.0 { Hemisphere::North } else { Hemisphere::South };
+            let h = if p.lat >= 0.0 {
+                Hemisphere::North
+            } else {
+                Hemisphere::South
+            };
             Planar::Utm(utm_zone(p.lat, p.lon), h)
         } else {
             Planar::Local(LocalProjection::new(p))
@@ -107,13 +114,22 @@ impl Planar {
     }
     pub(crate) fn to_xy(self, p: Lla) -> Option<Xy> {
         match self {
-            Planar::Utm(z, h) => lla_to_utm_zone(p, z, h).ok().map(|u| Xy::new(u.easting, u.northing)),
+            Planar::Utm(z, h) => lla_to_utm_zone(p, z, h)
+                .ok()
+                .map(|u| Xy::new(u.easting, u.northing)),
             Planar::Local(l) => p.lat.is_finite().then(|| l.to_xy(p)),
         }
     }
     pub(crate) fn to_lla(self, p: Xy, alt: f64) -> Option<Lla> {
         match self {
-            Planar::Utm(z, h) => utm_to_lla(&Utm { zone: z, hemisphere: h, easting: p.x, northing: p.y }).ok().map(|l| l.with_alt(alt)),
+            Planar::Utm(z, h) => utm_to_lla(&Utm {
+                zone: z,
+                hemisphere: h,
+                easting: p.x,
+                northing: p.y,
+            })
+            .ok()
+            .map(|l| l.with_alt(alt)),
             Planar::Local(l) => Some(l.to_lla(p, alt)),
         }
     }
@@ -166,8 +182,15 @@ fn closest_line(start: Xy, list: &[Line], min_distance: f64, angle: f64) -> usiz
         .collect();
     let mut sorted: Vec<f64> = dists.iter().copied().filter(|d| *d < f64::MAX).collect();
     sorted.sort_by(|x, y| x.total_cmp(y));
-    let key = sorted.iter().copied().find(|d| *d >= min_distance).or_else(|| sorted.last().copied()).unwrap_or(0.0);
-    let candidates: Vec<usize> = (0..list.len()).filter(|i| dists[*i] >= key && dists[*i] < f64::MAX).collect();
+    let key = sorted
+        .iter()
+        .copied()
+        .find(|d| *d >= min_distance)
+        .or_else(|| sorted.last().copied())
+        .unwrap_or(0.0);
+    let candidates: Vec<usize> = (0..list.len())
+        .filter(|i| dists[*i] >= key && dists[*i] < f64::MAX)
+        .collect();
     if candidates.is_empty() {
         return closest_line_any(start, list);
     }
@@ -179,7 +202,13 @@ fn bbox(pts: &[Xy]) -> (Xy, Xy) {
     crate::polygon::bbox_xy(pts).unwrap_or_default()
 }
 
-fn start_xy(params_start: StartPosition, home: Option<Xy>, start_point: Option<Xy>, lo: Xy, hi: Xy) -> Xy {
+fn start_xy(
+    params_start: StartPosition,
+    home: Option<Xy>,
+    start_point: Option<Xy>,
+    lo: Xy,
+    hi: Xy,
+) -> Xy {
     match params_start {
         StartPosition::Home => home.unwrap_or(lo),
         StartPosition::BottomLeft => Xy::new(lo.x, lo.y),
@@ -192,14 +221,28 @@ fn start_xy(params_start: StartPosition, home: Option<Xy>, start_point: Option<X
 
 /// Generate the lawnmower pattern (MP `CreateGrid`). Returns tagged points in flight order.
 pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
-    let Some(first) = polygon.first() else { return Vec::new() };
-    let lane = if p.lane_spacing.is_finite() { p.lane_spacing.max(0.1) } else { return Vec::new() };
-    let spacing = if p.trigger_distance.is_finite() && p.trigger_distance > 0.0 { p.trigger_distance.max(0.1) } else { 0.0 };
+    let Some(first) = polygon.first() else {
+        return Vec::new();
+    };
+    let lane = if p.lane_spacing.is_finite() {
+        p.lane_spacing.max(0.1)
+    } else {
+        return Vec::new();
+    };
+    let spacing = if p.trigger_distance.is_finite() && p.trigger_distance > 0.0 {
+        p.trigger_distance.max(0.1)
+    } else {
+        0.0
+    };
     if !p.angle.is_finite() {
         return Vec::new();
     }
     let angle = p.angle;
-    let min_sep = if p.min_lane_separation > 0.0 { (p.min_lane_separation + 0.5) * lane } else { 0.0 };
+    let min_sep = if p.min_lane_separation > 0.0 {
+        (p.min_lane_separation + 0.5) * lane
+    } else {
+        0.0
+    };
     let frame = Planar::for_point(*first);
     let mut poly: Vec<Xy> = polygon.iter().filter_map(|q| frame.to_xy(*q)).collect();
     if poly.len() < 3 {
@@ -213,17 +256,25 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
     if !diag.is_finite() || diag / lane > 5_000.0 {
         return Vec::new();
     }
-    if spacing > 0.0 && (diag / lane + 1.0) * (diag / spacing + 1.0) > MAX_PATTERN_POINTS as f64 * 4.0 {
+    if spacing > 0.0
+        && (diag / lane + 1.0) * (diag / spacing + 1.0) > MAX_PATTERN_POINTS as f64 * 4.0
+    {
         return Vec::new();
     }
     let mid = Xy::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0);
-    let mut cur = mid.offset(angle - 90.0, diag / 2.0 + lane).offset(angle + 180.0, diag / 2.0 + lane);
+    let mut cur = mid
+        .offset(angle - 90.0, diag / 2.0 + lane)
+        .offset(angle + 180.0, diag / 2.0 + lane);
 
     let mut grid: Vec<Line> = Vec::new();
     let mut lines = 0usize;
     while (lines as f64) < (diag + lane * 2.0) / lane {
         let end = cur.offset(angle, diag + lane * 2.0);
-        grid.push(Line { p1: cur, p2: end, base: cur });
+        grid.push(Line {
+            p1: cur,
+            p2: end,
+            base: cur,
+        });
         cur = cur.offset(angle + 90.0, lane);
         lines += 1;
     }
@@ -251,7 +302,11 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
                 for pair in hits.chunks(2) {
                     if let [a, b] = pair {
                         if a.dist(b) > 1e-6 {
-                            clipped.push(Line { p1: *a, p2: *b, base: l.base });
+                            clipped.push(Line {
+                                p1: *a,
+                                p2: *b,
+                                base: l.base,
+                            });
                         }
                     }
                 }
@@ -268,7 +323,11 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
     let start = closest_point(start_xy(p.start, home, sp, lo, hi), &poly);
     let mut idx = closest_line_any(start, &grid);
     let mut closest = grid[idx];
-    let mut last = if closest.p1.dist(&start) < closest.p2.dist(&start) { closest.p1 } else { closest.p2 };
+    let mut last = if closest.p1.dist(&start) < closest.p2.dist(&start) {
+        closest.p1
+    } else {
+        closest.p2
+    };
 
     let mut ans: Vec<(Xy, Tag)> = Vec::new();
     loop {
@@ -277,7 +336,14 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
         if closest.p1.dist(&last) < closest.p2.dist(&last) {
             let newstart = closest.p1.offset(angle, -p.leadin1);
             ans.push((newstart, Tag::S));
-            ans.push((if p.leadin1 < 0.0 { newstart } else { closest.p1 }, Tag::SM));
+            ans.push((
+                if p.leadin1 < 0.0 {
+                    newstart
+                } else {
+                    closest.p1
+                },
+                Tag::SM,
+            ));
             if spacing > 0.0 {
                 let mut d = spacing - (closest.base.dist(&closest.p1) % spacing);
                 while d < len {
@@ -286,14 +352,32 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
                 }
             }
             let newend = closest.p2.offset(angle, p.overshoot1);
-            ans.push((if p.overshoot1 < 0.0 { newend } else { closest.p2 }, Tag::ME));
+            ans.push((
+                if p.overshoot1 < 0.0 {
+                    newend
+                } else {
+                    closest.p2
+                },
+                Tag::ME,
+            ));
             ans.push((newend, Tag::E));
             last = closest.p2;
-            next_from = if p.use_extended_endpoint { newend } else { closest.p2 };
+            next_from = if p.use_extended_endpoint {
+                newend
+            } else {
+                closest.p2
+            };
         } else {
             let newstart = closest.p2.offset(angle, p.leadin2);
             ans.push((newstart, Tag::S));
-            ans.push((if p.leadin2 < 0.0 { newstart } else { closest.p2 }, Tag::SM));
+            ans.push((
+                if p.leadin2 < 0.0 {
+                    newstart
+                } else {
+                    closest.p2
+                },
+                Tag::SM,
+            ));
             if spacing > 0.0 {
                 let mut d = closest.base.dist(&closest.p2) % spacing;
                 while d < len {
@@ -302,10 +386,21 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
                 }
             }
             let newend = closest.p1.offset(angle, -p.overshoot2);
-            ans.push((if p.overshoot2 < 0.0 { newend } else { closest.p1 }, Tag::ME));
+            ans.push((
+                if p.overshoot2 < 0.0 {
+                    newend
+                } else {
+                    closest.p1
+                },
+                Tag::ME,
+            ));
             ans.push((newend, Tag::E));
             last = closest.p1;
-            next_from = if p.use_extended_endpoint { newend } else { closest.p1 };
+            next_from = if p.use_extended_endpoint {
+                newend
+            } else {
+                closest.p1
+            };
         }
         grid.remove(idx);
         if ans.len() > MAX_PATTERN_POINTS {
@@ -317,7 +412,13 @@ pub fn create_grid(polygon: &[Lla], p: &GridParams) -> Vec<GridPoint> {
         idx = closest_line(next_from, &grid, min_sep, angle);
         closest = grid[idx];
     }
-    ans.into_iter().filter_map(|(xy, tag)| frame.to_lla(xy, p.altitude).map(|pos| GridPoint { pos, tag })).collect()
+    ans.into_iter()
+        .filter_map(|(xy, tag)| {
+            frame
+                .to_lla(xy, p.altitude)
+                .map(|pos| GridPoint { pos, tag })
+        })
+        .collect()
 }
 
 /// Corridor scan along a polyline (MP `CreateCorridor`): `width` metres wide, lanes every
@@ -330,11 +431,26 @@ pub fn create_corridor(
     width: f64,
     start: StartPosition,
 ) -> Vec<GridPoint> {
-    let Some(first) = polyline.first() else { return Vec::new() };
-    let lane = if lane_spacing.is_finite() { lane_spacing.max(0.1) } else { return Vec::new() };
-    let spacing = if trigger_distance.is_finite() && trigger_distance > 0.0 { trigger_distance.max(4.0) } else { 0.0 };
-    let path_len: f64 = polyline.windows(2).map(|w| crate::geodesy::haversine_distance(w[0], w[1])).sum();
-    if spacing > 0.0 && (width / lane.max(0.1) + 1.0) * (path_len / spacing + 1.0) > MAX_PATTERN_POINTS as f64 {
+    let Some(first) = polyline.first() else {
+        return Vec::new();
+    };
+    let lane = if lane_spacing.is_finite() {
+        lane_spacing.max(0.1)
+    } else {
+        return Vec::new();
+    };
+    let spacing = if trigger_distance.is_finite() && trigger_distance > 0.0 {
+        trigger_distance.max(4.0)
+    } else {
+        0.0
+    };
+    let path_len: f64 = polyline
+        .windows(2)
+        .map(|w| crate::geodesy::haversine_distance(w[0], w[1]))
+        .sum();
+    if spacing > 0.0
+        && (width / lane.max(0.1) + 1.0) * (path_len / spacing + 1.0) > MAX_PATTERN_POINTS as f64
+    {
         return Vec::new();
     }
     if !width.is_finite() || width < 0.0 || width / lane > 10_000.0 {
@@ -368,7 +484,9 @@ pub fn create_corridor(
             pts.reverse();
         }
     }
-    out.into_iter().filter_map(|(xy, tag)| frame.to_lla(xy, altitude).map(|pos| GridPoint { pos, tag })).collect()
+    out.into_iter()
+        .filter_map(|(xy, tag)| frame.to_lla(xy, altitude).map(|pos| GridPoint { pos, tag }))
+        .collect()
 }
 
 /// MP `GenerateOffsetPath`.
@@ -417,9 +535,23 @@ fn offset_path(c: &[Xy], distance: f64, spacing: f64) -> Vec<(Xy, Tag)> {
 
 /// Rotary / spiral pattern (MP `CreateRotary`): successive inward offsets of the polygon every
 /// `lane_spacing` metres, up to `laps` laps, each lap rotated to start near the previous point.
-pub fn create_rotary(polygon: &[Lla], altitude: f64, lane_spacing: f64, laps: usize, start: StartPosition, home: Option<Lla>, clockwise: bool) -> Vec<GridPoint> {
-    let Some(first) = polygon.first() else { return Vec::new() };
-    let lane = if lane_spacing.is_finite() { lane_spacing.max(0.1) } else { return Vec::new() };
+pub fn create_rotary(
+    polygon: &[Lla],
+    altitude: f64,
+    lane_spacing: f64,
+    laps: usize,
+    start: StartPosition,
+    home: Option<Lla>,
+    clockwise: bool,
+) -> Vec<GridPoint> {
+    let Some(first) = polygon.first() else {
+        return Vec::new();
+    };
+    let lane = if lane_spacing.is_finite() {
+        lane_spacing.max(0.1)
+    } else {
+        return Vec::new();
+    };
     let frame = Planar::for_point(*first);
     let mut poly: Vec<Xy> = polygon.iter().filter_map(|q| frame.to_xy(*q)).collect();
     if poly.len() > 1 && poly.first() == poly.last() {
@@ -434,10 +566,17 @@ pub fn create_rotary(polygon: &[Lla], altitude: f64, lane_spacing: f64, laps: us
         poly.reverse();
     }
     let (lo, hi) = bbox(&poly);
-    let mut cursor = closest_point(start_xy(start, home.and_then(|h| frame.to_xy(h)), None, lo, hi), &poly);
+    let mut cursor = closest_point(
+        start_xy(start, home.and_then(|h| frame.to_xy(h)), None, lo, hi),
+        &poly,
+    );
     let mut out = Vec::new();
     for lap in 0..laps.min(10_000) {
-        let ring = if lap == 0 { poly.clone() } else { offset_polygon_xy(&poly, -(lane * lap as f64)) };
+        let ring = if lap == 0 {
+            poly.clone()
+        } else {
+            offset_polygon_xy(&poly, -(lane * lap as f64))
+        };
         if ring.len() < 3 {
             break;
         }
@@ -452,12 +591,20 @@ pub fn create_rotary(polygon: &[Lla], altitude: f64, lane_spacing: f64, laps: us
             return Vec::new();
         }
     }
-    out.into_iter().filter_map(|xy| frame.to_lla(xy, altitude).map(|pos| GridPoint { pos, tag: Tag::S })).collect()
+    out.into_iter()
+        .filter_map(|xy| {
+            frame
+                .to_lla(xy, altitude)
+                .map(|pos| GridPoint { pos, tag: Tag::S })
+        })
+        .collect()
 }
 
 /// Compass bearing of the polygon's longest side (MP's default grid angle), degrees [0,360).
 pub fn angle_of_longest_side(polygon: &[Lla]) -> f64 {
-    let Some(mut last) = polygon.last().copied() else { return 0.0 };
+    let Some(mut last) = polygon.last().copied() else {
+        return 0.0;
+    };
     let mut best = (0.0, 0.0);
     for p in polygon {
         let d = crate::geodesy::haversine_distance(*p, last);
@@ -471,7 +618,10 @@ pub fn angle_of_longest_side(polygon: &[Lla]) -> f64 {
 
 /// Total horizontal path length (m) of generated points.
 pub fn pattern_length(points: &[GridPoint]) -> f64 {
-    points.windows(2).map(|w| crate::geodesy::haversine_distance(w[0].pos, w[1].pos)).sum()
+    points
+        .windows(2)
+        .map(|w| crate::geodesy::haversine_distance(w[0].pos, w[1].pos))
+        .sum()
 }
 
 /// Search lane angles 0..180° (1° steps) for the best lane direction ("auto best angle"):
@@ -513,7 +663,12 @@ mod tests {
 
     #[test]
     fn simple_grid_lanes() {
-        let p = GridParams { lane_spacing: 50.0, angle: 0.0, start: StartPosition::BottomLeft, ..Default::default() };
+        let p = GridParams {
+            lane_spacing: 50.0,
+            angle: 0.0,
+            start: StartPosition::BottomLeft,
+            ..Default::default()
+        };
         let pts = create_grid(&rect(), &p);
         let lanes = pts.iter().filter(|g| g.tag == Tag::S).count();
         // 400 m wide / 50 m -> 8 lanes (MP floor behaviour, lanes at 50 m offsets)
@@ -521,29 +676,59 @@ mod tests {
         // each lane ~300 m long
         let s = pts.iter().position(|g| g.tag == Tag::SM).unwrap();
         let e = pts.iter().position(|g| g.tag == Tag::ME).unwrap();
-        assert_abs_diff_eq!(haversine_distance(pts[s].pos, pts[e].pos), 300.0, epsilon = 1.0);
+        assert_abs_diff_eq!(
+            haversine_distance(pts[s].pos, pts[e].pos),
+            300.0,
+            epsilon = 1.0
+        );
         // first point is near bottom-left corner
         assert!(haversine_distance(pts[0].pos, rect()[0]) < 60.0);
         assert!(pts.iter().all(|g| g.pos.alt == 100.0));
         // lanes alternate direction (boustrophedon)
-        let starts: Vec<Lla> = pts.iter().filter(|g| g.tag == Tag::S).map(|g| g.pos).collect();
+        let starts: Vec<Lla> = pts
+            .iter()
+            .filter(|g| g.tag == Tag::S)
+            .map(|g| g.pos)
+            .collect();
         assert!((starts[0].lat - starts[1].lat).abs() > 0.002);
     }
 
     #[test]
     fn trigger_points_and_overshoot() {
-        let p = GridParams { lane_spacing: 100.0, trigger_distance: 30.0, overshoot1: 20.0, overshoot2: 20.0, leadin1: 10.0, leadin2: 10.0, ..Default::default() };
+        let p = GridParams {
+            lane_spacing: 100.0,
+            trigger_distance: 30.0,
+            overshoot1: 20.0,
+            overshoot2: 20.0,
+            leadin1: 10.0,
+            leadin2: 10.0,
+            ..Default::default()
+        };
         let pts = create_grid(&rect(), &p);
         let m = pts.iter().filter(|g| g.tag == Tag::M).count();
         let lanes = pts.iter().filter(|g| g.tag == Tag::S).count();
         assert!(m >= lanes * 9, "{m} {lanes}");
         // overshoot: E is 20 m beyond ME
         let me = pts.iter().position(|g| g.tag == Tag::ME).unwrap();
-        assert_abs_diff_eq!(haversine_distance(pts[me].pos, pts[me + 1].pos), 20.0, epsilon = 0.1);
+        assert_abs_diff_eq!(
+            haversine_distance(pts[me].pos, pts[me + 1].pos),
+            20.0,
+            epsilon = 0.1
+        );
         // lead-in: S is 10 m before SM
-        assert_abs_diff_eq!(haversine_distance(pts[0].pos, pts[1].pos), 10.0, epsilon = 0.1);
+        assert_abs_diff_eq!(
+            haversine_distance(pts[0].pos, pts[1].pos),
+            10.0,
+            epsilon = 0.1
+        );
         // negative overshoot: ME == E
-        let q = GridParams { overshoot1: -5.0, overshoot2: -5.0, leadin1: -5.0, leadin2: -5.0, ..p };
+        let q = GridParams {
+            overshoot1: -5.0,
+            overshoot2: -5.0,
+            leadin1: -5.0,
+            leadin2: -5.0,
+            ..p
+        };
         let pts = create_grid(&rect(), &q);
         assert_eq!(pts[0].pos, pts[1].pos);
         let me = pts.iter().position(|g| g.tag == Tag::ME).unwrap();
@@ -552,18 +737,33 @@ mod tests {
 
     #[test]
     fn angle_and_lane_separation() {
-        let p = GridParams { lane_spacing: 50.0, angle: 90.0, ..Default::default() };
+        let p = GridParams {
+            lane_spacing: 50.0,
+            angle: 90.0,
+            ..Default::default()
+        };
         let pts = create_grid(&rect(), &p);
         let lanes = pts.iter().filter(|g| g.tag == Tag::S).count();
         assert!((5..=7).contains(&lanes), "{lanes}");
         let s = pts.iter().position(|g| g.tag == Tag::SM).unwrap();
         let e = pts.iter().position(|g| g.tag == Tag::ME).unwrap();
-        assert_abs_diff_eq!(haversine_distance(pts[s].pos, pts[e].pos), 400.0, epsilon = 1.0);
-        let q = GridParams { min_lane_separation: 1.0, ..p.clone() };
+        assert_abs_diff_eq!(
+            haversine_distance(pts[s].pos, pts[e].pos),
+            400.0,
+            epsilon = 1.0
+        );
+        let q = GridParams {
+            min_lane_separation: 1.0,
+            ..p.clone()
+        };
         let sep = create_grid(&rect(), &q);
         assert_eq!(sep.iter().filter(|g| g.tag == Tag::S).count(), lanes);
         // with separation, consecutive lanes are not adjacent
-        let starts: Vec<Lla> = sep.iter().filter(|g| g.tag == Tag::SM).map(|g| g.pos).collect();
+        let starts: Vec<Lla> = sep
+            .iter()
+            .filter(|g| g.tag == Tag::SM)
+            .map(|g| g.pos)
+            .collect();
         assert!(haversine_distance(starts[0], starts[1]) > 75.0);
         assert_abs_diff_eq!(angle_of_longest_side(&rect()) % 180.0, 90.0, epsilon = 0.1);
         let b = best_angle(&rect(), &p);
@@ -574,31 +774,83 @@ mod tests {
     #[test]
     fn start_positions_and_concave() {
         let r = rect();
-        for sp in [StartPosition::TopLeft, StartPosition::TopRight, StartPosition::BottomRight] {
-            let pts = create_grid(&r, &GridParams { start: sp, ..Default::default() });
+        for sp in [
+            StartPosition::TopLeft,
+            StartPosition::TopRight,
+            StartPosition::BottomRight,
+        ] {
+            let pts = create_grid(
+                &r,
+                &GridParams {
+                    start: sp,
+                    ..Default::default()
+                },
+            );
             assert!(!pts.is_empty());
         }
         let home = Lla::new(-35.355, 149.17, 0.0);
-        let pts = create_grid(&r, &GridParams { home: Some(home), ..Default::default() });
-        let pts2 = create_grid(&r, &GridParams { start: StartPosition::Point, start_point: Some(r[2]), ..Default::default() });
+        let pts = create_grid(
+            &r,
+            &GridParams {
+                home: Some(home),
+                ..Default::default()
+            },
+        );
+        let pts2 = create_grid(
+            &r,
+            &GridParams {
+                start: StartPosition::Point,
+                start_point: Some(r[2]),
+                ..Default::default()
+            },
+        );
         assert!(haversine_distance(pts2[0].pos, r[2]) < 60.0);
         assert!(!pts.is_empty());
         // U-shaped polygon: lanes crossing the notch are split in two
         let o = Lla::new(0.0, 0.0, 0.0);
         let pt = |e: f64, n: f64| destination(destination(o, 90.0, e), 0.0, n);
-        let u = vec![pt(0.0, 0.0), pt(300.0, 0.0), pt(300.0, 300.0), pt(200.0, 300.0), pt(200.0, 100.0), pt(100.0, 100.0), pt(100.0, 300.0), pt(0.0, 300.0)];
-        let pts = create_grid(&u, &GridParams { lane_spacing: 25.0, angle: 90.0, ..Default::default() });
+        let u = vec![
+            pt(0.0, 0.0),
+            pt(300.0, 0.0),
+            pt(300.0, 300.0),
+            pt(200.0, 300.0),
+            pt(200.0, 100.0),
+            pt(100.0, 100.0),
+            pt(100.0, 300.0),
+            pt(0.0, 300.0),
+        ];
+        let pts = create_grid(
+            &u,
+            &GridParams {
+                lane_spacing: 25.0,
+                angle: 90.0,
+                ..Default::default()
+            },
+        );
         let lanes = pts.iter().filter(|g| g.tag == Tag::S).count();
         assert!(lanes >= 14, "{lanes}");
         assert!(create_grid(&[], &GridParams::default()).is_empty());
         assert!(create_grid(&u[..2], &GridParams::default()).is_empty());
-        assert!(create_grid(&u, &GridParams { angle: f64::NAN, ..Default::default() }).is_empty());
+        assert!(
+            create_grid(
+                &u,
+                &GridParams {
+                    angle: f64::NAN,
+                    ..Default::default()
+                }
+            )
+            .is_empty()
+        );
     }
 
     #[test]
     fn corridor() {
         let o = Lla::new(-35.0, 149.0, 0.0);
-        let line = vec![o, destination(o, 90.0, 500.0), destination(destination(o, 90.0, 500.0), 0.0, 500.0)];
+        let line = vec![
+            o,
+            destination(o, 90.0, 500.0),
+            destination(destination(o, 90.0, 500.0), 0.0, 500.0),
+        ];
         let pts = create_corridor(&line, 80.0, 20.0, 25.0, 60.0, StartPosition::Home);
         // width 60 / 20 -> lanes -1..=1 = 3 passes
         assert_eq!(pts.iter().filter(|g| g.tag == Tag::E).count(), 3);
@@ -612,13 +864,40 @@ mod tests {
 
     #[test]
     fn rotary() {
-        let pts = create_rotary(&rect(), 50.0, 40.0, 10, StartPosition::BottomLeft, None, true);
+        let pts = create_rotary(
+            &rect(),
+            50.0,
+            40.0,
+            10,
+            StartPosition::BottomLeft,
+            None,
+            true,
+        );
         assert!(pts.len() >= 5 * 3);
         // laps shrink: last point closer to centre than first
         let c = crate::polygon::polygon_centroid(&rect()).unwrap();
         assert!(haversine_distance(pts[pts.len() - 1].pos, c) < haversine_distance(pts[0].pos, c));
-        assert!(create_rotary(&rect()[..2], 50.0, 40.0, 3, StartPosition::Home, None, false).is_empty());
-        let ccw = create_rotary(&rect(), 50.0, 40.0, 1, StartPosition::Home, Some(rect()[0]), false);
+        assert!(
+            create_rotary(
+                &rect()[..2],
+                50.0,
+                40.0,
+                3,
+                StartPosition::Home,
+                None,
+                false
+            )
+            .is_empty()
+        );
+        let ccw = create_rotary(
+            &rect(),
+            50.0,
+            40.0,
+            1,
+            StartPosition::Home,
+            Some(rect()[0]),
+            false,
+        );
         assert_eq!(ccw.len(), 5);
         assert_eq!(pattern_length(&ccw).round(), 1400.0);
     }

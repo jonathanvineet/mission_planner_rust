@@ -7,7 +7,10 @@
 //! through channels / shared snapshots, so the GUI thread never blocks.
 //!
 //! See `docs/mp-hw.md` for an overview.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 pub mod adsb;
 pub mod camera;
@@ -26,7 +29,11 @@ mod proptests;
 pub use mp_mavlink::{Frame, MavHeader, MavMsg, MavTransport};
 
 /// Default GCS header (sysid 255, compid 190 = MAV_COMP_ID_MISSIONPLANNER) used when callers do not supply one.
-pub const GCS_HEADER: MavHeader = MavHeader { system_id: 255, component_id: 190, sequence: 0 };
+pub const GCS_HEADER: MavHeader = MavHeader {
+    system_id: 255,
+    component_id: 190,
+    sequence: 0,
+};
 
 /// Convert a fixed byte buffer (C string, possibly not NUL terminated, possibly not UTF-8) into a `String`.
 pub fn c_string(bytes: &[u8]) -> String {

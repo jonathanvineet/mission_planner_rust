@@ -15,12 +15,30 @@ pub const GET_NODE_INFO_SIGNATURE: u64 = 0xEE46_8A81_21C4_6A9E;
 /// Data type signature for the transfers this crate understands.
 pub fn signature_for(id: &CanId) -> Option<u64> {
     match *id {
-        CanId::Message { type_id: NODE_STATUS_ID, .. } => Some(NODE_STATUS_SIGNATURE),
-        CanId::Service { service_id: GET_NODE_INFO_ID, .. } => Some(GET_NODE_INFO_SIGNATURE),
-        CanId::Service { service_id: super::param::GET_SET_ID, .. } => Some(super::param::GET_SET_SIGNATURE),
-        CanId::Service { service_id: super::param::EXECUTE_OPCODE_ID, .. } => Some(super::param::EXECUTE_OPCODE_SIGNATURE),
-        CanId::Service { service_id: super::file::BEGIN_FIRMWARE_UPDATE_ID, .. } => Some(super::file::BEGIN_FIRMWARE_UPDATE_SIGNATURE),
-        CanId::Service { service_id: super::file::FILE_READ_ID, .. } => Some(super::file::FILE_READ_SIGNATURE),
+        CanId::Message {
+            type_id: NODE_STATUS_ID,
+            ..
+        } => Some(NODE_STATUS_SIGNATURE),
+        CanId::Service {
+            service_id: GET_NODE_INFO_ID,
+            ..
+        } => Some(GET_NODE_INFO_SIGNATURE),
+        CanId::Service {
+            service_id: super::param::GET_SET_ID,
+            ..
+        } => Some(super::param::GET_SET_SIGNATURE),
+        CanId::Service {
+            service_id: super::param::EXECUTE_OPCODE_ID,
+            ..
+        } => Some(super::param::EXECUTE_OPCODE_SIGNATURE),
+        CanId::Service {
+            service_id: super::file::BEGIN_FIRMWARE_UPDATE_ID,
+            ..
+        } => Some(super::file::BEGIN_FIRMWARE_UPDATE_SIGNATURE),
+        CanId::Service {
+            service_id: super::file::FILE_READ_ID,
+            ..
+        } => Some(super::file::FILE_READ_SIGNATURE),
         _ => None,
     }
 }
@@ -107,7 +125,15 @@ impl NodeStatus {
     pub fn encode(&self) -> [u8; 7] {
         let u = self.uptime_sec.to_le_bytes();
         let v = self.vendor_status.to_le_bytes();
-        [u[0], u[1], u[2], u[3], (self.health.bits() << 6) | (self.mode.bits() << 3) | (self.sub_mode & 7), v[0], v[1]]
+        [
+            u[0],
+            u[1],
+            u[2],
+            u[3],
+            (self.health.bits() << 6) | (self.mode.bits() << 3) | (self.sub_mode & 7),
+            v[0],
+            v[1],
+        ]
     }
 }
 
@@ -171,12 +197,21 @@ impl GetNodeInfoResponse {
         unique_id.copy_from_slice(&r.read_bytes(16).ok_or(short.clone())?);
         let cert_len = r.read(8).ok_or(short.clone())? as usize;
         let certificate = r.read_bytes(cert_len).ok_or(short.clone())?;
-        let name_len = if fd { (r.read(len_bits(80)).ok_or(short.clone())? as usize).min(80) } else { r.remaining_bytes().min(80) };
+        let name_len = if fd {
+            (r.read(len_bits(80)).ok_or(short.clone())? as usize).min(80)
+        } else {
+            r.remaining_bytes().min(80)
+        };
         let name_bytes = r.read_bytes(name_len).ok_or(short)?;
         Ok(Self {
             status,
             software,
-            hardware: HardwareVersion { major: hw_major, minor: hw_minor, unique_id, certificate },
+            hardware: HardwareVersion {
+                major: hw_major,
+                minor: hw_minor,
+                unique_id,
+                certificate,
+            },
             name: crate::c_string(&name_bytes),
         })
     }
@@ -208,7 +243,13 @@ mod tests {
     use super::*;
 
     fn status() -> NodeStatus {
-        NodeStatus { uptime_sec: 1234, health: NodeHealth::Warning, mode: NodeMode::Maintenance, sub_mode: 5, vendor_status: 0xBEEF }
+        NodeStatus {
+            uptime_sec: 1234,
+            health: NodeHealth::Warning,
+            mode: NodeMode::Maintenance,
+            sub_mode: 5,
+            vendor_status: 0xBEEF,
+        }
     }
 
     #[test]
@@ -228,8 +269,19 @@ mod tests {
     fn node_info_codec() {
         let r = GetNodeInfoResponse {
             status: status(),
-            software: SoftwareVersion { major: 1, minor: 4, optional_field_flags: 1, vcs_commit: 0xabcdef12, image_crc: 99 },
-            hardware: HardwareVersion { major: 2, minor: 0, unique_id: [7; 16], certificate: vec![1, 2, 3] },
+            software: SoftwareVersion {
+                major: 1,
+                minor: 4,
+                optional_field_flags: 1,
+                vcs_commit: 0xabcdef12,
+                image_crc: 99,
+            },
+            hardware: HardwareVersion {
+                major: 2,
+                minor: 0,
+                unique_id: [7; 16],
+                certificate: vec![1, 2, 3],
+            },
             name: "org.ardupilot.here3".into(),
         };
         let b = r.encode(false);
@@ -240,7 +292,15 @@ mod tests {
         fdb.extend([0u8; 5]);
         assert_eq!(GetNodeInfoResponse::decode(&fdb, true).unwrap(), r);
         assert_eq!(r.software.display(), "1.4 (abcdef12)");
-        assert_eq!(SoftwareVersion { major: 1, minor: 2, ..Default::default() }.display(), "1.2");
+        assert_eq!(
+            SoftwareVersion {
+                major: 1,
+                minor: 2,
+                ..Default::default()
+            }
+            .display(),
+            "1.2"
+        );
         assert!(GetNodeInfoResponse::decode(&b[..30], false).is_err());
         assert!(GetNodeInfoResponse::decode(&b[..42], false).is_err()); // certificate truncated
         assert!(GetNodeInfoResponse::decode(&b[..10], false).is_err());
@@ -248,13 +308,39 @@ mod tests {
 
     #[test]
     fn signatures() {
-        assert_eq!(signature_for(&CanId::Message { priority: 0, type_id: 341, source: 1 }), Some(NODE_STATUS_SIGNATURE));
         assert_eq!(
-            signature_for(&CanId::Service { priority: 0, service_id: 1, request: false, destination: 1, source: 2 }),
+            signature_for(&CanId::Message {
+                priority: 0,
+                type_id: 341,
+                source: 1
+            }),
+            Some(NODE_STATUS_SIGNATURE)
+        );
+        assert_eq!(
+            signature_for(&CanId::Service {
+                priority: 0,
+                service_id: 1,
+                request: false,
+                destination: 1,
+                source: 2
+            }),
             Some(GET_NODE_INFO_SIGNATURE)
         );
-        assert_eq!(signature_for(&CanId::Message { priority: 0, type_id: 1, source: 1 }), None);
-        let svc = |service_id| CanId::Service { priority: 0, service_id, request: true, destination: 1, source: 2 };
+        assert_eq!(
+            signature_for(&CanId::Message {
+                priority: 0,
+                type_id: 1,
+                source: 1
+            }),
+            None
+        );
+        let svc = |service_id| CanId::Service {
+            priority: 0,
+            service_id,
+            request: true,
+            destination: 1,
+            source: 2,
+        };
         assert_eq!(signature_for(&svc(11)), Some(0xA7B6_22F9_39D1_A4D5));
         assert_eq!(signature_for(&svc(10)), Some(0x3B13_1AC5_EB69_D2CD));
         assert_eq!(signature_for(&svc(40)), Some(0xB7D7_25DF_7272_4126));

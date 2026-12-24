@@ -52,7 +52,9 @@ impl FakeBootloader {
             extf: Vec::new(),
             chip_id: 0x2003_6450,
             chip_desc: "STM32H7x".into(),
-            serial: [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0],
+            serial: [
+                0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0,
+            ],
             corrupt_crc: false,
             fail_erase: false,
             silent: false,
@@ -84,7 +86,12 @@ impl FakeBootloader {
     fn needed(&self) -> Option<usize> {
         let op = *self.input.first()?;
         Some(match op {
-            code::GET_SYNC | code::CHIP_ERASE | code::GET_CRC | code::GET_CHIP | code::GET_CHIP_DES | code::REBOOT => 2,
+            code::GET_SYNC
+            | code::CHIP_ERASE
+            | code::GET_CRC
+            | code::GET_CHIP
+            | code::GET_CHIP_DES
+            | code::REBOOT => 2,
             code::GET_DEVICE | code::READ_MULTI => 3,
             code::CHIP_VERIFY => 2,
             code::SET_BAUD | code::GET_OTP => 6,
@@ -237,7 +244,9 @@ impl FakeBootloader {
             }
             code::READ_MULTI => {
                 let n = usize::from(cmd.get(1).copied().unwrap_or(0));
-                let data: Vec<u8> = (0..n).map(|i| self.flash.get(self.read_addr + i).copied().unwrap_or(0xff)).collect();
+                let data: Vec<u8> = (0..n)
+                    .map(|i| self.flash.get(self.read_addr + i).copied().unwrap_or(0xff))
+                    .collect();
                 self.read_addr += n;
                 self.output.extend(data);
                 self.ok();
@@ -248,7 +257,9 @@ impl FakeBootloader {
             }
             code::GET_OTP => {
                 let addr = Self::le(cmd, 1) as usize;
-                let w: Vec<u8> = (0..4).map(|i| self.otp.get(addr + i).copied().unwrap_or(0xff)).collect();
+                let w: Vec<u8> = (0..4)
+                    .map(|i| self.otp.get(addr + i).copied().unwrap_or(0xff))
+                    .collect();
                 self.output.extend(w);
                 self.ok();
             }
@@ -299,16 +310,34 @@ mod tests {
     #[test]
     fn responds_to_basic_commands() {
         let mut f = FakeBootloader::new(9, 64);
-        assert_eq!(xfer(&mut f, &[code::GET_SYNC, code::EOC]), vec![code::INSYNC, code::OK]);
-        assert_eq!(xfer(&mut f, &[code::GET_DEVICE, info::BOARD_ID, code::EOC]), vec![9, 0, 0, 0, code::INSYNC, code::OK]);
-        assert_eq!(xfer(&mut f, &[0x77, 1, code::EOC]), vec![code::INSYNC, code::INVALID]);
-        assert_eq!(xfer(&mut f, &[code::GET_SYNC, 0x00]), vec![code::INSYNC, code::INVALID]);
+        assert_eq!(
+            xfer(&mut f, &[code::GET_SYNC, code::EOC]),
+            vec![code::INSYNC, code::OK]
+        );
+        assert_eq!(
+            xfer(&mut f, &[code::GET_DEVICE, info::BOARD_ID, code::EOC]),
+            vec![9, 0, 0, 0, code::INSYNC, code::OK]
+        );
+        assert_eq!(
+            xfer(&mut f, &[0x77, 1, code::EOC]),
+            vec![code::INSYNC, code::INVALID]
+        );
+        assert_eq!(
+            xfer(&mut f, &[code::GET_SYNC, 0x00]),
+            vec![code::INSYNC, code::INVALID]
+        );
         // split writes are reassembled
         f.write_all(&[code::PROG_MULTI, 4, 1]).unwrap();
-        assert_eq!(xfer(&mut f, &[2, 3, 4, code::EOC]), vec![code::INSYNC, code::OK]);
+        assert_eq!(
+            xfer(&mut f, &[2, 3, 4, code::EOC]),
+            vec![code::INSYNC, code::OK]
+        );
         assert_eq!(&f.flash[..4], &[1, 2, 3, 4]);
         assert_eq!(xfer(&mut f, &[code::PROG_MULTI]), Vec::<u8>::new());
-        assert_eq!(xfer(&mut f, &[4, 9, 9, 9, 9, code::EOC]), vec![code::INSYNC, code::OK]);
+        assert_eq!(
+            xfer(&mut f, &[4, 9, 9, 9, 9, code::EOC]),
+            vec![code::INSYNC, code::OK]
+        );
         assert!(f.commands >= 5);
         f.write_all(&[0x77, 0x01]).unwrap(); // unknown without EOC is dropped
         assert_eq!(xfer(&mut f, &[code::REBOOT, code::EOC]), Vec::<u8>::new());
@@ -328,7 +357,13 @@ mod tests {
         cmd.extend(8u32.to_le_bytes());
         cmd.push(code::EOC);
         assert_eq!(xfer(&mut f, &cmd).len(), 6);
-        assert_eq!(xfer(&mut f, &[code::EXTF_PROG_MULTI, 4, 1, 2, 3, 4, code::EOC]), vec![code::INSYNC, code::OK]);
-        assert_eq!(xfer(&mut f, &[code::PROG_MULTI, 3, 1, 2, 3, code::EOC]), vec![code::INSYNC, code::INVALID]);
+        assert_eq!(
+            xfer(&mut f, &[code::EXTF_PROG_MULTI, 4, 1, 2, 3, 4, code::EOC]),
+            vec![code::INSYNC, code::OK]
+        );
+        assert_eq!(
+            xfer(&mut f, &[code::PROG_MULTI, 3, 1, 2, 3, code::EOC]),
+            vec![code::INSYNC, code::INVALID]
+        );
     }
 }

@@ -59,26 +59,41 @@ impl FromStr for ConnectionSpec {
         let lower = s.to_ascii_lowercase();
         let after = |p: &str| s.get(p.len()..).unwrap_or("").trim();
         if lower.starts_with("udpin:") {
-            return Ok(Self::UdpServer { bind: bind_addr(after("udpin:"))? });
+            return Ok(Self::UdpServer {
+                bind: bind_addr(after("udpin:"))?,
+            });
         }
         if lower.starts_with("udpout:") {
-            return Ok(Self::UdpClient { remote: resolve(after("udpout:"))? });
+            return Ok(Self::UdpClient {
+                remote: resolve(after("udpout:"))?,
+            });
         }
         if lower.starts_with("udp:") {
-            return Ok(Self::UdpServer { bind: bind_addr(after("udp:"))? });
+            return Ok(Self::UdpServer {
+                bind: bind_addr(after("udp:"))?,
+            });
         }
         if lower.starts_with("tcpin:") {
-            return Ok(Self::TcpServer { bind: bind_addr(after("tcpin:"))? });
+            return Ok(Self::TcpServer {
+                bind: bind_addr(after("tcpin:"))?,
+            });
         }
         if lower.starts_with("tcp:") {
-            return Ok(Self::TcpClient { remote: resolve(after("tcp:"))? });
+            return Ok(Self::TcpClient {
+                remote: resolve(after("tcp:"))?,
+            });
         }
         if lower.starts_with("tlog:") || lower.ends_with(".tlog") || lower.contains(".tlog@") {
-            let body = if lower.starts_with("tlog:") { after("tlog:") } else { s };
+            let body = if lower.starts_with("tlog:") {
+                after("tlog:")
+            } else {
+                s
+            };
             let (path, speed) = match body.rsplit_once('@') {
                 Some((p, sp)) => {
-                    let speed: f32 =
-                        sp.parse().map_err(|_| LinkError::InvalidSpec(format!("bad playback speed '{sp}'")))?;
+                    let speed: f32 = sp.parse().map_err(|_| {
+                        LinkError::InvalidSpec(format!("bad playback speed '{sp}'"))
+                    })?;
                     (p, speed)
                 }
                 None => (body, 1.0),
@@ -86,9 +101,16 @@ impl FromStr for ConnectionSpec {
             if path.is_empty() || !speed.is_finite() || speed <= 0.0 {
                 return Err(LinkError::InvalidSpec(format!("bad tlog spec '{input}'")));
             }
-            return Ok(Self::TlogPlayback { path: PathBuf::from(path), speed });
+            return Ok(Self::TlogPlayback {
+                path: PathBuf::from(path),
+                speed,
+            });
         }
-        let body = if lower.starts_with("serial:") { after("serial:") } else { s };
+        let body = if lower.starts_with("serial:") {
+            after("serial:")
+        } else {
+            s
+        };
         if let Some((port, tail)) = body.rsplit_once([':', ',', '@']) {
             if tail.eq_ignore_ascii_case("auto") {
                 return non_empty_port(port).map(|port| Self::SerialAuto { port });
@@ -101,15 +123,23 @@ impl FromStr for ConnectionSpec {
             }
         }
         if looks_like_serial(body) {
-            return Ok(Self::SerialAuto { port: body.to_string() });
+            return Ok(Self::SerialAuto {
+                port: body.to_string(),
+            });
         }
-        Err(LinkError::InvalidSpec(format!("unrecognised connection string '{input}'")))
+        Err(LinkError::InvalidSpec(format!(
+            "unrecognised connection string '{input}'"
+        )))
     }
 }
 
 fn non_empty_port(p: &str) -> Result<String, LinkError> {
     let p = p.trim();
-    if p.is_empty() { Err(LinkError::InvalidSpec("missing serial port".into())) } else { Ok(p.to_string()) }
+    if p.is_empty() {
+        Err(LinkError::InvalidSpec("missing serial port".into()))
+    } else {
+        Ok(p.to_string())
+    }
 }
 
 fn looks_like_serial(s: &str) -> bool {
@@ -141,44 +171,132 @@ mod tests {
 
     #[test]
     fn parses_network_strings() {
-        assert_eq!(p("udp:0.0.0.0:14550"), ConnectionSpec::UdpServer { bind: "0.0.0.0:14550".parse().unwrap() });
-        assert_eq!(p("udpin:14551"), ConnectionSpec::UdpServer { bind: "0.0.0.0:14551".parse().unwrap() });
-        assert_eq!(p("udpout:127.0.0.1:14550"), ConnectionSpec::UdpClient { remote: "127.0.0.1:14550".parse().unwrap() });
-        assert_eq!(p("tcp:127.0.0.1:5760"), ConnectionSpec::TcpClient { remote: "127.0.0.1:5760".parse().unwrap() });
-        assert_eq!(p("TCPIN:0.0.0.0:5760"), ConnectionSpec::TcpServer { bind: "0.0.0.0:5760".parse().unwrap() });
-        assert!(matches!(p("tcp:localhost:5760"), ConnectionSpec::TcpClient { remote } if remote.port() == 5760));
+        assert_eq!(
+            p("udp:0.0.0.0:14550"),
+            ConnectionSpec::UdpServer {
+                bind: "0.0.0.0:14550".parse().unwrap()
+            }
+        );
+        assert_eq!(
+            p("udpin:14551"),
+            ConnectionSpec::UdpServer {
+                bind: "0.0.0.0:14551".parse().unwrap()
+            }
+        );
+        assert_eq!(
+            p("udpout:127.0.0.1:14550"),
+            ConnectionSpec::UdpClient {
+                remote: "127.0.0.1:14550".parse().unwrap()
+            }
+        );
+        assert_eq!(
+            p("tcp:127.0.0.1:5760"),
+            ConnectionSpec::TcpClient {
+                remote: "127.0.0.1:5760".parse().unwrap()
+            }
+        );
+        assert_eq!(
+            p("TCPIN:0.0.0.0:5760"),
+            ConnectionSpec::TcpServer {
+                bind: "0.0.0.0:5760".parse().unwrap()
+            }
+        );
+        assert!(
+            matches!(p("tcp:localhost:5760"), ConnectionSpec::TcpClient { remote } if remote.port() == 5760)
+        );
     }
 
     #[test]
     fn parses_serial_strings() {
-        assert_eq!(p("COM3:57600"), ConnectionSpec::Serial { port: "COM3".into(), baud: 57600 });
-        assert_eq!(p("/dev/ttyUSB0:115200"), ConnectionSpec::Serial { port: "/dev/ttyUSB0".into(), baud: 115200 });
-        assert_eq!(p("/dev/ttyACM0,921600"), ConnectionSpec::Serial { port: "/dev/ttyACM0".into(), baud: 921600 });
-        assert_eq!(p("serial:/dev/ttyS1:9600"), ConnectionSpec::Serial { port: "/dev/ttyS1".into(), baud: 9600 });
-        assert_eq!(p("COM7"), ConnectionSpec::SerialAuto { port: "COM7".into() });
-        assert_eq!(p("/dev/ttyUSB1:auto"), ConnectionSpec::SerialAuto { port: "/dev/ttyUSB1".into() });
+        assert_eq!(
+            p("COM3:57600"),
+            ConnectionSpec::Serial {
+                port: "COM3".into(),
+                baud: 57600
+            }
+        );
+        assert_eq!(
+            p("/dev/ttyUSB0:115200"),
+            ConnectionSpec::Serial {
+                port: "/dev/ttyUSB0".into(),
+                baud: 115200
+            }
+        );
+        assert_eq!(
+            p("/dev/ttyACM0,921600"),
+            ConnectionSpec::Serial {
+                port: "/dev/ttyACM0".into(),
+                baud: 921600
+            }
+        );
+        assert_eq!(
+            p("serial:/dev/ttyS1:9600"),
+            ConnectionSpec::Serial {
+                port: "/dev/ttyS1".into(),
+                baud: 9600
+            }
+        );
+        assert_eq!(
+            p("COM7"),
+            ConnectionSpec::SerialAuto {
+                port: "COM7".into()
+            }
+        );
+        assert_eq!(
+            p("/dev/ttyUSB1:auto"),
+            ConnectionSpec::SerialAuto {
+                port: "/dev/ttyUSB1".into()
+            }
+        );
     }
 
     #[test]
     fn parses_tlog() {
-        assert_eq!(p("flight.tlog"), ConnectionSpec::TlogPlayback { path: "flight.tlog".into(), speed: 1.0 });
-        assert_eq!(p("tlog:/x/y.tlog@4"), ConnectionSpec::TlogPlayback { path: "/x/y.tlog".into(), speed: 4.0 });
+        assert_eq!(
+            p("flight.tlog"),
+            ConnectionSpec::TlogPlayback {
+                path: "flight.tlog".into(),
+                speed: 1.0
+            }
+        );
+        assert_eq!(
+            p("tlog:/x/y.tlog@4"),
+            ConnectionSpec::TlogPlayback {
+                path: "/x/y.tlog".into(),
+                speed: 4.0
+            }
+        );
         assert!("tlog:a.tlog@0".parse::<ConnectionSpec>().is_err());
         assert!("tlog:a.tlog@x".parse::<ConnectionSpec>().is_err());
     }
 
     #[test]
     fn rejects_garbage() {
-        for bad in ["", "   ", "foo", "udp:notanaddr", "tcp:", "COM3:0", ":57600", "udpout:nohostport"] {
+        for bad in [
+            "",
+            "   ",
+            "foo",
+            "udp:notanaddr",
+            "tcp:",
+            "COM3:0",
+            ":57600",
+            "udpout:nohostport",
+        ] {
             assert!(bad.parse::<ConnectionSpec>().is_err(), "{bad}");
         }
     }
 
     #[test]
     fn display_roundtrips() {
-        for s in ["udp:0.0.0.0:14550", "udpout:10.0.0.1:14550", "tcp:127.0.0.1:5760", "tcpin:0.0.0.0:5760", "COM3:57600",
-            "COM3:auto", "tlog:a.tlog@2"]
-        {
+        for s in [
+            "udp:0.0.0.0:14550",
+            "udpout:10.0.0.1:14550",
+            "tcp:127.0.0.1:5760",
+            "tcpin:0.0.0.0:5760",
+            "COM3:57600",
+            "COM3:auto",
+            "tlog:a.tlog@2",
+        ] {
             let spec = p(s);
             assert_eq!(p(&spec.to_string()), spec);
         }

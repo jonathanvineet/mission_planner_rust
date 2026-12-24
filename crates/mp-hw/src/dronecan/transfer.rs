@@ -15,7 +15,11 @@ pub fn crc16_ccitt(mut crc: u16, data: &[u8]) -> u16 {
     for b in data {
         crc ^= u16::from(*b) << 8;
         for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -49,7 +53,14 @@ fn fd_padded_len(n: usize) -> usize {
 /// Split a payload into frames (classic CAN: 7 payload bytes per frame; FD: 63). Multi-frame transfers start
 /// with the little-endian transfer CRC. For FD the final frame is zero-padded to a valid length (padding is
 /// part of the CRC'd payload, as receivers cannot tell it apart).
-pub fn encode_transfer(id: CanId, bus: u8, fd: bool, transfer_id: u8, signature: u64, payload: &[u8]) -> Vec<CanFrame> {
+pub fn encode_transfer(
+    id: CanId,
+    bus: u8,
+    fd: bool,
+    transfer_id: u8,
+    signature: u64,
+    payload: &[u8],
+) -> Vec<CanFrame> {
     let per = if fd { 63 } else { 7 };
     let raw = id.encode();
     let mk = |mut data: Vec<u8>, tail: TailByte| {
@@ -58,11 +69,24 @@ pub fn encode_transfer(id: CanId, bus: u8, fd: bool, transfer_id: u8, signature:
             data.resize(want - 1, 0);
         }
         data.push(tail.encode());
-        CanFrame { id: raw, data, bus, fd }
+        CanFrame {
+            id: raw,
+            data,
+            bus,
+            fd,
+        }
     };
     let tid = transfer_id & 0x1f;
     if payload.len() <= per {
-        return vec![mk(payload.to_vec(), TailByte { start: true, end: true, toggle: false, transfer_id: tid })];
+        return vec![mk(
+            payload.to_vec(),
+            TailByte {
+                start: true,
+                end: true,
+                toggle: false,
+                transfer_id: tid,
+            },
+        )];
     }
     let mut body = payload.to_vec();
     if fd {
@@ -83,10 +107,20 @@ pub fn encode_transfer(id: CanId, bus: u8, fd: bool, transfer_id: u8, signature:
         .into_iter()
         .enumerate()
         .map(|(i, c)| {
-            let tail = TailByte { start: i == 0, end: i + 1 == n, toggle: i % 2 == 1, transfer_id: tid };
+            let tail = TailByte {
+                start: i == 0,
+                end: i + 1 == n,
+                toggle: i % 2 == 1,
+                transfer_id: tid,
+            };
             let mut data = c.to_vec();
             data.push(tail.encode());
-            CanFrame { id: raw, data, bus, fd }
+            CanFrame {
+                id: raw,
+                data,
+                bus,
+                fd,
+            }
         })
         .collect()
 }
@@ -119,8 +153,14 @@ impl Reassembler {
     }
 
     /// Feed one frame. `signature` maps a transfer id to its data type signature for CRC checking.
-    pub fn push(&mut self, f: &CanFrame, now: Instant, signature: &dyn Fn(&CanId) -> Option<u64>) -> Option<Transfer> {
-        self.sessions.retain(|_, s| now.saturating_duration_since(s.started) < TRANSFER_TIMEOUT);
+    pub fn push(
+        &mut self,
+        f: &CanFrame,
+        now: Instant,
+        signature: &dyn Fn(&CanId) -> Option<u64>,
+    ) -> Option<Transfer> {
+        self.sessions
+            .retain(|_, s| now.saturating_duration_since(s.started) < TRANSFER_TIMEOUT);
         let Some((&tail_b, payload)) = f.data.split_last() else {
             self.errors += 1;
             return None;
@@ -134,7 +174,14 @@ impl Reassembler {
                 self.errors += 1;
                 return None;
             }
-            return Some(Transfer { id, bus: f.bus, transfer_id: tail.transfer_id, payload: payload.to_vec(), crc_verified: true, fd: f.fd });
+            return Some(Transfer {
+                id,
+                bus: f.bus,
+                transfer_id: tail.transfer_id,
+                payload: payload.to_vec(),
+                crc_verified: true,
+                fd: f.fd,
+            });
         }
         if tail.start {
             if tail.toggle || payload.len() < 2 {
@@ -143,7 +190,16 @@ impl Reassembler {
             }
             let crc = u16::from_le_bytes([payload[0], payload[1]]);
             let buf = payload.get(2..).unwrap_or(&[]).to_vec();
-            self.sessions.insert(key, Session { transfer_id: tail.transfer_id, toggle: true, crc, buf, started: now });
+            self.sessions.insert(
+                key,
+                Session {
+                    transfer_id: tail.transfer_id,
+                    toggle: true,
+                    crc,
+                    buf,
+                    started: now,
+                },
+            );
             return None;
         }
         let Some(s) = self.sessions.get_mut(&key) else {
@@ -176,7 +232,14 @@ impl Reassembler {
             }
             None => false,
         };
-        Some(Transfer { id, bus: f.bus, transfer_id: s.transfer_id, payload: s.buf, crc_verified, fd: f.fd })
+        Some(Transfer {
+            id,
+            bus: f.bus,
+            transfer_id: s.transfer_id,
+            payload: s.buf,
+            crc_verified,
+            fd: f.fd,
+        })
     }
 }
 
@@ -191,7 +254,13 @@ mod tests {
     }
 
     fn id() -> CanId {
-        CanId::Service { priority: 30, service_id: 1, request: false, destination: 127, source: 10 }
+        CanId::Service {
+            priority: 30,
+            service_id: 1,
+            request: false,
+            destination: 127,
+            source: 10,
+        }
     }
 
     #[test]
@@ -267,14 +336,53 @@ mod tests {
         }
         assert!(!out.unwrap().crc_verified);
         // empty frame / toggled single / short start
-        assert!(r.push(&CanFrame { id: 1, data: vec![], bus: 0, fd: false }, now, &sig).is_none());
-        assert!(r.push(&CanFrame { id: 1, data: vec![0xE0], bus: 0, fd: false }, now, &sig).is_none());
-        assert!(r.push(&CanFrame { id: 1, data: vec![1, 0x80], bus: 0, fd: false }, now, &sig).is_none());
+        assert!(
+            r.push(
+                &CanFrame {
+                    id: 1,
+                    data: vec![],
+                    bus: 0,
+                    fd: false
+                },
+                now,
+                &sig
+            )
+            .is_none()
+        );
+        assert!(
+            r.push(
+                &CanFrame {
+                    id: 1,
+                    data: vec![0xE0],
+                    bus: 0,
+                    fd: false
+                },
+                now,
+                &sig
+            )
+            .is_none()
+        );
+        assert!(
+            r.push(
+                &CanFrame {
+                    id: 1,
+                    data: vec![1, 0x80],
+                    bus: 0,
+                    fd: false
+                },
+                now,
+                &sig
+            )
+            .is_none()
+        );
         assert!(r.errors >= 6);
         // stale sessions expire
         r.push(&frames[0], now, &sig);
         assert_eq!(r.pending(), 1);
-        assert!(r.push(&frames[1], now + Duration::from_secs(5), &sig).is_none());
+        assert!(
+            r.push(&frames[1], now + Duration::from_secs(5), &sig)
+                .is_none()
+        );
         assert_eq!(r.pending(), 0);
     }
 

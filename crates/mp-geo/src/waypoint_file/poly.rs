@@ -1,6 +1,6 @@
 //! Mission Planner `.poly` polygons, legacy `.fen` fence files and `.ral` rally files.
 
-use super::{cmd, fmt_g, frame, lines, renumber, FileError, WpRow};
+use super::{FileError, WpRow, cmd, fmt_g, frame, lines, renumber};
 use crate::geofence::{FenceZone, Geofence};
 use crate::types::Lla;
 
@@ -16,11 +16,20 @@ fn latlon_lines(text: &str) -> Result<Vec<Lla>, FileError> {
         if f.len() < 2 {
             continue; // MP skips short lines
         }
-        let lat: f64 = f[0].parse().map_err(|_| FileError::Parse { line: ln, msg: format!("bad latitude '{}'", f[0]) })?;
-        let lon: f64 = f[1].parse().map_err(|_| FileError::Parse { line: ln, msg: format!("bad longitude '{}'", f[1]) })?;
+        let lat: f64 = f[0].parse().map_err(|_| FileError::Parse {
+            line: ln,
+            msg: format!("bad latitude '{}'", f[0]),
+        })?;
+        let lon: f64 = f[1].parse().map_err(|_| FileError::Parse {
+            line: ln,
+            msg: format!("bad longitude '{}'", f[1]),
+        })?;
         let p = Lla::new(lat, lon, 0.0);
         if !p.is_valid() {
-            return Err(FileError::Parse { line: ln, msg: "coordinate out of range".into() });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: "coordinate out of range".into(),
+            });
         }
         out.push(p);
     }
@@ -57,7 +66,10 @@ pub fn parse_fen(text: &str) -> Result<Geofence, FileError> {
     g.return_point = it.next();
     let poly = drop_closing(it.collect());
     if !poly.is_empty() {
-        g.zones.push(FenceZone::Polygon { points: poly, inclusion: true });
+        g.zones.push(FenceZone::Polygon {
+            points: poly,
+            inclusion: true,
+        });
     }
     Ok(g)
 }
@@ -67,7 +79,15 @@ pub fn write_fen(fence: &Geofence) -> String {
     let mut s = format!("{HEADER}\n");
     let rp = fence.return_point.unwrap_or_default();
     s.push_str(&format!("{} {}\n", fmt_g(rp.lat), fmt_g(rp.lon)));
-    if let Some(FenceZone::Polygon { points, .. }) = fence.zones.iter().find(|z| matches!(z, FenceZone::Polygon { inclusion: true, .. })) {
+    if let Some(FenceZone::Polygon { points, .. }) = fence.zones.iter().find(|z| {
+        matches!(
+            z,
+            FenceZone::Polygon {
+                inclusion: true,
+                ..
+            }
+        )
+    }) {
         let ring = crate::polygon::open_ring(points);
         for p in ring.iter().chain(ring.first()) {
             s.push_str(&format!("{} {}\n", fmt_g(p.lat), fmt_g(p.lon)));
@@ -96,20 +116,34 @@ pub fn parse_rally(text: &str) -> Result<Vec<RallyPoint>, FileError> {
         }
         let f: Vec<&str> = l.split_whitespace().collect();
         if f.len() < 4 {
-            return Err(FileError::Parse { line: ln, msg: format!("expected at least 4 fields, found {}", f.len()) });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: format!("expected at least 4 fields, found {}", f.len()),
+            });
         }
         let num = |i: usize| -> Result<f64, FileError> {
             match f.get(i) {
                 None => Ok(0.0),
-                Some(t) => t.parse::<f64>().map_err(|_| FileError::Parse { line: ln, msg: format!("bad number '{t}'") }),
+                Some(t) => t.parse::<f64>().map_err(|_| FileError::Parse {
+                    line: ln,
+                    msg: format!("bad number '{t}'"),
+                }),
             }
         };
         let pos = Lla::new(num(1)?, num(2)?, num(3)?);
         if !pos.is_valid() {
-            return Err(FileError::Parse { line: ln, msg: "coordinate out of range".into() });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: "coordinate out of range".into(),
+            });
         }
         let flags = num(6)?;
-        out.push(RallyPoint { pos, break_alt: num(4)?, land_dir: num(5)?, flags: flags.clamp(0.0, 255.0) as u8 });
+        out.push(RallyPoint {
+            pos,
+            break_alt: num(4)?,
+            land_dir: num(5)?,
+            flags: flags.clamp(0.0, 255.0) as u8,
+        });
     }
     Ok(out)
 }
@@ -135,7 +169,10 @@ pub fn write_rally(points: &[RallyPoint]) -> String {
 pub fn rally_to_wp_rows(points: &[RallyPoint]) -> Vec<WpRow> {
     let mut v: Vec<WpRow> = points
         .iter()
-        .map(|r| WpRow { frame: frame::GLOBAL_RELATIVE_ALT, ..WpRow::nav(cmd::NAV_RALLY_POINT, r.pos) })
+        .map(|r| WpRow {
+            frame: frame::GLOBAL_RELATIVE_ALT,
+            ..WpRow::nav(cmd::NAV_RALLY_POINT, r.pos)
+        })
         .collect();
     renumber(&mut v);
     v
@@ -143,7 +180,13 @@ pub fn rally_to_wp_rows(points: &[RallyPoint]) -> Vec<WpRow> {
 
 /// Rally points from a rally item list (non-rally commands ignored).
 pub fn rally_from_wp_rows(rows: &[WpRow]) -> Vec<RallyPoint> {
-    rows.iter().filter(|r| r.command == cmd::NAV_RALLY_POINT).map(|r| RallyPoint { pos: r.lla(), ..Default::default() }).collect()
+    rows.iter()
+        .filter(|r| r.command == cmd::NAV_RALLY_POINT)
+        .map(|r| RallyPoint {
+            pos: r.lla(),
+            ..Default::default()
+        })
+        .collect()
 }
 
 #[cfg(test)]

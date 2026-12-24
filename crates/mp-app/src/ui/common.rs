@@ -111,7 +111,11 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) -> egui::Response {
 
 /// A green MP-style action button.
 pub fn action_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).color(Color32::BLACK).strong()).fill(MP_GREEN).min_size(egui::vec2(90.0, 24.0)))
+    ui.add(
+        egui::Button::new(RichText::new(text).color(Color32::BLACK).strong())
+            .fill(MP_GREEN)
+            .min_size(egui::vec2(90.0, 24.0)),
+    )
 }
 
 pub fn section(ui: &mut Ui, title: &str) {
@@ -159,7 +163,11 @@ impl Toasts {
     /// Stamp pending toasts with `now`, drop expired ones, cap the stack at 6.
     pub fn update(&mut self, now: f64) {
         for (level, text) in self.pending.drain(..) {
-            self.items.push(Toast { level, text, created: now });
+            self.items.push(Toast {
+                level,
+                text,
+                created: now,
+            });
         }
         self.items.retain(|t| now - t.created < TOAST_SECONDS);
         if self.items.len() > 6 {
@@ -228,7 +236,10 @@ impl PanelGuard {
 
     /// First recorded panel failure, if any: (panel, message).
     pub fn any_failed(&self) -> Option<(&str, &str)> {
-        self.errors.iter().next().map(|(k, v)| (k.as_str(), v.as_str()))
+        self.errors
+            .iter()
+            .next()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
     }
 
     pub fn show(&mut self, ui: &mut Ui, name: &str, f: impl FnOnce(&mut Ui)) {
@@ -294,9 +305,17 @@ pub enum FilePurpose {
 #[derive(Debug)]
 pub enum FileResult {
     /// File picked and read.
-    Opened { purpose: FilePurpose, path: PathBuf, bytes: Result<Vec<u8>, String> },
+    Opened {
+        purpose: FilePurpose,
+        path: PathBuf,
+        bytes: Result<Vec<u8>, String>,
+    },
     /// Save path picked and written.
-    Saved { purpose: FilePurpose, path: PathBuf, result: Result<(), String> },
+    Saved {
+        purpose: FilePurpose,
+        path: PathBuf,
+        result: Result<(), String>,
+    },
     /// Only a path was requested.
     Picked { purpose: FilePurpose, path: PathBuf },
 }
@@ -311,7 +330,11 @@ pub struct FileDialogs {
 impl Default for FileDialogs {
     fn default() -> Self {
         let (tx, rx) = unbounded();
-        FileDialogs { tx, rx, enabled: true }
+        FileDialogs {
+            tx,
+            rx,
+            enabled: true,
+        }
     }
 }
 
@@ -325,48 +348,82 @@ fn dialog(filters: &[(&str, &[&str])]) -> rfd::FileDialog {
 
 impl FileDialogs {
     /// Pick a file and read it, on a worker thread.
-    pub fn open(&self, purpose: FilePurpose, filters: &'static [(&'static str, &'static [&'static str])]) {
+    pub fn open(
+        &self,
+        purpose: FilePurpose,
+        filters: &'static [(&'static str, &'static [&'static str])],
+    ) {
         if !self.enabled {
             return;
         }
         let tx = self.tx.clone();
-        let _ = std::thread::Builder::new().name("file-open".into()).spawn(move || {
-            if let Some(path) = dialog(filters).pick_file() {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string());
-                let _ = tx.send(FileResult::Opened { purpose, path, bytes });
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("file-open".into())
+            .spawn(move || {
+                if let Some(path) = dialog(filters).pick_file() {
+                    let bytes = std::fs::read(&path).map_err(|e| e.to_string());
+                    let _ = tx.send(FileResult::Opened {
+                        purpose,
+                        path,
+                        bytes,
+                    });
+                }
+            });
     }
 
     /// Pick a destination and write `contents`, on a worker thread.
-    pub fn save(&self, purpose: FilePurpose, default_name: &str, filters: &'static [(&'static str, &'static [&'static str])], contents: String) {
+    pub fn save(
+        &self,
+        purpose: FilePurpose,
+        default_name: &str,
+        filters: &'static [(&'static str, &'static [&'static str])],
+        contents: String,
+    ) {
         if !self.enabled {
             return;
         }
         let tx = self.tx.clone();
         let name = default_name.to_owned();
-        let _ = std::thread::Builder::new().name("file-save".into()).spawn(move || {
-            if let Some(path) = dialog(filters).set_file_name(&name).save_file() {
-                let result = std::fs::write(&path, contents).map_err(|e| e.to_string());
-                let _ = tx.send(FileResult::Saved { purpose, path, result });
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("file-save".into())
+            .spawn(move || {
+                if let Some(path) = dialog(filters).set_file_name(&name).save_file() {
+                    let result = std::fs::write(&path, contents).map_err(|e| e.to_string());
+                    let _ = tx.send(FileResult::Saved {
+                        purpose,
+                        path,
+                        result,
+                    });
+                }
+            });
     }
 
     /// Pick a path only (file to open by the backend, or a save destination).
-    pub fn pick(&self, purpose: FilePurpose, save: bool, default_name: &str, filters: &'static [(&'static str, &'static [&'static str])]) {
+    pub fn pick(
+        &self,
+        purpose: FilePurpose,
+        save: bool,
+        default_name: &str,
+        filters: &'static [(&'static str, &'static [&'static str])],
+    ) {
         if !self.enabled {
             return;
         }
         let tx = self.tx.clone();
         let name = default_name.to_owned();
-        let _ = std::thread::Builder::new().name("file-pick".into()).spawn(move || {
-            let d = dialog(filters);
-            let p = if save { d.set_file_name(&name).save_file() } else { d.pick_file() };
-            if let Some(path) = p {
-                let _ = tx.send(FileResult::Picked { purpose, path });
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("file-pick".into())
+            .spawn(move || {
+                let d = dialog(filters);
+                let p = if save {
+                    d.set_file_name(&name).save_file()
+                } else {
+                    d.pick_file()
+                };
+                if let Some(path) = p {
+                    let _ = tx.send(FileResult::Picked { purpose, path });
+                }
+            });
     }
 
     /// Pick a folder (result is `Picked`).
@@ -375,11 +432,13 @@ impl FileDialogs {
             return;
         }
         let tx = self.tx.clone();
-        let _ = std::thread::Builder::new().name("folder-pick".into()).spawn(move || {
-            if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                let _ = tx.send(FileResult::Picked { purpose, path });
-            }
-        });
+        let _ = std::thread::Builder::new()
+            .name("folder-pick".into())
+            .spawn(move || {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    let _ = tx.send(FileResult::Picked { purpose, path });
+                }
+            });
     }
 
     pub fn poll(&self) -> Vec<FileResult> {
@@ -392,24 +451,46 @@ impl FileDialogs {
     }
 }
 
-pub const WP_FILTERS: &[(&str, &[&str])] = &[("Waypoints", &["waypoints", "txt"]), ("All files", &["*"])];
+pub const WP_FILTERS: &[(&str, &[&str])] =
+    &[("Waypoints", &["waypoints", "txt"]), ("All files", &["*"])];
 pub const PLAN_FILTERS: &[(&str, &[&str])] = &[("QGC Plan", &["plan"])];
 pub const KML_FILTERS: &[(&str, &[&str])] = &[("KML", &["kml"])];
 pub const POLY_FILTERS: &[(&str, &[&str])] = &[("Polygon", &["poly", "txt"])];
-pub const PARAM_FILTERS: &[(&str, &[&str])] = &[("Parameter files", &["param", "parm", "params"]), ("All files", &["*"])];
-pub const LOG_FILTERS: &[(&str, &[&str])] = &[("Logs", &["bin", "BIN", "log", "LOG", "tlog"]), ("All files", &["*"])];
+pub const PARAM_FILTERS: &[(&str, &[&str])] = &[
+    ("Parameter files", &["param", "parm", "params"]),
+    ("All files", &["*"]),
+];
+pub const LOG_FILTERS: &[(&str, &[&str])] = &[
+    ("Logs", &["bin", "BIN", "log", "LOG", "tlog"]),
+    ("All files", &["*"]),
+];
 pub const TLOG_FILTERS: &[(&str, &[&str])] = &[("Telemetry logs", &["tlog"])];
 pub const IMAGE_FILTERS: &[(&str, &[&str])] = &[("Images", &["png", "jpg", "jpeg"])];
-pub const FIRMWARE_FILTERS: &[(&str, &[&str])] = &[("Firmware", &["bin", "ihx", "hex", "apj"]), ("All files", &["*"])];
+pub const FIRMWARE_FILTERS: &[(&str, &[&str])] = &[
+    ("Firmware", &["bin", "ihx", "hex", "apj"]),
+    ("All files", &["*"]),
+];
 
 /// Drag value that shows/edits an SI quantity in the user's units (the one conversion layer for
 /// editable numbers). `range_si` is in SI units.
-pub fn unit_drag64(ui: &mut Ui, value_si: &mut f64, units: &crate::units::Units, q: crate::units::Quantity, range_si: std::ops::RangeInclusive<f64>) -> egui::Response {
+pub fn unit_drag64(
+    ui: &mut Ui,
+    value_si: &mut f64,
+    units: &crate::units::Units,
+    q: crate::units::Quantity,
+    range_si: std::ops::RangeInclusive<f64>,
+) -> egui::Response {
     let mut shown = units.to_display(q, *value_si);
     let lo = units.to_display(q, *range_si.start());
     let hi = units.to_display(q, *range_si.end());
     let speed = ((hi - lo) / 1000.0).clamp(0.01, 10.0);
-    let r = ui.add(egui::DragValue::new(&mut shown).range(lo..=hi).speed(speed).max_decimals(2).suffix(format!(" {}", units.suffix(q))));
+    let r = ui.add(
+        egui::DragValue::new(&mut shown)
+            .range(lo..=hi)
+            .speed(speed)
+            .max_decimals(2)
+            .suffix(format!(" {}", units.suffix(q))),
+    );
     if r.changed() {
         *value_si = units.from_display(q, shown);
     }
@@ -417,7 +498,13 @@ pub fn unit_drag64(ui: &mut Ui, value_si: &mut f64, units: &crate::units::Units,
 }
 
 /// `f32` flavour of [`unit_drag64`].
-pub fn unit_drag(ui: &mut Ui, value_si: &mut f32, units: &crate::units::Units, q: crate::units::Quantity, range_si: std::ops::RangeInclusive<f64>) -> egui::Response {
+pub fn unit_drag(
+    ui: &mut Ui,
+    value_si: &mut f32,
+    units: &crate::units::Units,
+    q: crate::units::Quantity,
+    range_si: std::ops::RangeInclusive<f64>,
+) -> egui::Response {
     let mut v = *value_si as f64;
     let r = unit_drag64(ui, &mut v, units, q, range_si);
     if r.changed() {
@@ -429,11 +516,25 @@ pub fn unit_drag(ui: &mut Ui, value_si: &mut f32, units: &crate::units::Units, q
 /// Run one headless egui frame (tests only). Texture deltas are discarded, as egui requires.
 #[cfg(test)]
 pub(crate) fn frame(ctx: &egui::Context, f: impl FnMut(&mut Ui)) -> egui::FullOutput {
-    frame_with(ctx, egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))), ..Default::default() }, f)
+    frame_with(
+        ctx,
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1600.0, 1000.0),
+            )),
+            ..Default::default()
+        },
+        f,
+    )
 }
 
 #[cfg(test)]
-pub(crate) fn frame_with(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut(&mut Ui)) -> egui::FullOutput {
+pub(crate) fn frame_with(
+    ctx: &egui::Context,
+    raw: egui::RawInput,
+    f: impl FnMut(&mut Ui),
+) -> egui::FullOutput {
     let mut out = ctx.run_ui(raw, f);
     out.textures_delta.clear();
     out
@@ -481,15 +582,24 @@ mod tests {
         assert_ne!(check_color(CheckState::Pass), check_color(CheckState::Fail));
         assert_eq!(check_icon(CheckState::Pass), "✔");
         assert_eq!(severity_color(2), BAD);
-        assert_ne!(alert_color(AlertLevel::Info), alert_color(AlertLevel::Critical));
+        assert_ne!(
+            alert_color(AlertLevel::Info),
+            alert_color(AlertLevel::Critical)
+        );
     }
 
     #[test]
     fn dialogs_disabled_and_inject() {
-        let d = FileDialogs { enabled: false, ..Default::default() };
+        let d = FileDialogs {
+            enabled: false,
+            ..Default::default()
+        };
         d.open(FilePurpose::LoadMission, WP_FILTERS);
         assert!(d.poll().is_empty());
-        d.inject(FileResult::Picked { purpose: FilePurpose::OpenLog, path: "x".into() });
+        d.inject(FileResult::Picked {
+            purpose: FilePurpose::OpenLog,
+            path: "x".into(),
+        });
         assert_eq!(d.poll().len(), 1);
     }
 }

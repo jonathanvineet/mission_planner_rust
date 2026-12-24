@@ -59,7 +59,11 @@ pub enum SikUploadError {
 }
 
 fn io_err(e: std::io::Error, what: &'static str) -> SikUploadError {
-    if e.kind() == std::io::ErrorKind::TimedOut { SikUploadError::Timeout(what) } else { SikUploadError::Io(e.to_string()) }
+    if e.kind() == std::io::ErrorKind::TimedOut {
+        SikUploadError::Timeout(what)
+    } else {
+        SikUploadError::Io(e.to_string())
+    }
 }
 
 /// Known SiK boards (bootloader GET_DEVICE id).
@@ -122,8 +126,14 @@ impl SikImage {
         if h.segments.is_empty() {
             return Err(SikUploadError::Image("no data".into()));
         }
-        let banking = h.segments.iter().any(|(a, d)| u64::from(*a) + d.len() as u64 > 0x1_0000);
-        Ok(Self { blocks: h.segments, banking })
+        let banking = h
+            .segments
+            .iter()
+            .any(|(a, d)| u64::from(*a) + d.len() as u64 > 0x1_0000);
+        Ok(Self {
+            blocks: h.segments,
+            banking,
+        })
     }
 
     pub fn total_bytes(&self) -> usize {
@@ -141,7 +151,10 @@ pub struct SikUploadConfig {
 
 impl Default for SikUploadConfig {
     fn default() -> Self {
-        Self { timeout: Duration::from_millis(500), erase_timeout: Duration::from_secs(3) }
+        Self {
+            timeout: Duration::from_millis(500),
+            erase_timeout: Duration::from_secs(3),
+        }
     }
 }
 
@@ -154,7 +167,11 @@ pub struct SikUploader<P: Read + Write> {
 
 impl<P: Read + Write> SikUploader<P> {
     pub fn new(port: P, cfg: SikUploadConfig) -> Self {
-        Self { port, cfg, banked: false }
+        Self {
+            port,
+            cfg,
+            banked: false,
+        }
     }
 
     pub fn into_inner(self) -> P {
@@ -193,7 +210,8 @@ impl<P: Read + Write> SikUploader<P> {
     pub fn get_device(&mut self) -> Result<(SikBoard, u8), SikUploadError> {
         self.send(&[code::GET_DEVICE, code::EOC])?;
         let mut b = [0u8; 2];
-        read_exact_timeout(&mut self.port, &mut b, self.cfg.timeout).map_err(|e| io_err(e, "get_device"))?;
+        read_exact_timeout(&mut self.port, &mut b, self.cfg.timeout)
+            .map_err(|e| io_err(e, "get_device"))?;
         self.get_sync(self.cfg.timeout, "get_device")?;
         let board = SikBoard::from_id(b[0]).ok_or(SikUploadError::UnknownBoard(b[0]))?;
         self.banked = b[0] & 0x80 != 0;
@@ -215,7 +233,14 @@ impl<P: Read + Write> SikUploader<P> {
         self.get_sync(self.cfg.timeout, "load_address")
     }
 
-    fn program_block(&mut self, data: &[u8], done: &mut usize, total: usize, progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(), SikUploadError> {
+    fn program_block(
+        &mut self,
+        data: &[u8],
+        done: &mut usize,
+        total: usize,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<(), SikUploadError> {
         for c in data.chunks(PROG_MULTI_MAX) {
             if cancel.load(Ordering::Relaxed) {
                 return Err(SikUploadError::Cancelled);
@@ -231,12 +256,20 @@ impl<P: Read + Write> SikUploader<P> {
         Ok(())
     }
 
-    fn verify_block(&mut self, base: u32, data: &[u8], done: &mut usize, total: usize, progress: &mut dyn FnMut(f32)) -> Result<(), SikUploadError> {
+    fn verify_block(
+        &mut self,
+        base: u32,
+        data: &[u8],
+        done: &mut usize,
+        total: usize,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<(), SikUploadError> {
         let mut off = 0usize;
         for c in data.chunks(READ_MULTI_MAX) {
             self.send(&[code::READ_MULTI, c.len() as u8, code::EOC])?;
             let mut got = vec![0u8; c.len()];
-            read_exact_timeout(&mut self.port, &mut got, self.cfg.timeout).map_err(|e| io_err(e, "read_multi"))?;
+            read_exact_timeout(&mut self.port, &mut got, self.cfg.timeout)
+                .map_err(|e| io_err(e, "read_multi"))?;
             if let Some(p) = got.iter().zip(c).position(|(a, b)| a != b) {
                 return Err(SikUploadError::Verify(base + (off + p) as u32));
             }
@@ -254,7 +287,12 @@ impl<P: Read + Write> SikUploader<P> {
     }
 
     /// Sync, identify, erase, program every block, verify, reboot. Progress 0..1 covers program + verify.
-    pub fn upload(&mut self, img: &SikImage, progress: &mut dyn FnMut(f32), cancel: &AtomicBool) -> Result<(SikBoard, u8), SikUploadError> {
+    pub fn upload(
+        &mut self,
+        img: &SikImage,
+        progress: &mut dyn FnMut(f32),
+        cancel: &AtomicBool,
+    ) -> Result<(SikBoard, u8), SikUploadError> {
         self.sync()?;
         let dev = self.get_device()?;
         if img.banking && !self.banked {
@@ -288,7 +326,11 @@ pub fn spawn_sik_upload<P: Read + Write + Send + 'static>(
     port: P,
     img: SikImage,
     cfg: SikUploadConfig,
-) -> (Receiver<SikUploadEvent>, Arc<AtomicBool>, Option<JoinHandle<()>>) {
+) -> (
+    Receiver<SikUploadEvent>,
+    Arc<AtomicBool>,
+    Option<JoinHandle<()>>,
+) {
     let (tx, rx) = crossbeam_channel::unbounded();
     let cancel = Arc::new(AtomicBool::new(false));
     let c2 = cancel.clone();
@@ -296,9 +338,13 @@ pub fn spawn_sik_upload<P: Read + Write + Send + 'static>(
         .name("mp-hw-sik-upload".into())
         .spawn(move || {
             let mut up = SikUploader::new(port, cfg);
-            let r = up.upload(&img, &mut |f| {
-                let _ = tx.send(SikUploadEvent::Progress(f));
-            }, &c2);
+            let r = up.upload(
+                &img,
+                &mut |f| {
+                    let _ = tx.send(SikUploadEvent::Progress(f));
+                },
+                &c2,
+            );
             let _ = tx.send(SikUploadEvent::Finished(r));
         })
         .ok();
@@ -315,12 +361,19 @@ mod tests {
         b.extend_from_slice(data);
         let sum = b.iter().fold(0u8, |a, x| a.wrapping_add(*x));
         b.push(sum.wrapping_neg());
-        format!(":{}", b.iter().map(|x| format!("{x:02X}")).collect::<String>())
+        format!(
+            ":{}",
+            b.iter().map(|x| format!("{x:02X}")).collect::<String>()
+        )
     }
 
     fn ihx(banked: bool) -> String {
         let data: Vec<u8> = (0..100u8).collect();
-        let mut lines = vec![rec(0x0400, 0, &data[..50]), rec(0x0432, 0, &data[50..]), rec(0x2000, 0, &[1, 2, 3])];
+        let mut lines = vec![
+            rec(0x0400, 0, &data[..50]),
+            rec(0x0432, 0, &data[50..]),
+            rec(0x2000, 0, &[1, 2, 3]),
+        ];
         if banked {
             lines.push(rec(0, 4, &[0x00, 0x01]));
             lines.push(rec(0x8000, 0, &[9, 9]));
@@ -330,7 +383,10 @@ mod tests {
     }
 
     fn cfg() -> SikUploadConfig {
-        SikUploadConfig { timeout: Duration::from_millis(30), erase_timeout: Duration::from_millis(50) }
+        SikUploadConfig {
+            timeout: Duration::from_millis(30),
+            erase_timeout: Duration::from_millis(50),
+        }
     }
 
     #[test]
@@ -359,7 +415,9 @@ mod tests {
         let img = SikImage::parse(&ihx(false)).unwrap();
         let mut up = SikUploader::new(FakeSikBootloader::new(0x4e, 0x91), cfg());
         let mut last = 0.0;
-        let dev = up.upload(&img, &mut |f| last = f, &AtomicBool::new(false)).unwrap();
+        let dev = up
+            .upload(&img, &mut |f| last = f, &AtomicBool::new(false))
+            .unwrap();
         assert_eq!(dev, (SikBoard::HmTrp, 0x91));
         assert_eq!(last, 1.0);
         let fake = up.into_inner();
@@ -373,9 +431,13 @@ mod tests {
     fn banked_images() {
         let img = SikImage::parse(&ihx(true)).unwrap();
         let mut up = SikUploader::new(FakeSikBootloader::new(0x4e, 0x91), cfg());
-        assert_eq!(up.upload(&img, &mut |_| {}, &AtomicBool::new(false)), Err(SikUploadError::NeedsBanking));
+        assert_eq!(
+            up.upload(&img, &mut |_| {}, &AtomicBool::new(false)),
+            Err(SikUploadError::NeedsBanking)
+        );
         let mut up = SikUploader::new(FakeSikBootloader::new(0x83, 0x91), cfg());
-        up.upload(&img, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+        up.upload(&img, &mut |_| {}, &AtomicBool::new(false))
+            .unwrap();
         assert_eq!(up.into_inner().flash.get(&0x1_8001), Some(&9));
     }
 
@@ -384,14 +446,26 @@ mod tests {
         let img = SikImage::parse(&ihx(false)).unwrap();
         let mut f = FakeSikBootloader::new(0x4e, 0x91);
         f.silent = true;
-        assert_eq!(SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)), Err(SikUploadError::NoSync));
+        assert_eq!(
+            SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)),
+            Err(SikUploadError::NoSync)
+        );
         let f = FakeSikBootloader::new(0x01, 0x91);
-        assert_eq!(SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)), Err(SikUploadError::UnknownBoard(1)));
+        assert_eq!(
+            SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)),
+            Err(SikUploadError::UnknownBoard(1))
+        );
         let mut f = FakeSikBootloader::new(0x4e, 0x91);
         f.corrupt_reads = true;
-        assert!(matches!(SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)), Err(SikUploadError::Verify(0x400))));
+        assert!(matches!(
+            SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(false)),
+            Err(SikUploadError::Verify(0x400))
+        ));
         let f = FakeSikBootloader::new(0x4e, 0x91);
-        assert_eq!(SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(true)), Err(SikUploadError::Cancelled));
+        assert_eq!(
+            SikUploader::new(f, cfg()).upload(&img, &mut |_| {}, &AtomicBool::new(true)),
+            Err(SikUploadError::Cancelled)
+        );
     }
 
     #[test]

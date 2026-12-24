@@ -1,6 +1,6 @@
 //! QGC WPL 110 `.waypoints` files, byte-compatible with Mission Planner's writer.
 
-use super::{lines, parse_int, FileError, WpRow};
+use super::{FileError, WpRow, lines, parse_int};
 use crate::waypoint_file::{f32_dec, fmt_g};
 
 /// Line terminator for writers.
@@ -23,23 +23,36 @@ impl LineEnding {
 /// lines and `#` comments. Row 0 is normally home.
 pub fn parse_wpl110(text: &str) -> Result<Vec<WpRow>, FileError> {
     let mut it = lines(text).filter(|(_, l)| !l.trim_start().starts_with('#'));
-    let header = it.next().ok_or(FileError::Header { expected: "QGC WPL 110" })?;
+    let header = it.next().ok_or(FileError::Header {
+        expected: "QGC WPL 110",
+    })?;
     let h: Vec<&str> = header.1.split_whitespace().collect();
     if h.len() < 3 || h[0] != "QGC" || h[1] != "WPL" {
-        return Err(FileError::Header { expected: "QGC WPL 110" });
+        return Err(FileError::Header {
+            expected: "QGC WPL 110",
+        });
     }
     let mut out = Vec::new();
     for (ln, line) in it {
         let f: Vec<&str> = line.split_whitespace().collect();
         if f.len() < 12 {
-            return Err(FileError::Parse { line: ln, msg: format!("expected 12 fields, found {}", f.len()) });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: format!("expected 12 fields, found {}", f.len()),
+            });
         }
-        let pe = |msg: &str| FileError::Parse { line: ln, msg: msg.to_string() };
+        let pe = |msg: &str| FileError::Parse {
+            line: ln,
+            msg: msg.to_string(),
+        };
         let int = |i: usize, lo: i64, hi: i64, name: &str| -> Result<i64, FileError> {
-            parse_int(f[i]).filter(|v| (lo..=hi).contains(v)).ok_or_else(|| pe(&format!("bad {name} '{}'", f[i])))
+            parse_int(f[i])
+                .filter(|v| (lo..=hi).contains(v))
+                .ok_or_else(|| pe(&format!("bad {name} '{}'", f[i])))
         };
         let flt = |i: usize, name: &str| -> Result<f64, FileError> {
-            f[i].parse::<f64>().map_err(|_| pe(&format!("bad {name} '{}'", f[i])))
+            f[i].parse::<f64>()
+                .map_err(|_| pe(&format!("bad {name} '{}'", f[i])))
         };
         out.push(WpRow {
             seq: int(0, 0, u16::MAX as i64, "seq")? as u16,
@@ -131,7 +144,10 @@ mod tests {
         assert_eq!(rows[2].lat, -35.3625991);
         assert_eq!(rows[2].frame, 3);
         assert_eq!(write_wpl110(&rows), MP_FILE);
-        assert_eq!(write_wpl110_with(&rows, LineEnding::Lf), MP_FILE.replace("\r\n", "\n"));
+        assert_eq!(
+            write_wpl110_with(&rows, LineEnding::Lf),
+            MP_FILE.replace("\r\n", "\n")
+        );
     }
 
     #[test]
@@ -148,7 +164,10 @@ mod tests {
     #[test]
     fn errors() {
         assert!(matches!(parse_wpl110(""), Err(FileError::Header { .. })));
-        assert!(matches!(parse_wpl110("hello"), Err(FileError::Header { .. })));
+        assert!(matches!(
+            parse_wpl110("hello"),
+            Err(FileError::Header { .. })
+        ));
         match parse_wpl110("QGC WPL 110\n0 1 0 16 0 0 0 0 1 2 3") {
             Err(FileError::Parse { line, .. }) => assert_eq!(line, 2),
             e => panic!("{e:?}"),
@@ -170,20 +189,22 @@ mod tests {
             -500.0f32..10000.0,
             any::<bool>(),
         )
-            .prop_map(|(seq, current, frame, command, p, lat, lon, alt, autocontinue)| WpRow {
-                seq,
-                current,
-                frame,
-                command,
-                p1: p[0],
-                p2: p[1],
-                p3: p[2],
-                p4: p[3],
-                lat,
-                lon,
-                alt,
-                autocontinue,
-            })
+            .prop_map(
+                |(seq, current, frame, command, p, lat, lon, alt, autocontinue)| WpRow {
+                    seq,
+                    current,
+                    frame,
+                    command,
+                    p1: p[0],
+                    p2: p[1],
+                    p3: p[2],
+                    p4: p[3],
+                    lat,
+                    lon,
+                    alt,
+                    autocontinue,
+                },
+            )
     }
 
     proptest! {

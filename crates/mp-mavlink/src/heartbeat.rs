@@ -7,7 +7,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mavlink::MavHeader;
-use mavlink::dialects::ardupilotmega::{HEARTBEAT_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType};
+use mavlink::dialects::ardupilotmega::{
+    HEARTBEAT_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType,
+};
 
 use crate::{LinkError, MavMsg, MavTransport};
 
@@ -41,28 +43,37 @@ impl HeartbeatEmitter {
         let sent = Arc::new(AtomicU64::new(0));
         let (s2, c2) = (stop.clone(), sent.clone());
         let interval = interval.max(Duration::from_millis(10));
-        let handle = std::thread::Builder::new().name("gcs-heartbeat".into()).spawn(move || {
-            let msg = gcs_heartbeat();
-            let mut next = Instant::now();
-            while !s2.load(Ordering::SeqCst) {
-                let now = Instant::now();
-                if now >= next {
-                    match transport.send(header, &msg) {
-                        Ok(()) => {
-                            c2.fetch_add(1, Ordering::Relaxed);
+        let handle = std::thread::Builder::new()
+            .name("gcs-heartbeat".into())
+            .spawn(move || {
+                let msg = gcs_heartbeat();
+                let mut next = Instant::now();
+                while !s2.load(Ordering::SeqCst) {
+                    let now = Instant::now();
+                    if now >= next {
+                        match transport.send(header, &msg) {
+                            Ok(()) => {
+                                c2.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(LinkError::Closed) => break,
+                            Err(e) => log::debug!("heartbeat send failed: {e}"),
                         }
-                        Err(LinkError::Closed) => break,
-                        Err(e) => log::debug!("heartbeat send failed: {e}"),
+                        next += interval;
+                        if next < now {
+                            next = now + interval;
+                        }
                     }
-                    next += interval;
-                    if next < now {
-                        next = now + interval;
-                    }
+                    std::thread::sleep(
+                        next.saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(50)),
+                    );
                 }
-                std::thread::sleep(next.saturating_duration_since(Instant::now()).min(Duration::from_millis(50)));
-            }
-        })?;
-        Ok(Self { stop, sent, handle: Some(handle) })
+            })?;
+        Ok(Self {
+            stop,
+            sent,
+            handle: Some(handle),
+        })
     }
 
     /// Heartbeats sent so far.
@@ -98,11 +109,21 @@ mod tests {
     fn emits_gcs_heartbeats() {
         let (a, b) = memory_pair();
         let rx = b.subscribe();
-        let hb = HeartbeatEmitter::start(Arc::new(a), MavHeader { system_id: 255, component_id: 190, sequence: 0 }, Duration::from_millis(20))
-            .unwrap();
+        let hb = HeartbeatEmitter::start(
+            Arc::new(a),
+            MavHeader {
+                system_id: 255,
+                component_id: 190,
+                sequence: 0,
+            },
+            Duration::from_millis(20),
+        )
+        .unwrap();
         for _ in 0..3 {
             let f = rx.recv_timeout(Duration::from_secs(2)).unwrap();
-            assert!(matches!(f.msg, MavMessage::HEARTBEAT(ref d) if d.mavtype == MavType::MAV_TYPE_GCS));
+            assert!(
+                matches!(f.msg, MavMessage::HEARTBEAT(ref d) if d.mavtype == MavType::MAV_TYPE_GCS)
+            );
             assert_eq!(f.header.system_id, 255);
         }
         assert!(hb.sent() >= 3);
@@ -113,7 +134,9 @@ mod tests {
     fn stops_when_link_closed() {
         let (a, _b) = memory_pair();
         a.close();
-        let hb = HeartbeatEmitter::start(Arc::new(a), MavHeader::default(), Duration::from_millis(10)).unwrap();
+        let hb =
+            HeartbeatEmitter::start(Arc::new(a), MavHeader::default(), Duration::from_millis(10))
+                .unwrap();
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(hb.sent(), 0);
         drop(hb);

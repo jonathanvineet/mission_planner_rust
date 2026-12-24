@@ -148,7 +148,11 @@ pub fn parse(xml: &str) -> Result<CmdTable, String> {
                         }
                     }
                     3 => {
-                        current = cmd_id(&name).map(|id| CmdDef { name: name.clone(), id, labels: Default::default() });
+                        current = cmd_id(&name).map(|id| CmdDef {
+                            name: name.clone(),
+                            id,
+                            labels: Default::default(),
+                        });
                         if current.is_none() {
                             log::debug!("mavcmd.xml: unknown command {name}");
                         }
@@ -190,7 +194,12 @@ pub fn parse(xml: &str) -> Result<CmdTable, String> {
                 depth = depth.saturating_sub(1);
             }
             Ok(Event::Eof) => break,
-            Err(e) => return Err(format!("mavcmd.xml parse error at {}: {e}", reader.buffer_position())),
+            Err(e) => {
+                return Err(format!(
+                    "mavcmd.xml parse error at {}: {e}",
+                    reader.buffer_position()
+                ));
+            }
             Ok(_) => {}
         }
     }
@@ -216,7 +225,10 @@ impl CmdTable {
 
     pub fn find(&self, fam: CmdFamily, id: u16) -> Option<&CmdDef> {
         self.commands(fam).iter().find(|c| c.id == id).or_else(|| {
-            self.families.values().flat_map(|v| v.iter()).find(|c| c.id == id)
+            self.families
+                .values()
+                .flat_map(|v| v.iter())
+                .find(|c| c.id == id)
         })
     }
 }
@@ -244,21 +256,64 @@ pub fn cmd_name(id: u16) -> String {
 /// Column labels for a command; generic labels when unknown.
 pub fn labels(fam: CmdFamily, id: u16) -> [String; 7] {
     match id {
-        5001 | 5002 => return ["Vertices".into(), "".into(), "".into(), "".into(), "Lat".into(), "Long".into(), "".into()],
-        5003 | 5004 => return ["Radius".into(), "".into(), "".into(), "".into(), "Lat".into(), "Long".into(), "".into()],
-        5000 | 5100 => return ["".into(), "".into(), "".into(), "".into(), "Lat".into(), "Long".into(), "Alt".into()],
+        5001 | 5002 => {
+            return [
+                "Vertices".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+                "Lat".into(),
+                "Long".into(),
+                "".into(),
+            ];
+        }
+        5003 | 5004 => {
+            return [
+                "Radius".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+                "Lat".into(),
+                "Long".into(),
+                "".into(),
+            ];
+        }
+        5000 | 5100 => {
+            return [
+                "".into(),
+                "".into(),
+                "".into(),
+                "".into(),
+                "Lat".into(),
+                "Long".into(),
+                "Alt".into(),
+            ];
+        }
         _ => {}
     }
     table()
         .find(fam, id)
         .map(|c| c.labels.clone())
-        .unwrap_or_else(|| ["P1".into(), "P2".into(), "P3".into(), "P4".into(), "Lat".into(), "Long".into(), "Alt".into()])
+        .unwrap_or_else(|| {
+            [
+                "P1".into(),
+                "P2".into(),
+                "P3".into(),
+                "P4".into(),
+                "Lat".into(),
+                "Long".into(),
+                "Alt".into(),
+            ]
+        })
 }
 
 /// Whether a command id is a navigation command with a position (used for path drawing and
 /// distance computation).
 pub fn is_nav_with_location(id: u16) -> bool {
-    matches!(id, 16 | 17 | 18 | 19 | 21 | 22 | 30 | 31 | 36 | 82 | 84 | 85 | 94 | 5000..=5004 | 5100)
+    matches!(
+        id,
+        16 | 17 | 18 | 19 | 21 | 22 | 30 | 31 | 36 | 82 | 84 | 85 | 94 | 5000..=5004 | 5100
+    )
 }
 
 #[cfg(test)]

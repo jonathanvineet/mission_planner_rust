@@ -119,7 +119,11 @@ impl<'a> BitReader<'a> {
             return Some(v as i64);
         }
         let sign = 1u64 << (n - 1);
-        Some(if v & sign != 0 { (v | !((1u64 << n) - 1)) as i64 } else { v as i64 })
+        Some(if v & sign != 0 {
+            (v | !((1u64 << n) - 1)) as i64
+        } else {
+            v as i64
+        })
     }
 
     pub fn read_bool(&mut self) -> Option<bool> {

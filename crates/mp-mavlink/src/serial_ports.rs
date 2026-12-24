@@ -44,17 +44,33 @@ pub struct SerialPortInfo {
 }
 
 /// Classify a USB device by VID/PID and descriptor strings. Returns (hint, board name).
-pub fn classify_usb(vid: u16, pid: u16, manufacturer: Option<&str>, product: Option<&str>) -> (DeviceHint, Option<String>) {
-    let text = format!("{} {}", manufacturer.unwrap_or(""), product.unwrap_or("")).to_ascii_lowercase();
+pub fn classify_usb(
+    vid: u16,
+    pid: u16,
+    manufacturer: Option<&str>,
+    product: Option<&str>,
+) -> (DeviceHint, Option<String>) {
+    let text =
+        format!("{} {}", manufacturer.unwrap_or(""), product.unwrap_or("")).to_ascii_lowercase();
     let prod = product.map(str::to_string);
-    let bl = text.contains("bl") && (text.contains("-bl") || text.contains(" bl") || text.contains("bootloader"));
+    let bl = text.contains("bl")
+        && (text.contains("-bl") || text.contains(" bl") || text.contains("bootloader"));
     let fw_or_bl = |name: &str| -> (DeviceHint, Option<String>) {
         let n = prod.clone().unwrap_or_else(|| name.to_string());
-        if bl { (DeviceHint::Bootloader, Some(n)) } else { (DeviceHint::Autopilot, Some(n)) }
+        if bl {
+            (DeviceHint::Bootloader, Some(n))
+        } else {
+            (DeviceHint::Autopilot, Some(n))
+        }
     };
     match (vid, pid) {
         // ArduPilot pid.codes allocation: 0x5740 firmware, 0x5741 ChibiOS bootloader
-        (0x1209, 0x5741) => return (DeviceHint::Bootloader, prod.or(Some("ArduPilot bootloader".into()))),
+        (0x1209, 0x5741) => {
+            return (
+                DeviceHint::Bootloader,
+                prod.or(Some("ArduPilot bootloader".into())),
+            );
+        }
         (0x1209, 0x5740) => return fw_or_bl("ArduPilot"),
         // 3D Robotics / PX4 FMU (Pixhawk 1, 2.4.8, fmuv2..v6 bootloaders and firmware)
         (0x26AC, 0x0010..=0x0013) => return fw_or_bl("Pixhawk"),
@@ -73,18 +89,30 @@ pub fn classify_usb(vid: u16, pid: u16, manufacturer: Option<&str>, product: Opt
         // mRo
         (0x1FC9, _) if text.contains("mro") => return fw_or_bl("mRo"),
         // APM 2.x (Arduino Mega 2560 USB)
-        (0x2341, 0x0010 | 0x0042) => return (DeviceHint::Autopilot, Some("APM2 / Arduino Mega".into())),
+        (0x2341, 0x0010 | 0x0042) => {
+            return (DeviceHint::Autopilot, Some("APM2 / Arduino Mega".into()));
+        }
         // STM32 virtual COM port used by many F4/F7/H7 ArduPilot boards (Matek, SpeedyBee, Omnibus ...)
         (0x0483, 0x5740) => return fw_or_bl("STM32 flight controller"),
         (0x0483, 0xDF11) => return (DeviceHint::Bootloader, Some("STM32 DFU".into())),
         _ => {}
     }
-    if text.contains("ardupilot") || text.contains("pixhawk") || text.contains("px4") || text.contains("fmu")
-        || text.contains("cube") || text.contains("matek") || text.contains("speedybee") || text.contains("kakute")
+    if text.contains("ardupilot")
+        || text.contains("pixhawk")
+        || text.contains("px4")
+        || text.contains("fmu")
+        || text.contains("cube")
+        || text.contains("matek")
+        || text.contains("speedybee")
+        || text.contains("kakute")
     {
         return fw_or_bl("Flight controller");
     }
-    if text.contains("rfd") || text.contains("sik") || text.contains("3dr radio") || text.contains("telemetry") {
+    if text.contains("rfd")
+        || text.contains("sik")
+        || text.contains("3dr radio")
+        || text.contains("telemetry")
+    {
         return (DeviceHint::TelemetryRadio, prod);
     }
     match vid {
@@ -111,7 +139,14 @@ fn convert(p: serialport::SerialPortInfo) -> SerialPortInfo {
     };
     match p.port_type {
         serialport::SerialPortType::UsbPort(u) => {
-            return usb_port_info(&p.port_name, u.vid, u.pid, u.manufacturer, u.product, u.serial_number);
+            return usb_port_info(
+                &p.port_name,
+                u.vid,
+                u.pid,
+                u.manufacturer,
+                u.product,
+                u.serial_number,
+            );
         }
         serialport::SerialPortType::BluetoothPort => {
             info.kind = PortKind::Bluetooth;
@@ -122,8 +157,10 @@ fn convert(p: serialport::SerialPortInfo) -> SerialPortInfo {
         }
         serialport::SerialPortType::Unknown => {}
     }
-    info.likely_ardupilot =
-        matches!(info.hint, DeviceHint::Autopilot | DeviceHint::Bootloader | DeviceHint::TelemetryRadio);
+    info.likely_ardupilot = matches!(
+        info.hint,
+        DeviceHint::Autopilot | DeviceHint::Bootloader | DeviceHint::TelemetryRadio
+    );
     info
 }
 
@@ -137,7 +174,10 @@ pub fn usb_port_info(
     serial_number: Option<String>,
 ) -> SerialPortInfo {
     let (hint, board) = classify_usb(vid, pid, manufacturer.as_deref(), product.as_deref());
-    let label = product.clone().or_else(|| manufacturer.clone()).unwrap_or_else(|| "USB serial".into());
+    let label = product
+        .clone()
+        .or_else(|| manufacturer.clone())
+        .unwrap_or_else(|| "USB serial".into());
     SerialPortInfo {
         name: name.to_string(),
         kind: PortKind::Usb,
@@ -147,7 +187,10 @@ pub fn usb_port_info(
         manufacturer,
         product,
         serial_number,
-        likely_ardupilot: matches!(hint, DeviceHint::Autopilot | DeviceHint::Bootloader | DeviceHint::TelemetryRadio),
+        likely_ardupilot: matches!(
+            hint,
+            DeviceHint::Autopilot | DeviceHint::Bootloader | DeviceHint::TelemetryRadio
+        ),
         hint,
         board,
     }
@@ -162,7 +205,11 @@ pub fn sort_ports(mut ports: Vec<SerialPortInfo>) -> Vec<SerialPortInfo> {
         None => true,
     });
     ports.sort_by(|a, b| {
-        (!a.likely_ardupilot, a.kind != PortKind::Usb, a.name.clone()).cmp(&(!b.likely_ardupilot, b.kind != PortKind::Usb, b.name.clone()))
+        (!a.likely_ardupilot, a.kind != PortKind::Usb, a.name.clone()).cmp(&(
+            !b.likely_ardupilot,
+            b.kind != PortKind::Usb,
+            b.name.clone(),
+        ))
     });
     ports
 }
@@ -184,24 +231,72 @@ mod tests {
 
     #[test]
     fn classifies_known_boards() {
-        assert_eq!(classify_usb(0x2DAE, 0x1016, Some("CubePilot"), Some("CubeOrange")).0, DeviceHint::Autopilot);
-        assert_eq!(classify_usb(0x2DAE, 0x1016, Some("CubePilot"), Some("CubeOrange-BL")).0, DeviceHint::Bootloader);
-        assert_eq!(classify_usb(0x1209, 0x5741, None, None).0, DeviceHint::Bootloader);
-        assert_eq!(classify_usb(0x1209, 0x5740, None, Some("MatekH743")).1.as_deref(), Some("MatekH743"));
-        assert_eq!(classify_usb(0x26AC, 0x0011, None, None).0, DeviceHint::Autopilot);
-        assert_eq!(classify_usb(0x0403, 0x6015, None, None).0, DeviceHint::TelemetryRadio);
-        assert_eq!(classify_usb(0x10C4, 0xEA60, Some("Silicon Labs"), Some("CP2102")).0, DeviceHint::UsbSerialAdapter);
-        assert_eq!(classify_usb(0x1234, 0x0001, Some("ACME"), Some("RFD900x")).0, DeviceHint::TelemetryRadio);
-        assert_eq!(classify_usb(0x1234, 0x0001, Some("ArduPilot"), Some("fmuv3")).0, DeviceHint::Autopilot);
-        assert_eq!(classify_usb(0x1234, 0x0001, None, None).0, DeviceHint::Unknown);
+        assert_eq!(
+            classify_usb(0x2DAE, 0x1016, Some("CubePilot"), Some("CubeOrange")).0,
+            DeviceHint::Autopilot
+        );
+        assert_eq!(
+            classify_usb(0x2DAE, 0x1016, Some("CubePilot"), Some("CubeOrange-BL")).0,
+            DeviceHint::Bootloader
+        );
+        assert_eq!(
+            classify_usb(0x1209, 0x5741, None, None).0,
+            DeviceHint::Bootloader
+        );
+        assert_eq!(
+            classify_usb(0x1209, 0x5740, None, Some("MatekH743"))
+                .1
+                .as_deref(),
+            Some("MatekH743")
+        );
+        assert_eq!(
+            classify_usb(0x26AC, 0x0011, None, None).0,
+            DeviceHint::Autopilot
+        );
+        assert_eq!(
+            classify_usb(0x0403, 0x6015, None, None).0,
+            DeviceHint::TelemetryRadio
+        );
+        assert_eq!(
+            classify_usb(0x10C4, 0xEA60, Some("Silicon Labs"), Some("CP2102")).0,
+            DeviceHint::UsbSerialAdapter
+        );
+        assert_eq!(
+            classify_usb(0x1234, 0x0001, Some("ACME"), Some("RFD900x")).0,
+            DeviceHint::TelemetryRadio
+        );
+        assert_eq!(
+            classify_usb(0x1234, 0x0001, Some("ArduPilot"), Some("fmuv3")).0,
+            DeviceHint::Autopilot
+        );
+        assert_eq!(
+            classify_usb(0x1234, 0x0001, None, None).0,
+            DeviceHint::Unknown
+        );
     }
 
     #[test]
     fn convert_and_sort() {
-        let usb = usb_port_info("/dev/cu.usbmodem1", 0x1209, 0x5740, Some("ArduPilot".into()), Some("CubeOrange".into()), Some("X".into()));
-        let bt = serialport::SerialPortInfo { port_name: "/dev/cu.Bluetooth".into(), port_type: serialport::SerialPortType::BluetoothPort };
-        let twin = serialport::SerialPortInfo { port_name: "/dev/tty.usbmodem1".into(), port_type: serialport::SerialPortType::Unknown };
-        let pci = serialport::SerialPortInfo { port_name: "/dev/ttyS0".into(), port_type: serialport::SerialPortType::PciPort };
+        let usb = usb_port_info(
+            "/dev/cu.usbmodem1",
+            0x1209,
+            0x5740,
+            Some("ArduPilot".into()),
+            Some("CubeOrange".into()),
+            Some("X".into()),
+        );
+        let bt = serialport::SerialPortInfo {
+            port_name: "/dev/cu.Bluetooth".into(),
+            port_type: serialport::SerialPortType::BluetoothPort,
+        };
+        let twin = serialport::SerialPortInfo {
+            port_name: "/dev/tty.usbmodem1".into(),
+            port_type: serialport::SerialPortType::Unknown,
+        };
+        let pci = serialport::SerialPortInfo {
+            port_name: "/dev/ttyS0".into(),
+            port_type: serialport::SerialPortType::PciPort,
+        };
         let v = sort_ports(vec![convert(bt), convert(twin), convert(pci), usb]);
         assert_eq!(v.len(), 3);
         assert_eq!(v[0].name, "/dev/cu.usbmodem1");

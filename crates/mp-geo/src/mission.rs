@@ -2,9 +2,9 @@
 //! splines, and altitude-frame conversions (absolute / relative-to-home / terrain).
 
 use crate::geodesy::haversine_distance;
-use crate::spline::{path_preview, PathWaypoint};
+use crate::spline::{PathWaypoint, path_preview};
 use crate::types::Lla;
-use crate::waypoint_file::{cmd, frame, WpRow};
+use crate::waypoint_file::{WpRow, cmd, frame};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -41,7 +41,13 @@ impl AltFrame {
 
 /// Convert an altitude between frames. `home_amsl` = home altitude AMSL; `terrain_amsl` = ground
 /// elevation AMSL under the point (needed only when either frame is `Terrain`).
-pub fn convert_alt(alt: f64, from: AltFrame, to: AltFrame, home_amsl: f64, terrain_amsl: Option<f64>) -> Option<f64> {
+pub fn convert_alt(
+    alt: f64,
+    from: AltFrame,
+    to: AltFrame,
+    home_amsl: f64,
+    terrain_amsl: Option<f64>,
+) -> Option<f64> {
     if from == to {
         return Some(alt);
     }
@@ -59,10 +65,17 @@ pub fn convert_alt(alt: f64, from: AltFrame, to: AltFrame, home_amsl: f64, terra
 
 /// Convert every located row to `to` in place. `terrain` gives ground AMSL at a position.
 /// Rows whose conversion needs unavailable terrain are left unchanged and their indices returned.
-pub fn convert_rows_alt_frame(rows: &mut [WpRow], to: AltFrame, home_amsl: f64, terrain: &dyn Fn(f64, f64) -> Option<f64>) -> Vec<usize> {
+pub fn convert_rows_alt_frame(
+    rows: &mut [WpRow],
+    to: AltFrame,
+    home_amsl: f64,
+    terrain: &dyn Fn(f64, f64) -> Option<f64>,
+) -> Vec<usize> {
     let mut failed = Vec::new();
     for (i, r) in rows.iter_mut().enumerate() {
-        let Some(from) = AltFrame::from_mav_frame(r.frame) else { continue };
+        let Some(from) = AltFrame::from_mav_frame(r.frame) else {
+            continue;
+        };
         if from == to || !(cmd::is_nav_with_location(r.command) || r.command == cmd::DO_SET_ROI) {
             continue;
         }
@@ -100,8 +113,18 @@ pub fn flatten(rows: &[WpRow], max_steps: usize) -> Vec<FlownItem> {
         steps += 1;
         let r = rows[i];
         if r.command == cmd::DO_JUMP {
-            let target = if r.p1.is_finite() && r.p1 >= 0.0 && r.p1 <= u16::MAX as f32 { by_seq.get(&(r.p1 as u16)).copied() } else { None };
-            let rep = remaining.entry(i).or_insert(if r.p2.is_finite() && r.p2 >= 0.0 { (r.p2 as i64).min(1_000_000) } else { 1 });
+            let target = if r.p1.is_finite() && r.p1 >= 0.0 && r.p1 <= u16::MAX as f32 {
+                by_seq.get(&(r.p1 as u16)).copied()
+            } else {
+                None
+            };
+            let rep = remaining
+                .entry(i)
+                .or_insert(if r.p2.is_finite() && r.p2 >= 0.0 {
+                    (r.p2 as i64).min(1_000_000)
+                } else {
+                    1
+                });
             if let Some(t) = target {
                 if *rep > 0 {
                     *rep -= 1;
@@ -112,8 +135,14 @@ pub fn flatten(rows: &[WpRow], max_steps: usize) -> Vec<FlownItem> {
             i += 1;
             continue;
         }
-        out.push(FlownItem { index: Some(i), row: r });
-        if r.command == cmd::NAV_RETURN_TO_LAUNCH || r.command == cmd::NAV_LAND || r.command == cmd::NAV_VTOL_LAND {
+        out.push(FlownItem {
+            index: Some(i),
+            row: r,
+        });
+        if r.command == cmd::NAV_RETURN_TO_LAUNCH
+            || r.command == cmd::NAV_LAND
+            || r.command == cmd::NAV_VTOL_LAND
+        {
             break;
         }
         i += 1;
@@ -125,19 +154,39 @@ pub fn flatten(rows: &[WpRow], max_steps: usize) -> Vec<FlownItem> {
 /// home on RTL. Takeoff without lat/lon climbs over the current position. Altitudes are taken
 /// from the rows as-is (normally relative to home).
 pub fn flight_path(rows: &[WpRow], home: Lla) -> Vec<PathWaypoint> {
-    let mut v = vec![PathWaypoint { pos: home.with_alt(0.0), spline: false }];
+    let mut v = vec![PathWaypoint {
+        pos: home.with_alt(0.0),
+        spline: false,
+    }];
     for it in flatten(rows, 100_000) {
         let r = it.row;
         let cur = v.last().map(|w| w.pos).unwrap_or(home);
         if r.command == cmd::NAV_RETURN_TO_LAUNCH {
-            v.push(PathWaypoint { pos: home.with_alt(cur.alt), spline: false });
-            v.push(PathWaypoint { pos: home.with_alt(0.0), spline: false });
-        } else if (r.command == cmd::NAV_TAKEOFF || r.command == cmd::NAV_VTOL_TAKEOFF) && !r.has_location() {
-            v.push(PathWaypoint { pos: cur.with_alt(r.alt as f64), spline: false });
+            v.push(PathWaypoint {
+                pos: home.with_alt(cur.alt),
+                spline: false,
+            });
+            v.push(PathWaypoint {
+                pos: home.with_alt(0.0),
+                spline: false,
+            });
+        } else if (r.command == cmd::NAV_TAKEOFF || r.command == cmd::NAV_VTOL_TAKEOFF)
+            && !r.has_location()
+        {
+            v.push(PathWaypoint {
+                pos: cur.with_alt(r.alt as f64),
+                spline: false,
+            });
         } else if r.has_location() {
-            v.push(PathWaypoint { pos: r.lla(), spline: r.command == cmd::NAV_SPLINE_WAYPOINT });
+            v.push(PathWaypoint {
+                pos: r.lla(),
+                spline: r.command == cmd::NAV_SPLINE_WAYPOINT,
+            });
         } else if r.command == cmd::NAV_LAND || r.command == cmd::NAV_VTOL_LAND {
-            v.push(PathWaypoint { pos: cur.with_alt(0.0), spline: false });
+            v.push(PathWaypoint {
+                pos: cur.with_alt(0.0),
+                spline: false,
+            });
         }
     }
     v
@@ -150,7 +199,10 @@ pub fn mission_preview(rows: &[WpRow], home: Lla, spline_samples: usize) -> Vec<
 
 /// Horizontal mission length (m) along the preview path (splines sampled).
 pub fn mission_distance(rows: &[WpRow], home: Lla) -> f64 {
-    mission_preview(rows, home, 20).windows(2).map(|w| haversine_distance(w[0], w[1])).sum()
+    mission_preview(rows, home, 20)
+        .windows(2)
+        .map(|w| haversine_distance(w[0], w[1]))
+        .sum()
 }
 
 /// ETA model parameters.
@@ -168,7 +220,12 @@ pub struct EtaConfig {
 
 impl Default for EtaConfig {
     fn default() -> Self {
-        EtaConfig { speed: 10.0, climb_rate: 2.5, descent_rate: 1.5, default_loiter_radius: 60.0 }
+        EtaConfig {
+            speed: 10.0,
+            climb_rate: 2.5,
+            descent_rate: 1.5,
+            default_loiter_radius: 60.0,
+        }
     }
 }
 
@@ -197,10 +254,18 @@ pub fn mission_eta(rows: &[WpRow], home: Lla, cfg: &EtaConfig) -> MissionEstimat
     };
     for it in flatten(rows, 100_000) {
         let r = it.row;
-        let pos = |r: &WpRow| if r.has_location() { r.lla() } else { cur.with_alt(r.alt as f64) };
+        let pos = |r: &WpRow| {
+            if r.has_location() {
+                r.lla()
+            } else {
+                cur.with_alt(r.alt as f64)
+            }
+        };
         match r.command {
             cmd::DO_CHANGE_SPEED if r.p2 > 0.0 && r.p2.is_finite() => speed = r.p2 as f64,
-            cmd::NAV_DELAY | cmd::CONDITION_DELAY if r.p1 > 0.0 && r.p1.is_finite() => est.time_s += r.p1 as f64,
+            cmd::NAV_DELAY | cmd::CONDITION_DELAY if r.p1 > 0.0 && r.p1.is_finite() => {
+                est.time_s += r.p1 as f64
+            }
             cmd::NAV_RETURN_TO_LAUNCH => {
                 let back = home.with_alt(cur.alt);
                 leg(cur, back, speed, &mut est);
@@ -208,7 +273,11 @@ pub fn mission_eta(rows: &[WpRow], home: Lla, cfg: &EtaConfig) -> MissionEstimat
                 cur = home.with_alt(0.0);
             }
             cmd::NAV_LAND | cmd::NAV_VTOL_LAND => {
-                let p = if r.has_location() { r.lla().with_alt(cur.alt) } else { cur };
+                let p = if r.has_location() {
+                    r.lla().with_alt(cur.alt)
+                } else {
+                    cur
+                };
                 leg(cur, p, speed, &mut est);
                 leg(p, p.with_alt(0.0), speed, &mut est);
                 cur = p.with_alt(0.0);
@@ -218,9 +287,15 @@ pub fn mission_eta(rows: &[WpRow], home: Lla, cfg: &EtaConfig) -> MissionEstimat
                 leg(cur, p, speed, &mut est);
                 cur = p;
                 match c {
-                    cmd::NAV_LOITER_TIME if r.p1.is_finite() && r.p1 > 0.0 => est.time_s += r.p1 as f64,
+                    cmd::NAV_LOITER_TIME if r.p1.is_finite() && r.p1 > 0.0 => {
+                        est.time_s += r.p1 as f64
+                    }
                     cmd::NAV_LOITER_TURNS if r.p1.is_finite() && r.p1 > 0.0 => {
-                        let rad = if r.p3.is_finite() && r.p3.abs() > 0.0 { r.p3.abs() as f64 } else { cfg.default_loiter_radius };
+                        let rad = if r.p3.is_finite() && r.p3.abs() > 0.0 {
+                            r.p3.abs() as f64
+                        } else {
+                            cfg.default_loiter_radius
+                        };
                         let d = 2.0 * std::f64::consts::PI * rad * r.p1 as f64;
                         est.distance_m += d;
                         est.time_s += d / speed;
@@ -268,12 +343,42 @@ mod tests {
         assert_eq!(AltFrame::from_mav_frame(11), Some(AltFrame::Terrain));
         assert_eq!(AltFrame::from_mav_frame(1), None);
         assert_eq!(AltFrame::Terrain.to_mav_frame(), 10);
-        assert_eq!(convert_alt(50.0, AltFrame::Relative, AltFrame::Absolute, 600.0, None), Some(650.0));
-        assert_eq!(convert_alt(650.0, AltFrame::Absolute, AltFrame::Relative, 600.0, None), Some(50.0));
-        assert_eq!(convert_alt(50.0, AltFrame::Relative, AltFrame::Terrain, 600.0, Some(620.0)), Some(30.0));
-        assert_eq!(convert_alt(30.0, AltFrame::Terrain, AltFrame::Absolute, 600.0, Some(620.0)), Some(650.0));
-        assert_eq!(convert_alt(30.0, AltFrame::Terrain, AltFrame::Absolute, 600.0, None), None);
-        assert_eq!(convert_alt(30.0, AltFrame::Terrain, AltFrame::Terrain, 600.0, None), Some(30.0));
+        assert_eq!(
+            convert_alt(50.0, AltFrame::Relative, AltFrame::Absolute, 600.0, None),
+            Some(650.0)
+        );
+        assert_eq!(
+            convert_alt(650.0, AltFrame::Absolute, AltFrame::Relative, 600.0, None),
+            Some(50.0)
+        );
+        assert_eq!(
+            convert_alt(
+                50.0,
+                AltFrame::Relative,
+                AltFrame::Terrain,
+                600.0,
+                Some(620.0)
+            ),
+            Some(30.0)
+        );
+        assert_eq!(
+            convert_alt(
+                30.0,
+                AltFrame::Terrain,
+                AltFrame::Absolute,
+                600.0,
+                Some(620.0)
+            ),
+            Some(650.0)
+        );
+        assert_eq!(
+            convert_alt(30.0, AltFrame::Terrain, AltFrame::Absolute, 600.0, None),
+            None
+        );
+        assert_eq!(
+            convert_alt(30.0, AltFrame::Terrain, AltFrame::Terrain, 600.0, None),
+            Some(30.0)
+        );
         let mut rows = mission();
         let failed = convert_rows_alt_frame(&mut rows, AltFrame::Absolute, 600.0, &|_, _| None);
         assert!(failed.is_empty());
@@ -281,7 +386,8 @@ mod tests {
         assert_eq!(rows[1].frame, frame::GLOBAL);
         let failed = convert_rows_alt_frame(&mut rows, AltFrame::Terrain, 600.0, &|_, _| None);
         assert_eq!(failed.len(), 3);
-        let failed = convert_rows_alt_frame(&mut rows, AltFrame::Terrain, 600.0, &|_, _| Some(610.0));
+        let failed =
+            convert_rows_alt_frame(&mut rows, AltFrame::Terrain, 600.0, &|_, _| Some(610.0));
         assert!(failed.is_empty());
         assert_eq!(rows[1].alt, 40.0);
     }
@@ -303,18 +409,44 @@ mod tests {
     #[test]
     fn eta_modifiers() {
         let mut rows = mission();
-        rows.insert(1, WpRow::command(cmd::DO_CHANGE_SPEED, [0.0, 20.0, 0.0, 0.0]));
+        rows.insert(
+            1,
+            WpRow::command(cmd::DO_CHANGE_SPEED, [0.0, 20.0, 0.0, 0.0]),
+        );
         let a = destination(home(), 0.0, 1000.0).with_alt(50.0);
-        rows.insert(3, WpRow { p1: 30.0, ..WpRow::nav(cmd::NAV_LOITER_TIME, a) });
-        rows.insert(4, WpRow { p1: 2.0, p3: 50.0, ..WpRow::nav(cmd::NAV_LOITER_TURNS, a) });
-        rows.insert(5, WpRow::command(cmd::CONDITION_DELAY, [5.0, 0.0, 0.0, 0.0]));
+        rows.insert(
+            3,
+            WpRow {
+                p1: 30.0,
+                ..WpRow::nav(cmd::NAV_LOITER_TIME, a)
+            },
+        );
+        rows.insert(
+            4,
+            WpRow {
+                p1: 2.0,
+                p3: 50.0,
+                ..WpRow::nav(cmd::NAV_LOITER_TURNS, a)
+            },
+        );
+        rows.insert(
+            5,
+            WpRow::command(cmd::CONDITION_DELAY, [5.0, 0.0, 0.0, 0.0]),
+        );
         let e = mission_eta(&rows, home(), &EtaConfig::default());
         let base = 1000.0 + 1000.0 + 2f64.sqrt() * 1000.0;
         let turns = 2.0 * std::f64::consts::PI * 50.0 * 2.0;
         assert_abs_diff_eq!(e.distance_m, base + turns, epsilon = 3.0);
-        assert_abs_diff_eq!(e.time_s, 20.0 + (base + turns) / 20.0 + 30.0 + 5.0 + 50.0 / 1.5, epsilon = 1.0);
+        assert_abs_diff_eq!(
+            e.time_s,
+            20.0 + (base + turns) / 20.0 + 30.0 + 5.0 + 50.0 / 1.5,
+            epsilon = 1.0
+        );
         // land at a location
-        let land = vec![WpRow { seq: 1, ..WpRow::nav(cmd::NAV_LAND, destination(home(), 90.0, 500.0)) }];
+        let land = vec![WpRow {
+            seq: 1,
+            ..WpRow::nav(cmd::NAV_LAND, destination(home(), 90.0, 500.0))
+        }];
         let e = mission_eta(&land, home(), &EtaConfig::default());
         assert_abs_diff_eq!(e.distance_m, 500.0, epsilon = 0.5);
         let p = flight_path(&[WpRow::command(cmd::NAV_LAND, [0.0; 4])], home());
@@ -345,9 +477,18 @@ mod tests {
     fn splines_in_preview() {
         let h = home();
         let rows = vec![
-            WpRow::nav(cmd::NAV_SPLINE_WAYPOINT, destination(h, 0.0, 100.0).with_alt(20.0)),
-            WpRow::nav(cmd::NAV_SPLINE_WAYPOINT, destination(h, 45.0, 150.0).with_alt(20.0)),
-            WpRow::nav(cmd::NAV_WAYPOINT, destination(h, 90.0, 100.0).with_alt(20.0)),
+            WpRow::nav(
+                cmd::NAV_SPLINE_WAYPOINT,
+                destination(h, 0.0, 100.0).with_alt(20.0),
+            ),
+            WpRow::nav(
+                cmd::NAV_SPLINE_WAYPOINT,
+                destination(h, 45.0, 150.0).with_alt(20.0),
+            ),
+            WpRow::nav(
+                cmd::NAV_WAYPOINT,
+                destination(h, 90.0, 100.0).with_alt(20.0),
+            ),
         ];
         let p = mission_preview(&rows, h, 8);
         assert_eq!(p.len(), 1 + 8 + 8 + 1);

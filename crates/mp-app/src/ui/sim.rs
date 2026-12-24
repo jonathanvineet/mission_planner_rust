@@ -12,7 +12,10 @@ pub struct SimState {
 
 impl Default for SimState {
     fn default() -> Self {
-        SimState { vehicle: VehicleType::Copter, speed: 1.0 }
+        SimState {
+            vehicle: VehicleType::Copter,
+            speed: 1.0,
+        }
     }
 }
 

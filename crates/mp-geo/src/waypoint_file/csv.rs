@@ -1,6 +1,6 @@
 //! CSV mission tables and lat/lon point lists.
 
-use super::{lines, parse_int, FileError, WpRow};
+use super::{FileError, WpRow, lines, parse_int};
 use crate::types::Lla;
 
 /// Column header written by [`write_csv`].
@@ -46,10 +46,20 @@ pub fn parse_csv(text: &str) -> Result<Vec<WpRow>, FileError> {
         }
         let f = split(l);
         if f.len() < 12 {
-            return Err(FileError::Parse { line: ln, msg: format!("expected 12 columns, found {}", f.len()) });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: format!("expected 12 columns, found {}", f.len()),
+            });
         }
-        let pe = |i: usize| FileError::Parse { line: ln, msg: format!("bad value '{}' in column {}", f[i], i + 1) };
-        let int = |i: usize, hi: i64| parse_int(f[i]).filter(|v| (0..=hi).contains(v)).ok_or_else(|| pe(i));
+        let pe = |i: usize| FileError::Parse {
+            line: ln,
+            msg: format!("bad value '{}' in column {}", f[i], i + 1),
+        };
+        let int = |i: usize, hi: i64| {
+            parse_int(f[i])
+                .filter(|v| (0..=hi).contains(v))
+                .ok_or_else(|| pe(i))
+        };
         let flt = |i: usize| f[i].parse::<f64>().map_err(|_| pe(i));
         out.push(WpRow {
             seq: int(0, u16::MAX as i64)? as u16,
@@ -79,11 +89,17 @@ pub fn parse_csv_points(text: &str) -> Result<Vec<Lla>, FileError> {
         let f = split(l);
         let g = |i: usize| f.get(i).and_then(|t| t.parse::<f64>().ok());
         let (Some(lat), Some(lon)) = (g(0), g(1)) else {
-            return Err(FileError::Parse { line: ln, msg: "expected lat,lon[,alt]".into() });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: "expected lat,lon[,alt]".into(),
+            });
         };
         let p = Lla::new(lat, lon, g(2).unwrap_or(0.0));
         if !p.is_valid() {
-            return Err(FileError::Parse { line: ln, msg: "coordinate out of range".into() });
+            return Err(FileError::Parse {
+                line: ln,
+                msg: "coordinate out of range".into(),
+            });
         }
         out.push(p);
     }
@@ -97,7 +113,14 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let rows = vec![WpRow { seq: 1, lat: -35.5, lon: 149.25, alt: 50.5, p1: 1.5, ..Default::default() }];
+        let rows = vec![WpRow {
+            seq: 1,
+            lat: -35.5,
+            lon: 149.25,
+            alt: 50.5,
+            p1: 1.5,
+            ..Default::default()
+        }];
         let t = write_csv(&rows);
         assert!(t.starts_with(CSV_HEADER));
         assert_eq!(parse_csv(&t).unwrap(), rows);

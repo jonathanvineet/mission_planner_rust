@@ -3,9 +3,9 @@
 //! touches the network), elevation profiles and mission terrain-clearance checks.
 
 use crate::geodesy::{haversine_distance, intermediate};
-use crate::mission::{convert_alt, flatten, AltFrame};
+use crate::mission::{AltFrame, convert_alt, flatten};
 use crate::types::Lla;
-use crate::waypoint_file::{cmd, WpRow};
+use crate::waypoint_file::{WpRow, cmd};
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -29,7 +29,10 @@ pub enum SrtmError {
 
 /// Tile file name for the tile containing (lat, lon), e.g. `N34W119.hgt`. `None` if out of range.
 pub fn tile_name(lat: f64, lon: f64) -> Option<String> {
-    if !(lat.is_finite() && lon.is_finite()) || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+    if !(lat.is_finite() && lon.is_finite())
+        || !(-90.0..=90.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+    {
         return None;
     }
     let (y, x) = tile_origin(lat, lon);
@@ -38,7 +41,13 @@ pub fn tile_name(lat: f64, lon: f64) -> Option<String> {
 
 /// Name of the tile whose south-west corner is (lat0, lon0).
 pub fn tile_name_for(lat0: i32, lon0: i32) -> String {
-    format!("{}{:02}{}{:03}.hgt", if lat0 >= 0 { 'N' } else { 'S' }, lat0.abs(), if lon0 >= 0 { 'E' } else { 'W' }, lon0.abs())
+    format!(
+        "{}{:02}{}{:03}.hgt",
+        if lat0 >= 0 { 'N' } else { 'S' },
+        lat0.abs(),
+        if lon0 >= 0 { 'E' } else { 'W' },
+        lon0.abs()
+    )
 }
 
 /// South-west corner (integer degrees) of the tile containing (lat, lon).
@@ -92,8 +101,16 @@ impl HgtTile {
             n if n == 3601 * 3601 * 2 => 3601,
             n => return Err(SrtmError::BadSize(n)),
         };
-        let data = bytes.chunks_exact(2).map(|c| i16::from_be_bytes([c[0], c[1]])).collect();
-        Ok(HgtTile { lat0, lon0, size, data })
+        let data = bytes
+            .chunks_exact(2)
+            .map(|c| i16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        Ok(HgtTile {
+            lat0,
+            lon0,
+            size,
+            data,
+        })
     }
 
     /// Encode as raw `.hgt` bytes.
@@ -111,7 +128,10 @@ impl HgtTile {
         if row >= self.size || col >= self.size {
             return None;
         }
-        self.data.get(row * self.size + col).copied().filter(|v| *v != VOID)
+        self.data
+            .get(row * self.size + col)
+            .copied()
+            .filter(|v| *v != VOID)
     }
 
     /// Bilinear elevation (m AMSL) at a position inside this tile. Voids are skipped by
@@ -120,7 +140,12 @@ impl HgtTile {
         let fy = (self.lat0 as f64 + 1.0 - lat) * (self.size - 1) as f64;
         let fx = (lon - self.lon0 as f64) * (self.size - 1) as f64;
         let max = (self.size - 1) as f64;
-        if !(fx.is_finite() && fy.is_finite()) || fx < -1e-9 || fy < -1e-9 || fx > max + 1e-9 || fy > max + 1e-9 {
+        if !(fx.is_finite() && fy.is_finite())
+            || fx < -1e-9
+            || fy < -1e-9
+            || fx > max + 1e-9
+            || fy > max + 1e-9
+        {
             return None;
         }
         let r0 = (fy.floor().max(0.0) as usize).min(self.size - 2);
@@ -134,23 +159,43 @@ impl HgtTile {
             (self.sample(r0 + 1, c0 + 1), tx * ty),
         ];
         if corners.iter().all(|(v, _)| v.is_some()) {
-            return Some(corners.iter().map(|(v, w)| v.map_or(0.0, f64::from) * w).sum());
+            return Some(
+                corners
+                    .iter()
+                    .map(|(v, w)| v.map_or(0.0, f64::from) * w)
+                    .sum(),
+            );
         }
-        let valid: Vec<f64> = corners.iter().filter_map(|(v, _)| v.map(f64::from)).collect();
-        if valid.is_empty() { None } else { Some(valid.iter().sum::<f64>() / valid.len() as f64) }
+        let valid: Vec<f64> = corners
+            .iter()
+            .filter_map(|(v, _)| v.map(f64::from))
+            .collect();
+        if valid.is_empty() {
+            None
+        } else {
+            Some(valid.iter().sum::<f64>() / valid.len() as f64)
+        }
     }
 }
 
 /// Decode tile bytes that may be raw `.hgt` or a zip containing one.
 pub fn decode_tile(lat0: i32, lon0: i32, bytes: &[u8]) -> Result<HgtTile, SrtmError> {
     if bytes.starts_with(b"PK") {
-        let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| SrtmError::Archive(e.to_string()))?;
+        let mut z = zip::ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| SrtmError::Archive(e.to_string()))?;
         let idx = (0..z.len())
-            .find(|i| z.name_for_index(*i).is_some_and(|n| n.to_ascii_lowercase().ends_with(".hgt")))
+            .find(|i| {
+                z.name_for_index(*i)
+                    .is_some_and(|n| n.to_ascii_lowercase().ends_with(".hgt"))
+            })
             .ok_or_else(|| SrtmError::Archive("no .hgt in archive".into()))?;
-        let e = z.by_index(idx).map_err(|e| SrtmError::Archive(e.to_string()))?;
+        let e = z
+            .by_index(idx)
+            .map_err(|e| SrtmError::Archive(e.to_string()))?;
         let mut buf = Vec::new();
-        e.take(3601 * 3601 * 2 + 1).read_to_end(&mut buf).map_err(|e| SrtmError::Archive(e.to_string()))?;
+        e.take(3601 * 3601 * 2 + 1)
+            .read_to_end(&mut buf)
+            .map_err(|e| SrtmError::Archive(e.to_string()))?;
         return HgtTile::from_bytes(lat0, lon0, &buf);
     }
     HgtTile::from_bytes(lat0, lon0, bytes)
@@ -186,18 +231,31 @@ pub struct SrtmCache {
 
 impl std::fmt::Debug for SrtmCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SrtmCache").field("dir", &self.dir).field("fetcher", &self.fetcher.is_some()).finish()
+        f.debug_struct("SrtmCache")
+            .field("dir", &self.dir)
+            .field("fetcher", &self.fetcher.is_some())
+            .finish()
     }
 }
 
 impl SrtmCache {
     /// Cache reading `.hgt` / `.hgt.zip` files from `dir`.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        SrtmCache { dir: Some(dir.into()), fetcher: None, tiles: Mutex::new(HashMap::new()), max_tiles: 64 }
+        SrtmCache {
+            dir: Some(dir.into()),
+            fetcher: None,
+            tiles: Mutex::new(HashMap::new()),
+            max_tiles: 64,
+        }
     }
     /// Purely in-memory cache (tiles added with [`SrtmCache::insert`]).
     pub fn in_memory() -> Self {
-        SrtmCache { dir: None, fetcher: None, tiles: Mutex::new(HashMap::new()), max_tiles: 64 }
+        SrtmCache {
+            dir: None,
+            fetcher: None,
+            tiles: Mutex::new(HashMap::new()),
+            max_tiles: 64,
+        }
     }
     /// Attach a fetcher used when a tile is not in the directory; fetched tiles are saved there.
     pub fn with_fetcher(mut self, f: Box<dyn TileFetcher>) -> Self {
@@ -225,7 +283,11 @@ impl SrtmCache {
     fn load(&self, lat0: i32, lon0: i32) -> Result<HgtTile, SrtmError> {
         let name = tile_name_for(lat0, lon0);
         if let Some(dir) = &self.dir {
-            for cand in [name.clone(), format!("{name}.zip"), name.replace(".hgt", ".zip")] {
+            for cand in [
+                name.clone(),
+                format!("{name}.zip"),
+                name.replace(".hgt", ".zip"),
+            ] {
                 let p = dir.join(&cand);
                 if p.is_file() {
                     let bytes = std::fs::read(&p).map_err(|e| SrtmError::Io(e.to_string()))?;
@@ -233,12 +295,16 @@ impl SrtmCache {
                 }
             }
         }
-        let f = self.fetcher.as_ref().ok_or_else(|| SrtmError::Fetch(format!("{name} not cached and no fetcher")))?;
+        let f = self
+            .fetcher
+            .as_ref()
+            .ok_or_else(|| SrtmError::Fetch(format!("{name} not cached and no fetcher")))?;
         let bytes = f.fetch(&name).map_err(SrtmError::Fetch)?;
         let tile = decode_tile(lat0, lon0, &bytes)?;
         if let Some(dir) = &self.dir {
             // best effort: cache to disk
-            let _ = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join(&name), tile.to_bytes()));
+            let _ = std::fs::create_dir_all(dir)
+                .and_then(|_| std::fs::write(dir.join(&name), tile.to_bytes()));
         }
         Ok(tile)
     }
@@ -286,11 +352,19 @@ pub struct ProfilePoint {
 
 /// Sample terrain along `path` every `step` metres (vertices always included).
 pub fn elevation_profile(path: &[Lla], step: f64, terrain: &dyn Terrain) -> Vec<ProfilePoint> {
-    let step = if step.is_finite() && step > 0.0 { step } else { 30.0 };
+    let step = if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        30.0
+    };
     let mut out = Vec::new();
     let mut dist = 0.0;
     if let Some(p) = path.first() {
-        out.push(ProfilePoint { distance: 0.0, pos: *p, ground: terrain.elevation(p.lat, p.lon) });
+        out.push(ProfilePoint {
+            distance: 0.0,
+            pos: *p,
+            ground: terrain.elevation(p.lat, p.lon),
+        });
     }
     for w in path.windows(2) {
         let len = haversine_distance(w[0], w[1]);
@@ -298,7 +372,11 @@ pub fn elevation_profile(path: &[Lla], step: f64, terrain: &dyn Terrain) -> Vec<
         for i in 1..=n {
             let f = i as f64 / n as f64;
             let p = intermediate(w[0], w[1], f);
-            out.push(ProfilePoint { distance: dist + len * f, pos: p, ground: terrain.elevation(p.lat, p.lon) });
+            out.push(ProfilePoint {
+                distance: dist + len * f,
+                pos: p,
+                ground: terrain.elevation(p.lat, p.lon),
+            });
         }
         dist += len;
     }
@@ -331,13 +409,27 @@ pub struct ClearanceReport {
 /// interpreted per their MAV_FRAME. The vehicle is assumed to climb vertically at home to the
 /// first item's altitude; final landing descents are excluded. Reports every sample whose
 /// clearance is below `min_clearance` metres.
-pub fn terrain_clearance(rows: &[WpRow], home: Lla, min_clearance: f64, step: f64, terrain: &dyn Terrain) -> ClearanceReport {
+pub fn terrain_clearance(
+    rows: &[WpRow],
+    home: Lla,
+    min_clearance: f64,
+    step: f64,
+    terrain: &dyn Terrain,
+) -> ClearanceReport {
     let mut pts: Vec<Lla> = Vec::new();
     let mut cur = home;
     for it in flatten(rows, 100_000) {
         let r = it.row;
         let from = AltFrame::from_mav_frame(r.frame).unwrap_or(AltFrame::Relative);
-        let amsl_at = |lat: f64, lon: f64| convert_alt(r.alt as f64, from, AltFrame::Absolute, home.alt, terrain.elevation(lat, lon));
+        let amsl_at = |lat: f64, lon: f64| {
+            convert_alt(
+                r.alt as f64,
+                from,
+                AltFrame::Absolute,
+                home.alt,
+                terrain.elevation(lat, lon),
+            )
+        };
         match r.command {
             cmd::NAV_RETURN_TO_LAUNCH => {
                 pts.push(home.with_alt(cur.alt));
@@ -369,7 +461,13 @@ pub fn terrain_clearance(rows: &[WpRow], home: Lla, min_clearance: f64, step: f6
             rep.unknown_samples += 1;
             continue;
         };
-        let v = ClearanceViolation { distance: s.distance, pos: s.pos, ground: g, vehicle_amsl: s.pos.alt, clearance: s.pos.alt - g };
+        let v = ClearanceViolation {
+            distance: s.distance,
+            pos: s.pos,
+            ground: g,
+            vehicle_amsl: s.pos.alt,
+            clearance: s.pos.alt - g,
+        };
         if rep.min_clearance.is_none_or(|m| v.clearance < m.clearance) {
             rep.min_clearance = Some(v);
         }
@@ -393,11 +491,19 @@ mod tests {
         let n = 1201;
         let mut data: Vec<i16> = (0..n * n).map(|i| ((i / n) + (i % n)) as i16).collect();
         data[10 * n + 10] = VOID;
-        HgtTile { lat0, lon0, size: n, data }
+        HgtTile {
+            lat0,
+            lon0,
+            size: n,
+            data,
+        }
     }
 
     fn tmpdir(tag: &str) -> PathBuf {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
         let d = std::env::temp_dir().join(format!("mpgeo-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -429,7 +535,10 @@ mod tests {
         let d = HgtTile::from_bytes(10, 20, &bytes).unwrap();
         assert_eq!(d, t);
         assert_eq!(d.resolution_arcsec(), 3);
-        assert!(matches!(HgtTile::from_bytes(0, 0, &[0u8; 10]), Err(SrtmError::BadSize(10))));
+        assert!(matches!(
+            HgtTile::from_bytes(0, 0, &[0u8; 10]),
+            Err(SrtmError::BadSize(10))
+        ));
         // north-west corner: row 0 col 0 -> 0
         assert_abs_diff_eq!(t.elevation(11.0, 20.0).unwrap(), 0.0);
         // south-east corner -> 2400
@@ -453,7 +562,11 @@ mod tests {
     struct MemFetcher(Vec<u8>, bool);
     impl TileFetcher for MemFetcher {
         fn fetch(&self, name: &str) -> Result<Vec<u8>, String> {
-            if self.1 { Ok(self.0.clone()) } else { Err(format!("no {name}")) }
+            if self.1 {
+                Ok(self.0.clone())
+            } else {
+                Err(format!("no {name}"))
+            }
         }
     }
 
@@ -464,7 +577,8 @@ mod tests {
         std::fs::write(dir.join("S36E149.hgt"), t.to_bytes()).unwrap();
         // zipped tile
         let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        w.start_file("S35E149.hgt", zip::write::SimpleFileOptions::default()).unwrap();
+        w.start_file("S35E149.hgt", zip::write::SimpleFileOptions::default())
+            .unwrap();
         std::io::Write::write_all(&mut w, &plane_tile(-35, 149).to_bytes()).unwrap();
         let zbytes = w.finish().unwrap().into_inner();
         std::fs::write(dir.join("S35E149.hgt.zip"), &zbytes).unwrap();
@@ -481,7 +595,8 @@ mod tests {
         assert!(dir.join("S21E010.hgt").is_file()); // saved to cache dir
         let bad = SrtmCache::in_memory().with_fetcher(Box::new(MemFetcher(vec![], false)));
         assert_eq!(bad.elevation(1.5, 1.5), None);
-        let junk = SrtmCache::in_memory().with_fetcher(Box::new(MemFetcher(b"PKjunk".to_vec(), true)));
+        let junk =
+            SrtmCache::in_memory().with_fetcher(Box::new(MemFetcher(b"PKjunk".to_vec(), true)));
         assert_eq!(junk.elevation(1.5, 1.5), None);
         assert!(decode_tile(0, 0, &zbytes).is_ok());
         let m = SrtmCache::in_memory();
@@ -506,9 +621,20 @@ mod tests {
 
         let home = Lla::new(-35.0, 149.0, 100.0);
         let rows = vec![
-            WpRow { seq: 1, alt: 50.0, ..WpRow::command(cmd::NAV_TAKEOFF, [0.0; 4]) },
-            WpRow { seq: 2, frame: frame::GLOBAL_RELATIVE_ALT, ..WpRow::nav(cmd::NAV_WAYPOINT, b.with_alt(50.0)) },
-            WpRow { seq: 3, ..WpRow::command(cmd::NAV_RETURN_TO_LAUNCH, [0.0; 4]) },
+            WpRow {
+                seq: 1,
+                alt: 50.0,
+                ..WpRow::command(cmd::NAV_TAKEOFF, [0.0; 4])
+            },
+            WpRow {
+                seq: 2,
+                frame: frame::GLOBAL_RELATIVE_ALT,
+                ..WpRow::nav(cmd::NAV_WAYPOINT, b.with_alt(50.0))
+            },
+            WpRow {
+                seq: 3,
+                ..WpRow::command(cmd::NAV_RETURN_TO_LAUNCH, [0.0; 4])
+            },
         ];
         let rep = terrain_clearance(&rows, home, 30.0, 50.0, &terrain);
         assert!(!rep.violations.is_empty());
@@ -516,15 +642,28 @@ mod tests {
         assert_abs_diff_eq!(m.clearance, -150.0, epsilon = 1e-6);
         assert_eq!(rep.unknown_samples, 0);
         // terrain-relative waypoint follows the ground at its own location
-        let rows2 = vec![WpRow { seq: 1, frame: frame::GLOBAL_TERRAIN_ALT, ..WpRow::nav(cmd::NAV_WAYPOINT, destination(a, 90.0, 300.0).with_alt(60.0)) }];
+        let rows2 = vec![WpRow {
+            seq: 1,
+            frame: frame::GLOBAL_TERRAIN_ALT,
+            ..WpRow::nav(
+                cmd::NAV_WAYPOINT,
+                destination(a, 90.0, 300.0).with_alt(60.0),
+            )
+        }];
         let rep = terrain_clearance(&rows2, home, 30.0, 50.0, &terrain);
         assert!(rep.violations.is_empty(), "{:?}", rep.violations);
         assert_abs_diff_eq!(rep.min_clearance.unwrap().clearance, 60.0, epsilon = 1e-6);
         let none = |_: f64, _: f64| None;
         let rep = terrain_clearance(&rows, home, 30.0, 50.0, &none);
         assert!(rep.unknown_samples > 0 || rep.samples == 0);
-        let land = vec![WpRow { seq: 1, ..WpRow::command(cmd::NAV_LAND, [0.0; 4]) }];
-        assert_eq!(terrain_clearance(&land, home, 1.0, 10.0, &terrain).samples, 0);
+        let land = vec![WpRow {
+            seq: 1,
+            ..WpRow::command(cmd::NAV_LAND, [0.0; 4])
+        }];
+        assert_eq!(
+            terrain_clearance(&land, home, 1.0, 10.0, &terrain).samples,
+            0
+        );
     }
 
     proptest! {

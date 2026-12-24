@@ -4,10 +4,13 @@ pub mod params;
 pub mod session;
 pub mod uploader;
 
-pub use params::{PARAM_META, ParamKind, ParamMeta, SikParam, SikParams, param_meta, parse_param_line, validate};
+pub use params::{
+    PARAM_META, ParamKind, ParamMeta, SikParam, SikParams, param_meta, parse_param_line, validate,
+};
 pub use session::{AesKeyBits, RadioIdentity, SikConfig, SikSession, normalize_aes_key};
 pub use uploader::{
-    SikBoard, SikImage, SikUploadConfig, SikUploadError, SikUploadEvent, SikUploader, frequency_mhz, spawn_sik_upload,
+    SikBoard, SikImage, SikUploadConfig, SikUploadError, SikUploadEvent, SikUploader,
+    frequency_mhz, spawn_sik_upload,
 };
 
 use mavlink::dialects::ardupilotmega::{MavMessage, RADIO_STATUS_DATA};
@@ -203,17 +206,25 @@ pub struct RadioStatusTracker {
 
 impl RadioStatusTracker {
     pub fn new(max_history: usize) -> Self {
-        Self { max_history, ..Default::default() }
+        Self {
+            max_history,
+            ..Default::default()
+        }
     }
 
     /// Feed a received frame; returns true if it was a RADIO_STATUS.
     pub fn handle_frame(&mut self, f: &Frame) -> bool {
         if let MavMessage::RADIO_STATUS(d) = &f.msg {
-            let rs = RadioStatus::from_mavlink(d, u8::try_from(f.header.system_id).unwrap_or(u8::MAX));
+            let rs =
+                RadioStatus::from_mavlink(d, u8::try_from(f.header.system_id).unwrap_or(u8::MAX));
             self.latest = Some(rs);
             self.last_update = Some(f.rx_time);
             self.history.push_back((f.rx_time, rs));
-            let cap = if self.max_history == 0 { 600 } else { self.max_history };
+            let cap = if self.max_history == 0 {
+                600
+            } else {
+                self.max_history
+            };
             while self.history.len() > cap {
                 self.history.pop_front();
             }
@@ -224,7 +235,8 @@ impl RadioStatusTracker {
 
     /// Whether the last status is older than `max_age` (or none was ever received).
     pub fn is_stale(&self, now: Instant, max_age: std::time::Duration) -> bool {
-        self.last_update.is_none_or(|t| now.saturating_duration_since(t) > max_age)
+        self.last_update
+            .is_none_or(|t| now.saturating_duration_since(t) > max_age)
     }
 }
 
@@ -237,9 +249,20 @@ mod tests {
     #[test]
     fn ati7_parse() {
         let r = parse_ati7("L/R RSSI: 200/154  L/R noise: 62/61 pkts: 12  txe=1 rxe=2 stx=3 srx=4 ecc=5/6 temp=21 dco=7").unwrap();
-        assert_eq!((r.local_rssi, r.remote_rssi, r.local_noise, r.remote_noise), (200, 154, 62, 61));
+        assert_eq!(
+            (r.local_rssi, r.remote_rssi, r.local_noise, r.remote_noise),
+            (200, 154, 62, 61)
+        );
         assert_eq!(r.packets, 12);
-        assert_eq!((r.tx_errors, r.rx_errors, r.serial_tx_overflow, r.serial_rx_overflow), (1, 2, 3, 4));
+        assert_eq!(
+            (
+                r.tx_errors,
+                r.rx_errors,
+                r.serial_tx_overflow,
+                r.serial_rx_overflow
+            ),
+            (1, 2, 3, 4)
+        );
         assert_eq!((r.ecc_corrected, r.ecc_errors), (5, 6));
         assert_eq!(r.temperature, Some(21));
         assert_eq!(r.dco, 7);
@@ -262,8 +285,25 @@ mod tests {
         let mut t = RadioStatusTracker::new(2);
         let now = Instant::now();
         assert!(t.is_stale(now, Duration::from_secs(1)));
-        let d = RADIO_STATUS_DATA { rssi: 190, remrssi: 171, noise: 57, remnoise: 38, txbuf: 100, rxerrors: 3, fixed: 1 };
-        let mk = |msg| Frame { header: MavHeader { system_id: 51, component_id: 68, sequence: 0 }, msg, link_id: 1, rx_time: now };
+        let d = RADIO_STATUS_DATA {
+            rssi: 190,
+            remrssi: 171,
+            noise: 57,
+            remnoise: 38,
+            txbuf: 100,
+            rxerrors: 3,
+            fixed: 1,
+        };
+        let mk = |msg| Frame {
+            header: MavHeader {
+                system_id: 51,
+                component_id: 68,
+                sequence: 0,
+            },
+            msg,
+            link_id: 1,
+            rx_time: now,
+        };
         for _ in 0..3 {
             assert!(t.handle_frame(&mk(MavMessage::RADIO_STATUS(d.clone()))));
         }

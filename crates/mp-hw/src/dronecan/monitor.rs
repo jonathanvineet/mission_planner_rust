@@ -11,8 +11,8 @@ use parking_lot::Mutex;
 
 use super::frame::{CanFrame, CanId, can_forward_cmd, frame_from_mavlink, frame_to_mavlink};
 use super::messages::{
-    GET_NODE_INFO_ID, GET_NODE_INFO_SIGNATURE, GetNodeInfoResponse, HardwareVersion, NODE_STATUS_ID, NodeStatus, SoftwareVersion,
-    signature_for,
+    GET_NODE_INFO_ID, GET_NODE_INFO_SIGNATURE, GetNodeInfoResponse, HardwareVersion,
+    NODE_STATUS_ID, NodeStatus, SoftwareVersion, signature_for,
 };
 use super::transfer::{Reassembler, Transfer, encode_transfer};
 
@@ -38,7 +38,9 @@ impl CanNode {
 
     /// Unique id as hex (when GetNodeInfo answered).
     pub fn unique_id_hex(&self) -> Option<String> {
-        self.hardware.as_ref().map(|h| h.unique_id.iter().map(|b| format!("{b:02x}")).collect())
+        self.hardware
+            .as_ref()
+            .map(|h| h.unique_id.iter().map(|b| format!("{b:02x}")).collect())
     }
 }
 
@@ -56,8 +58,14 @@ impl NodeTable {
     /// Apply a received transfer. Returns true if the table changed.
     pub fn handle_transfer(&mut self, t: &Transfer, now: Instant) -> bool {
         match t.id {
-            CanId::Message { type_id: NODE_STATUS_ID, source, .. } if source != 0 => {
-                let Ok(status) = NodeStatus::decode(&t.payload) else { return false };
+            CanId::Message {
+                type_id: NODE_STATUS_ID,
+                source,
+                ..
+            } if source != 0 => {
+                let Ok(status) = NodeStatus::decode(&t.payload) else {
+                    return false;
+                };
                 let node = self.nodes.entry(source).or_insert_with(|| CanNode {
                     node_id: source,
                     bus: t.bus,
@@ -82,8 +90,15 @@ impl NodeTable {
                 node.last_seen = now;
                 true
             }
-            CanId::Service { service_id: GET_NODE_INFO_ID, request: false, source, .. } => {
-                let Ok(info) = GetNodeInfoResponse::decode(&t.payload, t.fd) else { return false };
+            CanId::Service {
+                service_id: GET_NODE_INFO_ID,
+                request: false,
+                source,
+                ..
+            } => {
+                let Ok(info) = GetNodeInfoResponse::decode(&t.payload, t.fd) else {
+                    return false;
+                };
                 let node = self.nodes.entry(source).or_insert_with(|| CanNode {
                     node_id: source,
                     bus: t.bus,
@@ -111,7 +126,10 @@ impl NodeTable {
         self.nodes
             .values()
             .filter(|n| n.name.is_none() && n.info_requests < max_requests)
-            .filter(|n| n.info_requested_at.is_none_or(|t| now.saturating_duration_since(t) >= retry))
+            .filter(|n| {
+                n.info_requested_at
+                    .is_none_or(|t| now.saturating_duration_since(t) >= retry)
+            })
             .map(|n| n.node_id)
             .collect()
     }
@@ -163,8 +181,21 @@ impl Default for MonitorConfig {
 
 /// Frames for a GetNodeInfo request from `local` to `node` (empty payload, single frame).
 pub fn get_node_info_request(cfg: &MonitorConfig, node: u8, transfer_id: u8) -> Vec<CanFrame> {
-    let id = CanId::Service { priority: 30, service_id: GET_NODE_INFO_ID, request: true, destination: node, source: cfg.local_node_id };
-    encode_transfer(id, cfg.bus, cfg.fd, transfer_id, GET_NODE_INFO_SIGNATURE, &[])
+    let id = CanId::Service {
+        priority: 30,
+        service_id: GET_NODE_INFO_ID,
+        request: true,
+        destination: node,
+        source: cfg.local_node_id,
+    };
+    encode_transfer(
+        id,
+        cfg.bus,
+        cfg.fd,
+        transfer_id,
+        GET_NODE_INFO_SIGNATURE,
+        &[],
+    )
 }
 
 /// Background DroneCAN monitor over a MAVLink transport.
@@ -177,7 +208,11 @@ pub struct DroneCanMonitor {
 impl DroneCanMonitor {
     /// Start forwarding and listening. Sends `MAV_CMD_CAN_FORWARD` immediately and periodically; on stop
     /// it sends the disable command.
-    pub fn spawn(transport: Arc<dyn MavTransport>, header: MavHeader, cfg: MonitorConfig) -> DroneCanMonitor {
+    pub fn spawn(
+        transport: Arc<dyn MavTransport>,
+        header: MavHeader,
+        cfg: MonitorConfig,
+    ) -> DroneCanMonitor {
         let table = Arc::new(Mutex::new(NodeTable::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let rx = transport.subscribe();
@@ -190,8 +225,17 @@ impl DroneCanMonitor {
                 let mut tid: u8 = 0;
                 while !s2.load(Ordering::Relaxed) {
                     let now = Instant::now();
-                    if last_forward.is_none_or(|t| now.saturating_duration_since(t) >= cfg.forward_refresh) {
-                        let _ = transport.send(header, &can_forward_cmd(cfg.target_system, cfg.target_component, Some(cfg.bus)));
+                    if last_forward
+                        .is_none_or(|t| now.saturating_duration_since(t) >= cfg.forward_refresh)
+                    {
+                        let _ = transport.send(
+                            header,
+                            &can_forward_cmd(
+                                cfg.target_system,
+                                cfg.target_component,
+                                Some(cfg.bus),
+                            ),
+                        );
                         last_forward = Some(now);
                     }
                     match rx.recv_timeout(Duration::from_millis(20)) {
@@ -200,23 +244,37 @@ impl DroneCanMonitor {
                         Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                     }
                     let now = Instant::now();
-                    let need = t2.lock().needing_info(now, cfg.info_retry, cfg.max_info_requests);
+                    let need = t2
+                        .lock()
+                        .needing_info(now, cfg.info_retry, cfg.max_info_requests);
                     for node in need {
                         for fr in get_node_info_request(&cfg, node, tid) {
-                            let _ = transport.send(header, &frame_to_mavlink(&fr, cfg.target_system, cfg.target_component));
+                            let _ = transport.send(
+                                header,
+                                &frame_to_mavlink(&fr, cfg.target_system, cfg.target_component),
+                            );
                         }
                         tid = (tid + 1) & 0x1f;
                         t2.lock().mark_requested(node, now);
                     }
                 }
-                let _ = transport.send(header, &can_forward_cmd(cfg.target_system, cfg.target_component, None));
+                let _ = transport.send(
+                    header,
+                    &can_forward_cmd(cfg.target_system, cfg.target_component, None),
+                );
             })
             .ok();
-        DroneCanMonitor { table, stop, handle }
+        DroneCanMonitor {
+            table,
+            stop,
+            handle,
+        }
     }
 
     fn handle_frame(f: &Frame, bus: u8, reasm: &mut Reassembler, table: &Mutex<NodeTable>) {
-        let Some(cf) = frame_from_mavlink(&f.msg) else { return };
+        let Some(cf) = frame_from_mavlink(&f.msg) else {
+            return;
+        };
         if cf.bus != bus {
             return;
         }
@@ -256,14 +314,29 @@ mod tests {
     use mavlink::dialects::ardupilotmega::{MavCmd, MavMessage};
 
     fn status(uptime: u32) -> NodeStatus {
-        NodeStatus { uptime_sec: uptime, health: NodeHealth::Ok, mode: NodeMode::Operational, sub_mode: 0, vendor_status: 0 }
+        NodeStatus {
+            uptime_sec: uptime,
+            health: NodeHealth::Ok,
+            mode: NodeMode::Operational,
+            sub_mode: 0,
+            vendor_status: 0,
+        }
     }
 
     fn info() -> GetNodeInfoResponse {
         GetNodeInfoResponse {
             status: status(10),
-            software: SoftwareVersion { major: 1, minor: 2, ..Default::default() },
-            hardware: HardwareVersion { major: 1, minor: 0, unique_id: [0xab; 16], certificate: vec![] },
+            software: SoftwareVersion {
+                major: 1,
+                minor: 2,
+                ..Default::default()
+            },
+            hardware: HardwareVersion {
+                major: 1,
+                minor: 0,
+                unique_id: [0xab; 16],
+                certificate: vec![],
+            },
             name: "com.cubepilot.here3".into(),
         }
     }
@@ -273,7 +346,11 @@ mod tests {
         let mut t = NodeTable::new();
         let now = Instant::now();
         let ns = |u| Transfer {
-            id: CanId::Message { priority: 16, type_id: NODE_STATUS_ID, source: 10 },
+            id: CanId::Message {
+                priority: 16,
+                type_id: NODE_STATUS_ID,
+                source: 10,
+            },
             bus: 0,
             transfer_id: 0,
             payload: status(u).encode().to_vec(),
@@ -284,10 +361,22 @@ mod tests {
         assert_eq!(t.needing_info(now, Duration::from_secs(1), 3), vec![10]);
         t.mark_requested(10, now);
         assert!(t.needing_info(now, Duration::from_secs(1), 3).is_empty());
-        assert_eq!(t.needing_info(now + Duration::from_secs(2), Duration::from_secs(1), 3), vec![10]);
-        assert!(t.needing_info(now + Duration::from_secs(2), Duration::from_secs(1), 1).is_empty());
+        assert_eq!(
+            t.needing_info(now + Duration::from_secs(2), Duration::from_secs(1), 3),
+            vec![10]
+        );
+        assert!(
+            t.needing_info(now + Duration::from_secs(2), Duration::from_secs(1), 1)
+                .is_empty()
+        );
         let resp = Transfer {
-            id: CanId::Service { priority: 30, service_id: 1, request: false, destination: 125, source: 10 },
+            id: CanId::Service {
+                priority: 30,
+                service_id: 1,
+                request: false,
+                destination: 125,
+                source: 10,
+            },
             bus: 0,
             transfer_id: 0,
             payload: info().encode(false),
@@ -304,11 +393,24 @@ mod tests {
         t.handle_transfer(&ns(1), now);
         assert!(t.nodes[&10].name.is_none());
         // junk ignored
-        let junk = Transfer { payload: vec![1], ..ns(1) };
+        let junk = Transfer {
+            payload: vec![1],
+            ..ns(1)
+        };
         assert!(!t.handle_transfer(&junk, now));
-        let junk_info = Transfer { payload: vec![1], ..resp.clone() };
+        let junk_info = Transfer {
+            payload: vec![1],
+            ..resp.clone()
+        };
         assert!(!t.handle_transfer(&junk_info, now));
-        let anon = Transfer { id: CanId::Anonymous { priority: 0, discriminator: 1, type_id_low: 0 }, ..ns(1) };
+        let anon = Transfer {
+            id: CanId::Anonymous {
+                priority: 0,
+                discriminator: 1,
+                type_id_low: 0,
+            },
+            ..ns(1)
+        };
         assert!(!t.handle_transfer(&anon, now));
         // info for an unseen node creates it
         let mut t2 = NodeTable::new();
@@ -322,7 +424,12 @@ mod tests {
         assert_eq!(fr.len(), 1);
         assert_eq!(fr[0].data, vec![0xC3]);
         match CanId::decode(fr[0].id) {
-            CanId::Service { request, destination, source, .. } => {
+            CanId::Service {
+                request,
+                destination,
+                source,
+                ..
+            } => {
                 assert!(request);
                 assert_eq!((destination, source), (10, 125));
             }
@@ -335,15 +442,27 @@ mod tests {
     fn monitor_end_to_end_over_memory_link() {
         let (gcs, ap) = mp_mavlink::memory_pair();
         let ap_rx = ap.subscribe();
-        let cfg = MonitorConfig { forward_refresh: Duration::from_millis(50), info_retry: Duration::from_millis(50), ..Default::default() };
+        let cfg = MonitorConfig {
+            forward_refresh: Duration::from_millis(50),
+            info_retry: Duration::from_millis(50),
+            ..Default::default()
+        };
         let mon = DroneCanMonitor::spawn(Arc::new(gcs), crate::GCS_HEADER, cfg);
-        let h = MavHeader { system_id: 1, component_id: 1, sequence: 0 };
+        let h = MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: 0,
+        };
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut saw_forward = false;
         let mut tid = 0u8;
         while Instant::now() < deadline {
             let ns = encode_transfer(
-                CanId::Message { priority: 16, type_id: NODE_STATUS_ID, source: 10 },
+                CanId::Message {
+                    priority: 16,
+                    type_id: NODE_STATUS_ID,
+                    source: 10,
+                },
                 0,
                 false,
                 tid,
@@ -356,13 +475,29 @@ mod tests {
             }
             while let Ok(f) = ap_rx.try_recv() {
                 match &f.msg {
-                    MavMessage::COMMAND_LONG(c) if c.command == MavCmd::MAV_CMD_CAN_FORWARD => saw_forward = true,
+                    MavMessage::COMMAND_LONG(c) if c.command == MavCmd::MAV_CMD_CAN_FORWARD => {
+                        saw_forward = true
+                    }
                     _ => {
                         if let Some(cf) = frame_from_mavlink(&f.msg) {
-                            if let CanId::Service { service_id: 1, request: true, destination: 10, source, .. } = CanId::decode(cf.id) {
-                                let tail = super::super::frame::TailByte::decode(*cf.data.last().unwrap());
+                            if let CanId::Service {
+                                service_id: 1,
+                                request: true,
+                                destination: 10,
+                                source,
+                                ..
+                            } = CanId::decode(cf.id)
+                            {
+                                let tail =
+                                    super::super::frame::TailByte::decode(*cf.data.last().unwrap());
                                 let resp = encode_transfer(
-                                    CanId::Service { priority: 30, service_id: 1, request: false, destination: source, source: 10 },
+                                    CanId::Service {
+                                        priority: 30,
+                                        service_id: 1,
+                                        request: false,
+                                        destination: source,
+                                        source: 10,
+                                    },
                                     0,
                                     false,
                                     tail.transfer_id,

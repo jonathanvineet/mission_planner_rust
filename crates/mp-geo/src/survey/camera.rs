@@ -2,8 +2,8 @@
 //! Formulas match Mission Planner's `GridUI.doCalc` / `getFOV`.
 
 use crate::waypoint_file::FileError;
-use quick_xml::events::Event;
 use quick_xml::Reader;
+use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
 
 /// A camera definition (units as in Mission Planner's `cameras.xml`: mm and pixels).
@@ -27,13 +27,33 @@ pub struct Footprint {
 }
 
 impl Camera {
-    pub fn new(name: &str, focal_length_mm: f64, sensor_width_mm: f64, sensor_height_mm: f64, image_width_px: u32, image_height_px: u32) -> Self {
-        Camera { name: name.to_string(), focal_length_mm, sensor_width_mm, sensor_height_mm, image_width_px, image_height_px }
+    pub fn new(
+        name: &str,
+        focal_length_mm: f64,
+        sensor_width_mm: f64,
+        sensor_height_mm: f64,
+        image_width_px: u32,
+        image_height_px: u32,
+    ) -> Self {
+        Camera {
+            name: name.to_string(),
+            focal_length_mm,
+            sensor_width_mm,
+            sensor_height_mm,
+            image_width_px,
+            image_height_px,
+        }
     }
 
     /// True when all dimensions are positive and finite.
     pub fn is_valid(&self) -> bool {
-        [self.focal_length_mm, self.sensor_width_mm, self.sensor_height_mm].iter().all(|v| v.is_finite() && *v > 0.0)
+        [
+            self.focal_length_mm,
+            self.sensor_width_mm,
+            self.sensor_height_mm,
+        ]
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0)
             && self.image_width_px > 0
             && self.image_height_px > 0
     }
@@ -41,7 +61,10 @@ impl Camera {
     /// Image footprint at height above ground `alt` (m).
     pub fn footprint(&self, alt: f64) -> Footprint {
         let scale = alt / self.focal_length_mm;
-        Footprint { width: self.sensor_width_mm * scale, height: self.sensor_height_mm * scale }
+        Footprint {
+            width: self.sensor_width_mm * scale,
+            height: self.sensor_height_mm * scale,
+        }
     }
 
     /// Horizontal / vertical field of view (radians).
@@ -65,16 +88,33 @@ impl Camera {
     /// (trigger distance along track, lane spacing across track) in metres for the given
     /// overlap/sidelap percentages. `landscape` = MP's "camera direction" checkbox (image width
     /// across the track, the default).
-    pub fn spacing(&self, alt: f64, overlap_pct: f64, sidelap_pct: f64, landscape: bool) -> (f64, f64) {
+    pub fn spacing(
+        &self,
+        alt: f64,
+        overlap_pct: f64,
+        sidelap_pct: f64,
+        landscape: bool,
+    ) -> (f64, f64) {
         let fp = self.footprint(alt);
-        let (along, across) = if landscape { (fp.height, fp.width) } else { (fp.width, fp.height) };
-        ((1.0 - overlap_pct / 100.0) * along, (1.0 - sidelap_pct / 100.0) * across)
+        let (along, across) = if landscape {
+            (fp.height, fp.width)
+        } else {
+            (fp.width, fp.height)
+        };
+        (
+            (1.0 - overlap_pct / 100.0) * along,
+            (1.0 - sidelap_pct / 100.0) * across,
+        )
     }
 
     /// Minimum shutter speed denominator (1/x s) to keep motion blur under half a pixel at `speed` m/s.
     pub fn min_shutter(&self, alt: f64, speed: f64) -> f64 {
         let half = self.gsd(alt) / 2.0;
-        if half <= 0.0 { 0.0 } else { (speed / half).floor() }
+        if half <= 0.0 {
+            0.0
+        } else {
+            (speed / half).floor()
+        }
     }
 }
 
@@ -113,12 +153,16 @@ pub fn builtin_cameras() -> Vec<Camera> {
         ("Sony a7R2", 5.0, 6.16, 4.62, 4608, 3456),
         ("AeroHawk_8MP", 3.039, 3.674, 2.76, 3280, 2464),
     ];
-    C.iter().map(|(n, f, sw, sh, iw, ih)| Camera::new(n, *f, *sw, *sh, *iw, *ih)).collect()
+    C.iter()
+        .map(|(n, f, sw, sh, iw, ih)| Camera::new(n, *f, *sw, *sh, *iw, *ih))
+        .collect()
 }
 
 /// Find a built-in camera by (case-insensitive) name.
 pub fn find_camera(name: &str) -> Option<Camera> {
-    builtin_cameras().into_iter().find(|c| c.name.eq_ignore_ascii_case(name))
+    builtin_cameras()
+        .into_iter()
+        .find(|c| c.name.eq_ignore_ascii_case(name))
 }
 
 /// Parse Mission Planner's `cameras.xml` (`<Camera><name/><flen/><imgh/><imgw/><senh/><senw/></Camera>`).
@@ -146,7 +190,11 @@ pub fn parse_camera_xml(text: &str) -> Result<Vec<Camera>, FileError> {
                     }
                 } else if let Some(c) = cur.as_mut() {
                     let f = buf.trim().parse::<f64>().ok();
-                    let u = || f.filter(|v| *v >= 0.0 && *v < u32::MAX as f64).map(|v| v as u32).unwrap_or(0);
+                    let u = || {
+                        f.filter(|v| *v >= 0.0 && *v < u32::MAX as f64)
+                            .map(|v| v as u32)
+                            .unwrap_or(0)
+                    };
                     match name.as_str() {
                         "name" => c.name = buf.trim().to_string(),
                         "flen" => c.focal_length_mm = f.unwrap_or(0.0),
@@ -191,7 +239,10 @@ mod tests {
         let (h, v) = c.fov();
         assert_abs_diff_eq!(h, 2.0 * (23.5f64 / 40.0).atan(), epsilon = 1e-12);
         assert!(v < h);
-        assert_eq!(c.min_shutter(100.0, 10.0), (10.0 / (0.0195 / 2.0f64)).floor());
+        assert_eq!(
+            c.min_shutter(100.0, 10.0),
+            (10.0 / (0.0195 / 2.0f64)).floor()
+        );
         assert!(builtin_cameras().len() >= 30);
         assert!(find_camera("nope").is_none());
         assert!(!Camera::new("x", 0.0, 1.0, 1.0, 1, 1).is_valid());
@@ -203,7 +254,9 @@ mod tests {
         let c = parse_camera_xml(x).unwrap();
         assert_eq!(c.len(), 1);
         assert_eq!(c[0], Camera::new("Test", 5.0, 6.16, 4.62, 4000, 3000));
-        assert!(parse_camera_xml("<a></b>").is_err() || parse_camera_xml("<a></b>").unwrap().is_empty());
+        assert!(
+            parse_camera_xml("<a></b>").is_err() || parse_camera_xml("<a></b>").unwrap().is_empty()
+        );
     }
 
     proptest! {

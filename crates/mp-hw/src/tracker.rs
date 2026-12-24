@@ -92,8 +92,22 @@ impl Default for TrackerConfig {
         Self {
             home: GeoPoint::default(),
             heading_deg: 0.0,
-            pan: ServoAxis { angle_min_deg: -180.0, angle_max_deg: 180.0, pwm_min: 1000, pwm_max: 2000, trim_deg: 0.0, reverse: false },
-            tilt: ServoAxis { angle_min_deg: -10.0, angle_max_deg: 90.0, pwm_min: 1000, pwm_max: 2000, trim_deg: 0.0, reverse: false },
+            pan: ServoAxis {
+                angle_min_deg: -180.0,
+                angle_max_deg: 180.0,
+                pwm_min: 1000,
+                pwm_max: 2000,
+                trim_deg: 0.0,
+                reverse: false,
+            },
+            tilt: ServoAxis {
+                angle_min_deg: -10.0,
+                angle_max_deg: 90.0,
+                pwm_min: 1000,
+                pwm_max: 2000,
+                trim_deg: 0.0,
+                reverse: false,
+            },
         }
     }
 }
@@ -114,19 +128,40 @@ impl TrackerConfig {
         let look = pan_tilt(self.home, vehicle);
         let pan_deg = wrap_180(look.bearing_deg - self.heading_deg);
         let tilt_deg = look.elevation_deg;
-        TrackerOutput { look, pan_deg, tilt_deg, pan_pwm: self.pan.angle_to_pwm(pan_deg), tilt_pwm: self.tilt.angle_to_pwm(tilt_deg) }
+        TrackerOutput {
+            look,
+            pan_deg,
+            tilt_deg,
+            pan_pwm: self.pan.angle_to_pwm(pan_deg),
+            tilt_pwm: self.tilt.angle_to_pwm(tilt_deg),
+        }
     }
 }
 
 /// Pololu Maestro compact-protocol "set target" (target in quarter-microseconds).
 pub fn maestro_set_target(channel: u8, pwm_us: u16) -> [u8; 4] {
     let q = u32::from(pwm_us) * 4;
-    [0x84, channel & 0x7f, (q & 0x7f) as u8, ((q >> 7) & 0x7f) as u8]
+    [
+        0x84,
+        channel & 0x7f,
+        (q & 0x7f) as u8,
+        ((q >> 7) & 0x7f) as u8,
+    ]
 }
 
 /// GLOBAL_POSITION_INT for a vehicle position (alt AMSL m, relative alt m, NED velocity m/s, heading deg).
-pub fn position_msg(time_boot_ms: u32, pos: GeoPoint, relative_alt_m: f64, vel_ned: [f64; 3], heading_deg: f64) -> MavMsg {
-    let cm = |v: f64| (v * 100.0).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;
+pub fn position_msg(
+    time_boot_ms: u32,
+    pos: GeoPoint,
+    relative_alt_m: f64,
+    vel_ned: [f64; 3],
+    heading_deg: f64,
+) -> MavMsg {
+    let cm = |v: f64| {
+        (v * 100.0)
+            .round()
+            .clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16
+    };
     MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
         time_boot_ms,
         lat: (pos.lat * 1e7).round() as i32,
@@ -136,13 +171,21 @@ pub fn position_msg(time_boot_ms: u32, pos: GeoPoint, relative_alt_m: f64, vel_n
         vx: cm(vel_ned[0]),
         vy: cm(vel_ned[1]),
         vz: cm(vel_ned[2]),
-        hdg: if heading_deg.is_finite() { (crate::geo::wrap_360(heading_deg) * 100.0).round() as u16 } else { u16::MAX },
+        hdg: if heading_deg.is_finite() {
+            (crate::geo::wrap_360(heading_deg) * 100.0).round() as u16
+        } else {
+            u16::MAX
+        },
     })
 }
 
 /// Vehicle position from a GLOBAL_POSITION_INT.
 pub fn position_from_msg(d: &GLOBAL_POSITION_INT_DATA) -> GeoPoint {
-    GeoPoint { lat: f64::from(d.lat) / 1e7, lon: f64::from(d.lon) / 1e7, alt: f64::from(d.alt) / 1000.0 }
+    GeoPoint {
+        lat: f64::from(d.lat) / 1e7,
+        lon: f64::from(d.lon) / 1e7,
+        alt: f64::from(d.alt) / 1000.0,
+    }
 }
 
 /// Background forwarder for MAVLink tracker mode: re-sends every `GLOBAL_POSITION_INT` of `vehicle_sysid`
@@ -189,7 +232,11 @@ impl TrackerForwarder {
                 }
             })
             .ok();
-        TrackerForwarder { stop, forwarded, handle }
+        TrackerForwarder {
+            stop,
+            forwarded,
+            handle,
+        }
     }
 
     /// Messages forwarded so far.
@@ -235,18 +282,32 @@ mod tests {
 
     #[test]
     fn servo_mapping() {
-        let a = ServoAxis { angle_min_deg: -90.0, angle_max_deg: 90.0, pwm_min: 1000, pwm_max: 2000, trim_deg: 0.0, reverse: false };
+        let a = ServoAxis {
+            angle_min_deg: -90.0,
+            angle_max_deg: 90.0,
+            pwm_min: 1000,
+            pwm_max: 2000,
+            trim_deg: 0.0,
+            reverse: false,
+        };
         assert_eq!(a.angle_to_pwm(0.0), 1500);
         assert_eq!(a.angle_to_pwm(90.0), 2000);
         assert_eq!(a.angle_to_pwm(200.0), 2000);
         assert_eq!(a.angle_to_pwm(-200.0), 1000);
         assert_eq!(a.angle_to_pwm(f64::NAN), 1500);
-        let r = ServoAxis { reverse: true, trim_deg: 9.0, ..a };
+        let r = ServoAxis {
+            reverse: true,
+            trim_deg: 9.0,
+            ..a
+        };
         assert_eq!(r.angle_to_pwm(-9.0), 1500);
         assert_eq!(r.angle_to_pwm(81.0), 1000);
         assert!((a.pwm_to_angle(1750) - 45.0).abs() < 1e-9);
         assert!((r.pwm_to_angle(1500) + 9.0).abs() < 1e-9);
-        let degenerate = ServoAxis { angle_max_deg: -90.0, ..a };
+        let degenerate = ServoAxis {
+            angle_max_deg: -90.0,
+            ..a
+        };
         assert_eq!(degenerate.angle_to_pwm(10.0), 1500);
         let zero_pwm = ServoAxis { pwm_max: 1000, ..a };
         assert_eq!(zero_pwm.pwm_to_angle(1200), -90.0);
@@ -254,7 +315,11 @@ mod tests {
 
     #[test]
     fn tracker_compute_relative_to_heading() {
-        let cfg = TrackerConfig { home: GeoPoint::new(0.0, 0.0, 0.0), heading_deg: 90.0, ..Default::default() };
+        let cfg = TrackerConfig {
+            home: GeoPoint::new(0.0, 0.0, 0.0),
+            heading_deg: 90.0,
+            ..Default::default()
+        };
         let out = cfg.compute(GeoPoint::new(0.0, 0.01, 0.0)); // due east
         assert!(out.pan_deg.abs() < 1e-6);
         assert_eq!(out.pan_pwm, 1500);
@@ -298,13 +363,24 @@ mod tests {
         let (veh_gcs, veh) = mp_mavlink::memory_pair();
         let (trk_gcs, trk) = mp_mavlink::memory_pair();
         let tracker_rx = trk.subscribe();
-        let fwd = TrackerForwarder::spawn(veh_gcs.subscribe(), Arc::new(trk_gcs), crate::GCS_HEADER, 1, Duration::ZERO);
+        let fwd = TrackerForwarder::spawn(
+            veh_gcs.subscribe(),
+            Arc::new(trk_gcs),
+            crate::GCS_HEADER,
+            1,
+            Duration::ZERO,
+        );
         assert!(fwd.is_running());
         let p = position_msg(1, GeoPoint::new(1.0, 2.0, 3.0), 0.0, [0.0; 3], 0.0);
-        let vh = MavHeader { system_id: 1, component_id: 1, sequence: 0 };
+        let vh = MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: 0,
+        };
         veh.send(vh, &p).unwrap();
         veh.send(MavHeader { system_id: 7, ..vh }, &p).unwrap(); // other vehicle ignored
-        veh.send(vh, &MavMessage::HEARTBEAT(Default::default())).unwrap(); // other msg ignored
+        veh.send(vh, &MavMessage::HEARTBEAT(Default::default()))
+            .unwrap(); // other msg ignored
         let got = tracker_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(matches!(got.msg, MavMessage::GLOBAL_POSITION_INT(_)));
         assert_eq!(got.header.system_id, 255);

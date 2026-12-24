@@ -3,7 +3,10 @@
 //! The shared contract every other crate codes against is [`MavTransport`]: something that can send a
 //! MAVLink message and hand out subscriptions to received [`Frame`]s. [`memory_pair`] gives two connected
 //! in-memory endpoints (used by tests and to wire the GCS straight to the built-in simulator).
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -25,12 +28,14 @@ pub mod spec;
 pub mod stats;
 pub mod tlog;
 
-pub use framing::{DecodedFrame, Decoder, DecoderStats, SignatureCheck, Signer, SigningConfig, encode_frame};
 pub use fault::{FaultConfig, FaultInjector, FaultStats};
+pub use framing::{
+    DecodedFrame, Decoder, DecoderStats, SignatureCheck, Signer, SigningConfig, encode_frame,
+};
 pub use heartbeat::{HeartbeatEmitter, gcs_heartbeat};
+pub use link::{Link, LinkConfig, PlaybackControl, RawPacket, detect_baud, link_pair};
 pub use manager::{LinkManager, LinkRole};
 pub use serial_ports::{DeviceHint, PortKind, SerialPortInfo, list_serial_ports};
-pub use link::{Link, LinkConfig, PlaybackControl, RawPacket, detect_baud, link_pair};
 pub use spec::{AUTO_BAUDS, ConnectionSpec};
 pub use stats::{LinkStats, LossStats};
 pub use tlog::{TlogEntry, TlogReader, TlogWriter};
@@ -124,7 +129,12 @@ impl MavTransport for MemoryLink {
             header.sequence = *s;
             *s = s.wrapping_add(1);
         }
-        self.peer_inbox.publish(Frame { header, msg: msg.clone(), link_id: self.id, rx_time: Instant::now() });
+        self.peer_inbox.publish(Frame {
+            header,
+            msg: msg.clone(),
+            link_id: self.id,
+            rx_time: Instant::now(),
+        });
         Ok(())
     }
     fn subscribe(&self) -> Receiver<Frame> {
@@ -140,8 +150,20 @@ pub fn memory_pair() -> (MemoryLink, MemoryLink) {
     let a_in = Broadcaster::new();
     let b_in = Broadcaster::new();
     let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let a = MemoryLink { id: 1, peer_inbox: b_in.clone(), inbox: a_in.clone(), seq: Arc::default(), closed: closed.clone() };
-    let b = MemoryLink { id: 2, peer_inbox: a_in, inbox: b_in, seq: Arc::default(), closed };
+    let a = MemoryLink {
+        id: 1,
+        peer_inbox: b_in.clone(),
+        inbox: a_in.clone(),
+        seq: Arc::default(),
+        closed: closed.clone(),
+    };
+    let b = MemoryLink {
+        id: 2,
+        peer_inbox: a_in,
+        inbox: b_in,
+        seq: Arc::default(),
+        closed,
+    };
     (a, b)
 }
 
@@ -160,7 +182,11 @@ mod tests {
         let (a, b) = memory_pair();
         let rb = b.subscribe();
         let ra = a.subscribe();
-        let h = MavHeader { system_id: 255, component_id: 190, sequence: 0 };
+        let h = MavHeader {
+            system_id: 255,
+            component_id: 190,
+            sequence: 0,
+        };
         a.send(h, &hb()).unwrap();
         a.send(h, &hb()).unwrap();
         let f1 = rb.recv_timeout(Duration::from_secs(1)).unwrap();
@@ -168,8 +194,22 @@ mod tests {
         assert_eq!(f1.header.sequence, 0);
         assert_eq!(f2.header.sequence, 1);
         assert_eq!(f1.header.system_id, 255);
-        b.send(MavHeader { system_id: 1, component_id: 1, sequence: 0 }, &hb()).unwrap();
-        assert_eq!(ra.recv_timeout(Duration::from_secs(1)).unwrap().header.system_id, 1);
+        b.send(
+            MavHeader {
+                system_id: 1,
+                component_id: 1,
+                sequence: 0,
+            },
+            &hb(),
+        )
+        .unwrap();
+        assert_eq!(
+            ra.recv_timeout(Duration::from_secs(1))
+                .unwrap()
+                .header
+                .system_id,
+            1
+        );
     }
 
     #[test]
@@ -180,6 +220,9 @@ mod tests {
         a.send(MavHeader::default(), &hb()).unwrap();
         assert_eq!(b.inbox.subscriber_count(), 0);
         a.close();
-        assert!(matches!(a.send(MavHeader::default(), &hb()), Err(LinkError::Closed)));
+        assert!(matches!(
+            a.send(MavHeader::default(), &hb()),
+            Err(LinkError::Closed)
+        ));
     }
 }

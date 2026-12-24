@@ -107,13 +107,21 @@ impl Ecef {
 
 impl From<Ned> for Enu {
     fn from(v: Ned) -> Enu {
-        Enu { e: v.e, n: v.n, u: -v.d }
+        Enu {
+            e: v.e,
+            n: v.n,
+            u: -v.d,
+        }
     }
 }
 
 impl From<Enu> for Ned {
     fn from(v: Enu) -> Ned {
-        Ned { n: v.n, e: v.e, d: -v.u }
+        Ned {
+            n: v.n,
+            e: v.e,
+            d: -v.u,
+        }
     }
 }
 
@@ -122,25 +130,41 @@ macro_rules! vec_ops {
         impl std::ops::Add for $t {
             type Output = $t;
             fn add(self, o: $t) -> $t {
-                $t { $a: self.$a + o.$a, $b: self.$b + o.$b, $c: self.$c + o.$c }
+                $t {
+                    $a: self.$a + o.$a,
+                    $b: self.$b + o.$b,
+                    $c: self.$c + o.$c,
+                }
             }
         }
         impl std::ops::Sub for $t {
             type Output = $t;
             fn sub(self, o: $t) -> $t {
-                $t { $a: self.$a - o.$a, $b: self.$b - o.$b, $c: self.$c - o.$c }
+                $t {
+                    $a: self.$a - o.$a,
+                    $b: self.$b - o.$b,
+                    $c: self.$c - o.$c,
+                }
             }
         }
         impl std::ops::Mul<f64> for $t {
             type Output = $t;
             fn mul(self, k: f64) -> $t {
-                $t { $a: self.$a * k, $b: self.$b * k, $c: self.$c * k }
+                $t {
+                    $a: self.$a * k,
+                    $b: self.$b * k,
+                    $c: self.$c * k,
+                }
             }
         }
         impl std::ops::Neg for $t {
             type Output = $t;
             fn neg(self) -> $t {
-                $t { $a: -self.$a, $b: -self.$b, $c: -self.$c }
+                $t {
+                    $a: -self.$a,
+                    $b: -self.$b,
+                    $c: -self.$c,
+                }
             }
         }
     };
@@ -167,7 +191,10 @@ impl Xy {
     /// Move by `dist` metres along compass `bearing_deg` (0 = +y north, 90 = +x east).
     pub fn offset(&self, bearing_deg: f64, dist: f64) -> Xy {
         let b = bearing_deg.to_radians();
-        Xy { x: self.x + dist * b.sin(), y: self.y + dist * b.cos() }
+        Xy {
+            x: self.x + dist * b.sin(),
+            y: self.y + dist * b.cos(),
+        }
     }
     /// Compass bearing in degrees [0,360) from self to `o`.
     pub fn bearing_to(&self, o: &Xy) -> f64 {
@@ -240,10 +267,16 @@ mod tests {
         assert_eq!(a - a, Ned::default());
         assert_eq!(-a, Ned::new(-3.0, -4.0, 0.0));
         assert_eq!(Enu::new(0.0, 3.0, 4.0).norm(), 5.0);
-        assert_eq!(Ecef::new(0.0, 0.0, 0.0).distance(&Ecef::new(3.0, 4.0, 0.0)), 5.0);
+        assert_eq!(
+            Ecef::new(0.0, 0.0, 0.0).distance(&Ecef::new(3.0, 4.0, 0.0)),
+            5.0
+        );
         let e = Enu::new(1.0, 1.0, 1.0);
         assert_eq!(e + e - e, e);
-        assert_eq!(-(Ecef::new(1.0, 2.0, 3.0) * 2.0), Ecef::new(-2.0, -4.0, -6.0));
+        assert_eq!(
+            -(Ecef::new(1.0, 2.0, 3.0) * 2.0),
+            Ecef::new(-2.0, -4.0, -6.0)
+        );
     }
 
     #[test]
@@ -254,7 +287,10 @@ mod tests {
         assert!((o.bearing_to(&p) - 90.0).abs() < 1e-9);
         assert!((o.bearing_to(&Xy::new(0.0, -1.0)) - 180.0).abs() < 1e-9);
         assert_eq!(o.dist(&Xy::new(3.0, 4.0)), 5.0);
-        assert_eq!(Xy::new(1.0, 1.0) + Xy::new(1.0, 1.0) - Xy::new(1.0, 0.0), Xy::new(1.0, 2.0));
+        assert_eq!(
+            Xy::new(1.0, 1.0) + Xy::new(1.0, 1.0) - Xy::new(1.0, 0.0),
+            Xy::new(1.0, 2.0)
+        );
         assert_eq!(Xy::new(1.0, 2.0) * 2.0, Xy::new(2.0, 4.0));
     }
 

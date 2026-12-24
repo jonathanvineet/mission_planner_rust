@@ -55,7 +55,12 @@ impl std::fmt::Debug for SigningConfig {
 impl SigningConfig {
     /// Config from a raw key: sign outgoing, reject unsigned.
     pub fn new(key: [u8; 32], link_id: u8) -> Self {
-        Self { key, link_id, sign_outgoing: true, allow_unsigned: false }
+        Self {
+            key,
+            link_id,
+            sign_outgoing: true,
+            allow_unsigned: false,
+        }
     }
     /// Mission Planner derives the key as `SHA256(passphrase)`.
     pub fn from_passphrase(passphrase: &str, link_id: u8) -> Self {
@@ -86,7 +91,10 @@ pub enum SignatureCheck {
 impl SignatureCheck {
     /// Whether the frame should be delivered.
     pub fn accepted(self) -> bool {
-        matches!(self, SignatureCheck::Valid | SignatureCheck::UnsignedAccepted)
+        matches!(
+            self,
+            SignatureCheck::Valid | SignatureCheck::UnsignedAccepted
+        )
     }
 }
 
@@ -100,7 +108,10 @@ pub struct Signer {
 
 /// MAVLink signing timestamp: units of 10 µs since 2015-01-01T00:00:00Z.
 pub fn signing_timestamp_now() -> u64 {
-    let us = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_micros()).unwrap_or(0);
+    let us = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_micros())
+        .unwrap_or(0);
     (us.saturating_sub(1_420_070_400u128 * 1_000_000) / 10) as u64
 }
 
@@ -115,7 +126,11 @@ fn compute_signature(key: &[u8; 32], frame_without_sig_value: &[u8]) -> [u8; 6] 
 impl Signer {
     /// New signer for `cfg`.
     pub fn new(cfg: SigningConfig) -> Self {
-        Self { cfg, timestamp: 0, streams: HashMap::new() }
+        Self {
+            cfg,
+            timestamp: 0,
+            streams: HashMap::new(),
+        }
     }
     /// The configuration in use.
     pub fn config(&self) -> &SigningConfig {
@@ -134,7 +149,9 @@ impl Signer {
         self.timestamp = self.timestamp.max(signing_timestamp_now());
         let n = frame.len();
         let ts = self.timestamp.to_le_bytes();
-        let Some(trailer) = frame.get_mut(n - SIGNATURE_LEN..) else { return false };
+        let Some(trailer) = frame.get_mut(n - SIGNATURE_LEN..) else {
+            return false;
+        };
         trailer[0] = self.cfg.link_id;
         trailer[1..7].copy_from_slice(&ts[0..6]);
         let sig = compute_signature(&self.cfg.key, frame.get(..n - 6).unwrap_or(&[]));
@@ -147,7 +164,8 @@ impl Signer {
 
     /// Check an incoming raw frame (as produced by [`Decoder`]) against the policy.
     pub fn verify(&mut self, frame: &[u8], msg_id: u32, header: &MavHeader) -> SignatureCheck {
-        let signed = frame.first() == Some(&STX_V2) && frame.get(2).is_some_and(|f| f & IFLAG_SIGNED != 0);
+        let signed =
+            frame.first() == Some(&STX_V2) && frame.get(2).is_some_and(|f| f & IFLAG_SIGNED != 0);
         if !signed {
             return if self.cfg.allow_unsigned || msg_id == RADIO_STATUS_ID {
                 SignatureCheck::UnsignedAccepted
@@ -160,7 +178,9 @@ impl Signer {
             return SignatureCheck::BadSignature;
         }
         let trailer = frame.get(n - SIGNATURE_LEN..).unwrap_or(&[]);
-        let (Some(&link), Some(ts_bytes), Some(sig)) = (trailer.first(), trailer.get(1..7), trailer.get(7..13)) else {
+        let (Some(&link), Some(ts_bytes), Some(sig)) =
+            (trailer.first(), trailer.get(1..7), trailer.get(7..13))
+        else {
             return SignatureCheck::BadSignature;
         };
         let mut ts8 = [0u8; 8];
@@ -186,12 +206,19 @@ impl Signer {
 ///
 /// MAVLink 1 is used only when requested and representable (msgid ≤ 255, sysid ≤ 255, not signing);
 /// otherwise MAVLink 2. If `signer` is given and its config says `sign_outgoing`, the frame is signed.
-pub fn encode_frame(header: MavHeader, msg: &MavMsg, version: MavlinkVersion, signer: Option<&mut Signer>) -> Vec<u8> {
+pub fn encode_frame(
+    header: MavHeader,
+    msg: &MavMsg,
+    version: MavlinkVersion,
+    signer: Option<&mut Signer>,
+) -> Vec<u8> {
     let msg_id = msg.message_id();
     let extra = MavMsg::extra_crc(msg_id);
     let signer = signer.filter(|s| s.cfg.sign_outgoing);
-    let use_v1 =
-        version == MavlinkVersion::V1 && msg_id <= 255 && header.system_id <= 255 && signer.is_none();
+    let use_v1 = version == MavlinkVersion::V1
+        && msg_id <= 255
+        && header.system_id <= 255
+        && signer.is_none();
     let mut payload = [0u8; 255];
     if use_v1 {
         let len = msg.ser(MavlinkVersion::V1, &mut payload).min(255);
@@ -242,7 +269,11 @@ pub fn frame_msg_id(frame: &[u8]) -> Option<u32> {
     match *frame.first()? {
         STX_V1 => frame.get(5).map(|b| u32::from(*b)),
         STX_V2 => {
-            let off = if frame.get(2)? & IFLAG_SYSID32 != 0 { 10 } else { 7 };
+            let off = if frame.get(2)? & IFLAG_SYSID32 != 0 {
+                10
+            } else {
+                7
+            };
             let b = frame.get(off..off + 3)?;
             Some(u32::from_le_bytes([b[0], b[1], b[2], 0]))
         }
@@ -286,7 +317,9 @@ fn length_table() -> &'static HashMap<u32, (u8, u8)> {
         let mut t = HashMap::new();
         let mut buf = [0u8; 255];
         for id in 0..=u32::from(u16::MAX) {
-            let Some(m) = MavMsg::default_message_from_id(id) else { continue };
+            let Some(m) = MavMsg::default_message_from_id(id) else {
+                continue;
+            };
             let v1 = m.ser(MavlinkVersion::V1, &mut buf).min(255) as u8;
             // all-ones payload has no trailing zeros, so its v2 encoding has the full (extended) length
             let v2 = match MavMsg::parse(MavlinkVersion::V2, id, &[1u8; 255]) {
@@ -371,16 +404,24 @@ impl Decoder {
     }
 
     fn try_frame(rem: &[u8]) -> Step {
-        let Some(&stx) = rem.first() else { return Step::NeedMore };
+        let Some(&stx) = rem.first() else {
+            return Step::NeedMore;
+        };
         let (version, hs, sig_len, iflags) = if stx == STX_V1 {
             (MavlinkVersion::V1, 5usize, 0usize, 0u8)
         } else {
-            let Some(&iflags) = rem.get(2) else { return Step::NeedMore };
+            let Some(&iflags) = rem.get(2) else {
+                return Step::NeedMore;
+            };
             if iflags & !SUPPORTED_IFLAGS != 0 {
                 return Step::Skip { unknown: false };
             }
             let hs = if iflags & IFLAG_SYSID32 != 0 { 12 } else { 9 };
-            let sig = if iflags & IFLAG_SIGNED != 0 { SIGNATURE_LEN } else { 0 };
+            let sig = if iflags & IFLAG_SIGNED != 0 {
+                SIGNATURE_LEN
+            } else {
+                0
+            };
             (MavlinkVersion::V2, hs, sig, iflags)
         };
         if rem.len() < 1 + hs {
@@ -391,7 +432,9 @@ impl Decoder {
         let h = rem.get(1..1 + hs).unwrap_or(&[]);
         let (seq, sysid, compid, msg_id) = match version {
             MavlinkVersion::V1 => {
-                let (Some(&s), Some(&sy), Some(&c), Some(&m)) = (h.get(1), h.get(2), h.get(3), h.get(4)) else {
+                let (Some(&s), Some(&sy), Some(&c), Some(&m)) =
+                    (h.get(1), h.get(2), h.get(3), h.get(4))
+                else {
                     return Step::NeedMore;
                 };
                 (s, u32::from(sy), c, u32::from(m))
@@ -401,11 +444,18 @@ impl Decoder {
                 let seq = h.get(3).copied().unwrap_or(0);
                 let (sysid, rest) = if iflags & IFLAG_SYSID32 != 0 {
                     let b = h.get(4..8).unwrap_or(&[0, 0, 0, 0]);
-                    (u32::from_le_bytes([b[0], b[1], b[2], b[3]]), h.get(8..).unwrap_or(&[]))
+                    (
+                        u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+                        h.get(8..).unwrap_or(&[]),
+                    )
                 } else {
-                    (u32::from(h.get(4).copied().unwrap_or(0)), h.get(5..).unwrap_or(&[]))
+                    (
+                        u32::from(h.get(4).copied().unwrap_or(0)),
+                        h.get(5..).unwrap_or(&[]),
+                    )
                 };
-                let (Some(&c), Some(&a), Some(&b), Some(&d)) = (rest.first(), rest.get(1), rest.get(2), rest.get(3))
+                let (Some(&c), Some(&a), Some(&b), Some(&d)) =
+                    (rest.first(), rest.get(1), rest.get(2), rest.get(3))
                 else {
                     return Step::NeedMore;
                 };
@@ -428,7 +478,9 @@ impl Decoder {
         }
         let crc_data = rem.get(1..1 + hs + plen).unwrap_or(&[]);
         let crc = mavlink::calculate_crc(crc_data, MavMsg::extra_crc(msg_id));
-        let got = rem.get(1 + hs + plen..1 + hs + plen + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+        let got = rem
+            .get(1 + hs + plen..1 + hs + plen + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]));
         if got != Some(crc) {
             return Step::BadCrc;
         }
@@ -436,7 +488,11 @@ impl Decoder {
         match MavMsg::parse(version, msg_id, payload) {
             Ok(msg) => Step::Frame(
                 Box::new(DecodedFrame {
-                    header: MavHeader { system_id: sysid, component_id: compid, sequence: seq },
+                    header: MavHeader {
+                        system_id: sysid,
+                        component_id: compid,
+                        sequence: seq,
+                    },
                     msg,
                     msg_id,
                     version,
@@ -490,17 +546,32 @@ mod tests {
     use proptest::prelude::*;
 
     fn hb() -> MavMsg {
-        MavMessage::HEARTBEAT(HEARTBEAT_DATA { custom_mode: 5, mavtype: MavType::MAV_TYPE_QUADROTOR, ..Default::default() })
+        MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            custom_mode: 5,
+            mavtype: MavType::MAV_TYPE_QUADROTOR,
+            ..Default::default()
+        })
     }
     fn h(seq: u8) -> MavHeader {
-        MavHeader { system_id: 1, component_id: 1, sequence: seq }
+        MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: seq,
+        }
     }
 
     #[test]
     fn v1_and_v2_roundtrip() {
         for v in [MavlinkVersion::V1, MavlinkVersion::V2] {
             let bytes = encode_frame(h(7), &hb(), v, None);
-            assert_eq!(bytes[0], if v == MavlinkVersion::V1 { STX_V1 } else { STX_V2 });
+            assert_eq!(
+                bytes[0],
+                if v == MavlinkVersion::V1 {
+                    STX_V1
+                } else {
+                    STX_V2
+                }
+            );
             let mut d = Decoder::new();
             let f = d.push(&bytes);
             assert_eq!(f.len(), 1);
@@ -541,7 +612,11 @@ mod tests {
 
     #[test]
     fn sysid32_roundtrip() {
-        let hd = MavHeader { system_id: 70000, component_id: 2, sequence: 1 };
+        let hd = MavHeader {
+            system_id: 70000,
+            component_id: 2,
+            sequence: 1,
+        };
         let b = encode_frame(hd, &hb(), MavlinkVersion::V2, None);
         assert_eq!(frame_msg_id(&b), Some(0));
         let f = Decoder::new().push(&b);
@@ -604,9 +679,15 @@ mod tests {
         assert_eq!(frame[0], STX_V2, "signing forces v2");
         let d = Decoder::new().push(&frame).pop().unwrap();
         assert!(d.signed);
-        assert_eq!(rx.verify(&d.raw, d.msg_id, &d.header), SignatureCheck::Valid);
+        assert_eq!(
+            rx.verify(&d.raw, d.msg_id, &d.header),
+            SignatureCheck::Valid
+        );
         // replay of the same frame is rejected
-        assert_eq!(rx.verify(&d.raw, d.msg_id, &d.header), SignatureCheck::Replay);
+        assert_eq!(
+            rx.verify(&d.raw, d.msg_id, &d.header),
+            SignatureCheck::Replay
+        );
         // wrong key
         let mut other = Signer::new(SigningConfig::from_passphrase("nope", 3));
         let f2 = encode_frame(h(2), &hb(), MavlinkVersion::V2, Some(&mut tx));
@@ -614,11 +695,20 @@ mod tests {
         assert!(!SignatureCheck::BadSignature.accepted());
         // unsigned
         let plain = encode_frame(h(3), &hb(), MavlinkVersion::V2, None);
-        assert_eq!(rx.verify(&plain, 0, &h(3)), SignatureCheck::UnsignedRejected);
+        assert_eq!(
+            rx.verify(&plain, 0, &h(3)),
+            SignatureCheck::UnsignedRejected
+        );
         let mut lax = Signer::new(cfg.with_allow_unsigned(true));
-        assert_eq!(lax.verify(&plain, 0, &h(3)), SignatureCheck::UnsignedAccepted);
+        assert_eq!(
+            lax.verify(&plain, 0, &h(3)),
+            SignatureCheck::UnsignedAccepted
+        );
         assert!(lax.config().allow_unsigned);
-        assert_eq!(rx.verify(&plain, 109, &h(3)), SignatureCheck::UnsignedAccepted);
+        assert_eq!(
+            rx.verify(&plain, 109, &h(3)),
+            SignatureCheck::UnsignedAccepted
+        );
     }
 
     #[test]
