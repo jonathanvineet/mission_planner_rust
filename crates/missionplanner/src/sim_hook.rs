@@ -24,9 +24,19 @@ pub fn sim_kind(vt: VehicleType) -> VehicleKind {
 pub fn injection_events(inj: Injection) -> Vec<ScenarioEvent> {
     match inj {
         Injection::JamGps => vec![ScenarioEvent::GpsJamStart { strength: 1.0 }],
-        Injection::SpoofGps => vec![ScenarioEvent::SpoofStart { offset_n: 0.0, offset_e: 0.0, offset_d: 0.0, drift_n: 0.0, drift_e: 0.5 }],
+        Injection::SpoofGps => vec![ScenarioEvent::SpoofStart {
+            offset_n: 0.0,
+            offset_e: 0.0,
+            offset_d: 0.0,
+            drift_n: 0.0,
+            drift_e: 0.5,
+        }],
         Injection::VioLoss => vec![ScenarioEvent::VioLossStart { duration_s: 0.0 }],
-        Injection::Wind => vec![ScenarioEvent::WindGust { speed_m_s: 12.0, direction_deg: 270.0, duration_s: 10.0 }],
+        Injection::Wind => vec![ScenarioEvent::WindGust {
+            speed_m_s: 12.0,
+            direction_deg: 270.0,
+            duration_s: 10.0,
+        }],
         Injection::ClearAll => vec![
             ScenarioEvent::GpsJamStop,
             ScenarioEvent::SpoofStop,
@@ -59,7 +69,16 @@ impl Default for SimHook {
 
 impl SimHook {
     pub fn new() -> SimHook {
-        SimHook { handle: None, vehicle_type: VehicleType::Copter, scenario: None, speed: 1.0, wind_until: 0.0, linked: false, expect_attach: false, config: SimConfig::default() }
+        SimHook {
+            handle: None,
+            vehicle_type: VehicleType::Copter,
+            scenario: None,
+            speed: 1.0,
+            wind_until: 0.0,
+            linked: false,
+            expect_attach: false,
+            config: SimConfig::default(),
+        }
     }
 
     pub fn is_running(&self) -> bool {
@@ -90,14 +109,24 @@ impl BackendHook for SimHook {
     }
 
     fn handles(&self, cmd: &Command) -> bool {
-        matches!(cmd, Command::SimStart(_) | Command::SimStop | Command::SimScenario(_) | Command::SimInject(_) | Command::SimSpeed(_))
+        matches!(
+            cmd,
+            Command::SimStart(_)
+                | Command::SimStop
+                | Command::SimScenario(_)
+                | Command::SimInject(_)
+                | Command::SimSpeed(_)
+        )
     }
 
     fn handle(&mut self, cmd: Command, ctx: &mut HookContext<'_>) {
         match cmd {
             Command::SimStart(vt) => {
                 self.stop();
-                let cfg = SimConfig { kind: sim_kind(vt), ..self.config.clone() };
+                let cfg = SimConfig {
+                    kind: sim_kind(vt),
+                    ..self.config.clone()
+                };
                 let (sim_end, gcs_end) = mp_mavlink::memory_pair();
                 let server = SimServer::new(Sim::new(cfg), Arc::new(sim_end));
                 let handle = server.spawn();
@@ -117,7 +146,11 @@ impl BackendHook for SimHook {
                 if self.linked {
                     ctx.request_disconnect();
                 }
-                ctx.result("Stop simulator", was, if was { "stopped" } else { "not running" });
+                ctx.result(
+                    "Stop simulator",
+                    was,
+                    if was { "stopped" } else { "not running" },
+                );
             }
             Command::SimScenario(name) => match mp_sim::scenario::builtin(&name) {
                 Ok(sc) => {
@@ -143,10 +176,18 @@ impl BackendHook for SimHook {
                 ctx.result("Inject", true, inj.label());
             }
             Command::SimSpeed(x) => {
-                let x = if x.is_finite() { x.clamp(0.1, 100.0) } else { 1.0 };
+                let x = if x.is_finite() {
+                    x.clamp(0.1, 100.0)
+                } else {
+                    1.0
+                };
                 self.speed = x;
                 if self.handle.is_some() {
-                    self.control(SimControl::SetSpeedup(f64::from(x)), "Simulation speed", ctx);
+                    self.control(
+                        SimControl::SetSpeedup(f64::from(x)),
+                        "Simulation speed",
+                        ctx,
+                    );
                 }
             }
             _ => {}
@@ -209,7 +250,10 @@ mod tests {
         assert_eq!(sim_kind(VehicleType::QuadPlane), VehicleKind::Plane);
         assert_eq!(sim_kind(VehicleType::Heli), VehicleKind::Copter);
         assert_eq!(injection_events(Injection::ClearAll).len(), 5);
-        assert!(matches!(injection_events(Injection::JamGps)[0], ScenarioEvent::GpsJamStart { .. }));
+        assert!(matches!(
+            injection_events(Injection::JamGps)[0],
+            ScenarioEvent::GpsJamStart { .. }
+        ));
     }
 
     #[test]
@@ -218,14 +262,30 @@ mod tests {
         assert!(h.handles(&Command::SimStop));
         assert!(!h.handles(&Command::Land));
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: &mut ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         h.handle(Command::SimScenario("gps-jam-mid-mission".into()), &mut ctx);
         h.handle(Command::SimScenario("nope".into()), &mut ctx);
         h.handle(Command::SimInject(Injection::JamGps), &mut ctx);
         h.handle(Command::SimSpeed(f32::NAN), &mut ctx);
         h.handle(Command::SimStop, &mut ctx);
         assert!(!dc && at.is_none());
-        let fails = ev.iter().filter(|e| matches!(e, mp_app::backend::BackendEvent::CommandResult { ok: false, .. })).count();
+        let fails = ev
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    mp_app::backend::BackendEvent::CommandResult { ok: false, .. }
+                )
+            })
+            .count();
         assert_eq!(fails, 4);
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
@@ -237,7 +297,15 @@ mod tests {
         let mut h = SimHook::new();
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
         {
-            let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+            let mut ctx = HookContext {
+                vehicle: None,
+                vehicles: Vec::new(),
+                transport: None,
+                time_s: 0.0,
+                events: &mut ev,
+                attach: &mut at,
+                disconnect: &mut dc,
+            };
             h.handle(Command::SimStart(VehicleType::Copter), &mut ctx);
         }
         assert!(at.is_some());
@@ -247,7 +315,15 @@ mod tests {
         h.fill_snapshot(&mut snap);
         assert!(snap.sim.running);
         let mut at2 = None;
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 1.0, events: &mut ev, attach: &mut at2, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 1.0,
+            events: &mut ev,
+            attach: &mut at2,
+            disconnect: &mut dc,
+        };
         h.handle(Command::SimStop, &mut ctx);
         assert!(dc);
         assert!(!h.is_running());

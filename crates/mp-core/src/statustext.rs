@@ -65,22 +65,41 @@ impl Default for StatusTextAssembler {
 impl StatusTextAssembler {
     /// New assembler with a 2 s timeout for incomplete chunk sequences.
     pub fn new() -> Self {
-        StatusTextAssembler { partial: HashMap::new(), timeout: Duration::from_secs(2) }
+        StatusTextAssembler {
+            partial: HashMap::new(),
+            timeout: Duration::from_secs(2),
+        }
     }
 
     /// Process one STATUSTEXT; returns the completed messages (0, 1 or – when stale partials are flushed – more).
-    pub fn push(&mut self, sysid: u8, compid: u8, d: &STATUSTEXT_DATA, now: Instant) -> Vec<StatusText> {
+    pub fn push(
+        &mut self,
+        sysid: u8,
+        compid: u8,
+        d: &STATUSTEXT_DATA,
+        now: Instant,
+    ) -> Vec<StatusText> {
         let mut out = self.flush_stale(now);
         let bytes: &[u8] = &d.text[..];
         let full_chunk = !bytes.contains(&0);
         let text = crate::util::chars_to_string(&d.text);
         let severity = d.severity as u8;
         if d.id == 0 {
-            out.push(StatusText { sysid, compid, severity, text, received: Some(now) });
+            out.push(StatusText {
+                sysid,
+                compid,
+                severity,
+                text,
+                received: Some(now),
+            });
             return out;
         }
         let key = (sysid, compid, d.id);
-        let p = self.partial.entry(key).or_insert_with(|| Partial { severity, chunks: Vec::new(), started: now });
+        let p = self.partial.entry(key).or_insert_with(|| Partial {
+            severity,
+            chunks: Vec::new(),
+            started: now,
+        });
         if !p.chunks.iter().any(|(s, _)| *s == d.chunk_seq) {
             p.chunks.push((d.chunk_seq, text));
         }
@@ -95,7 +114,13 @@ impl StatusTextAssembler {
     fn join(sysid: u8, compid: u8, mut p: Partial, now: Instant) -> StatusText {
         p.chunks.sort_by_key(|(s, _)| *s);
         let text: String = p.chunks.into_iter().map(|(_, t)| t).collect();
-        StatusText { sysid, compid, severity: p.severity, text, received: Some(now) }
+        StatusText {
+            sysid,
+            compid,
+            severity: p.severity,
+            text,
+            received: Some(now),
+        }
     }
 
     /// Emit partial messages older than the timeout (what arrived so far).

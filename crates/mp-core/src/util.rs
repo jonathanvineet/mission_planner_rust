@@ -28,19 +28,27 @@ pub(crate) fn mav_frame_from_u8(v: u8) -> Option<mavlink::dialects::ardupilotmeg
     item_with(16, v).map(|d| d.frame)
 }
 
-fn item_with(cmd: u16, frame: u8) -> Option<mavlink::dialects::ardupilotmega::MISSION_ITEM_INT_DATA> {
+fn item_with(
+    cmd: u16,
+    frame: u8,
+) -> Option<mavlink::dialects::ardupilotmega::MISSION_ITEM_INT_DATA> {
     use mavlink::MessageData;
     // MISSION_ITEM_INT wire layout: p1..p4 (16) x y z (12) seq (2) command (2) tsys tcomp frame current autocont mission_type
     let mut b = [0u8; 38];
     b[30..32].copy_from_slice(&cmd.to_le_bytes());
     b[34] = frame;
-    mavlink::dialects::ardupilotmega::MISSION_ITEM_INT_DATA::deser(mavlink::MavlinkVersion::V2, &b).ok()
+    mavlink::dialects::ardupilotmega::MISSION_ITEM_INT_DATA::deser(mavlink::MavlinkVersion::V2, &b)
+        .ok()
 }
 
 /// Degrees → 1e7-scaled integer, saturating.
 pub(crate) fn deg_to_e7(d: f64) -> i32 {
     let v = (d * 1e7).round();
-    if v.is_nan() { 0 } else { v.clamp(i32::MIN as f64, i32::MAX as f64) as i32 }
+    if v.is_nan() {
+        0
+    } else {
+        v.clamp(i32::MIN as f64, i32::MAX as f64) as i32
+    }
 }
 
 /// 1e7-scaled integer → degrees.
@@ -66,7 +74,11 @@ pub(crate) struct XorShift(u64);
 
 impl XorShift {
     pub(crate) fn new(seed: u64) -> Self {
-        XorShift(if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed })
+        XorShift(if seed == 0 {
+            0x9E37_79B9_7F4A_7C15
+        } else {
+            seed
+        })
     }
     pub(crate) fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
@@ -98,9 +110,15 @@ mod tests {
     fn enum_from_numbers() {
         use mavlink::dialects::ardupilotmega::{MavCmd, MavFrame};
         assert_eq!(mav_cmd_from_u16(16), Some(MavCmd::MAV_CMD_NAV_WAYPOINT));
-        assert_eq!(mav_cmd_from_u16(42007), Some(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET));
+        assert_eq!(
+            mav_cmd_from_u16(42007),
+            Some(MavCmd::MAV_CMD_SET_EKF_SOURCE_SET)
+        );
         assert_eq!(mav_cmd_from_u16(65000), None);
-        assert_eq!(mav_frame_from_u8(3), Some(MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT));
+        assert_eq!(
+            mav_frame_from_u8(3),
+            Some(MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT)
+        );
         assert_eq!(mav_frame_from_u8(250), None);
     }
 

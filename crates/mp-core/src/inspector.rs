@@ -71,7 +71,11 @@ pub fn flatten_fields(v: &serde_json::Value) -> Vec<(String, String)> {
         match v {
             serde_json::Value::Object(m) => {
                 for (k, x) in m {
-                    let name = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
+                    let name = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
                     walk(&name, x, out);
                 }
             }
@@ -87,7 +91,10 @@ pub fn flatten_fields(v: &serde_json::Value) -> Vec<(String, String)> {
 impl Inspector {
     /// Inspector with a rate window (MP-like: ~1–2 s).
     pub fn new(window: Duration) -> Self {
-        Inspector { window: window.max(Duration::from_millis(100)), entries: BTreeMap::new() }
+        Inspector {
+            window: window.max(Duration::from_millis(100)),
+            entries: BTreeMap::new(),
+        }
     }
 
     /// Record a received frame.
@@ -98,22 +105,43 @@ impl Inspector {
 
     /// Record a message at `now`.
     pub fn observe_at(&mut self, sysid: u8, compid: u8, msg: &MavMsg, now: Instant) {
-        let key = InspectorKey { sysid, compid, msgid: mavlink::Message::message_id(msg) };
-        let e = self.entries.entry(key).or_insert_with(|| Entry { name: mavlink::Message::message_name(msg), count: 0, times: VecDeque::new(), last: serde_json::Value::Null });
+        let key = InspectorKey {
+            sysid,
+            compid,
+            msgid: mavlink::Message::message_id(msg),
+        };
+        let e = self.entries.entry(key).or_insert_with(|| Entry {
+            name: mavlink::Message::message_name(msg),
+            count: 0,
+            times: VecDeque::new(),
+            last: serde_json::Value::Null,
+        });
         e.count += 1;
         e.times.push_back(now);
-        while e.times.front().is_some_and(|t| now.saturating_duration_since(*t) > self.window) {
+        while e
+            .times
+            .front()
+            .is_some_and(|t| now.saturating_duration_since(*t) > self.window)
+        {
             e.times.pop_front();
         }
         e.last = message_json(msg);
     }
 
     fn rate(&self, e: &Entry, now: Instant) -> f64 {
-        let recent: Vec<&Instant> = e.times.iter().filter(|t| now.saturating_duration_since(**t) <= self.window).collect();
+        let recent: Vec<&Instant> = e
+            .times
+            .iter()
+            .filter(|t| now.saturating_duration_since(**t) <= self.window)
+            .collect();
         match (recent.first(), recent.last()) {
             (Some(a), Some(b)) if recent.len() >= 2 => {
                 let span = b.saturating_duration_since(**a).as_secs_f64();
-                if span > 0.0 { (recent.len() - 1) as f64 / span } else { 0.0 }
+                if span > 0.0 {
+                    (recent.len() - 1) as f64 / span
+                } else {
+                    0.0
+                }
             }
             _ => 0.0,
         }
@@ -121,7 +149,10 @@ impl Inspector {
 
     /// Rows sorted by (sysid, compid, msgid).
     pub fn rows(&self, now: Instant) -> Vec<InspectorRow> {
-        self.entries.iter().map(|(k, e)| self.row(*k, e, now)).collect()
+        self.entries
+            .iter()
+            .map(|(k, e)| self.row(*k, e, now))
+            .collect()
     }
 
     fn row(&self, key: InspectorKey, e: &Entry, now: Instant) -> InspectorRow {
@@ -130,7 +161,11 @@ impl Inspector {
             name: e.name.to_string(),
             count: e.count,
             rate_hz: self.rate(e, now),
-            age_s: e.times.back().map(|t| now.saturating_duration_since(*t).as_secs_f64()).unwrap_or(f64::INFINITY),
+            age_s: e
+                .times
+                .back()
+                .map(|t| now.saturating_duration_since(*t).as_secs_f64())
+                .unwrap_or(f64::INFINITY),
             fields: flatten_fields(&e.last),
         }
     }
@@ -166,7 +201,11 @@ mod tests {
     fn counts_rates_and_fields() {
         let mut ins = Inspector::new(Duration::from_secs(2));
         let t0 = Instant::now();
-        let att = MavMessage::ATTITUDE(ATTITUDE_DATA { roll: 0.5, time_boot_ms: 1234, ..Default::default() });
+        let att = MavMessage::ATTITUDE(ATTITUDE_DATA {
+            roll: 0.5,
+            time_boot_ms: 1234,
+            ..Default::default()
+        });
         for i in 0..11 {
             ins.observe_at(1, 1, &att, t0 + Duration::from_millis(100 * i));
         }
@@ -175,12 +214,25 @@ mod tests {
         let now = t0 + Duration::from_millis(1000);
         let rows = ins.rows(now);
         assert_eq!(rows.len(), 3);
-        let a = ins.get(InspectorKey { sysid: 1, compid: 1, msgid: 30 }, now).unwrap();
+        let a = ins
+            .get(
+                InspectorKey {
+                    sysid: 1,
+                    compid: 1,
+                    msgid: 30,
+                },
+                now,
+            )
+            .unwrap();
         assert_eq!(a.name, "ATTITUDE");
         assert_eq!(a.count, 11);
         assert!((a.rate_hz - 10.0).abs() < 0.01, "{}", a.rate_hz);
         assert!(a.fields.iter().any(|(n, v)| n == "roll" && v == "0.5"));
-        assert!(a.fields.iter().any(|(n, v)| n == "time_boot_ms" && v == "1234"));
+        assert!(
+            a.fields
+                .iter()
+                .any(|(n, v)| n == "time_boot_ms" && v == "1234")
+        );
         assert!(!a.fields.iter().any(|(n, _)| n == "type"));
         // stale -> rate 0
         let later = ins.get(a.key, t0 + Duration::from_secs(10)).unwrap();

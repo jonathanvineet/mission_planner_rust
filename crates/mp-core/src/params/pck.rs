@@ -32,11 +32,17 @@ fn read_value(ptype: u8, data: &[u8], at: usize) -> Result<(ParamValue, usize)> 
         }
         3 => {
             let s = b(4)?;
-            (ParamValue::I32(i32::from_le_bytes([s[0], s[1], s[2], s[3]])), 4)
+            (
+                ParamValue::I32(i32::from_le_bytes([s[0], s[1], s[2], s[3]])),
+                4,
+            )
         }
         4 => {
             let s = b(4)?;
-            (ParamValue::F32(f32::from_le_bytes([s[0], s[1], s[2], s[3]])), 4)
+            (
+                ParamValue::F32(f32::from_le_bytes([s[0], s[1], s[2], s[3]])),
+                4,
+            )
         }
         other => return Err(CoreError::Parse(format!("param.pck: bad type {other}"))),
     })
@@ -44,7 +50,9 @@ fn read_value(ptype: u8, data: &[u8], at: usize) -> Result<(ParamValue, usize)> 
 
 /// Parse a param.pck blob. Returns `(params, total_params)`.
 pub fn parse_param_pck(data: &[u8]) -> Result<(Vec<PckParam>, u16)> {
-    let hdr = data.get(0..6).ok_or_else(|| CoreError::Parse("param.pck too short".into()))?;
+    let hdr = data
+        .get(0..6)
+        .ok_or_else(|| CoreError::Parse("param.pck too short".into()))?;
     let magic = u16::from_le_bytes([hdr[0], hdr[1]]);
     let num = u16::from_le_bytes([hdr[2], hdr[3]]);
     let total = u16::from_le_bytes([hdr[4], hdr[5]]);
@@ -70,9 +78,14 @@ pub fn parse_param_pck(data: &[u8]) -> Result<(Vec<PckParam>, u16)> {
         let flags = t >> 4;
         let name_len = ((l >> 4) & 0x0f) as usize + 1;
         let common_len = (l & 0x0f) as usize;
-        let common = last_name.get(..common_len).ok_or_else(|| CoreError::Parse("param.pck bad common_len".into()))?;
+        let common = last_name
+            .get(..common_len)
+            .ok_or_else(|| CoreError::Parse("param.pck bad common_len".into()))?;
         let mut name = common.to_vec();
-        name.extend_from_slice(data.get(p..p + name_len).ok_or_else(|| CoreError::Parse("param.pck truncated name".into()))?);
+        name.extend_from_slice(
+            data.get(p..p + name_len)
+                .ok_or_else(|| CoreError::Parse("param.pck truncated name".into()))?,
+        );
         p += name_len;
         let (value, n) = read_value(ptype, data, p)?;
         p += n;
@@ -87,30 +100,55 @@ pub fn parse_param_pck(data: &[u8]) -> Result<(Vec<PckParam>, u16)> {
         } else {
             None
         };
-        out.push(PckParam { name: String::from_utf8_lossy(&name).into_owned(), value, default });
+        out.push(PckParam {
+            name: String::from_utf8_lossy(&name).into_owned(),
+            value,
+            default,
+        });
         last_name = name;
     }
     if out.len() != num as usize || out.len() > total as usize {
-        return Err(CoreError::Parse(format!("param.pck count mismatch: got {}, header {num}/{total}", out.len())));
+        return Err(CoreError::Parse(format!(
+            "param.pck count mismatch: got {}, header {num}/{total}",
+            out.len()
+        )));
     }
     Ok((out, total))
 }
 
 /// Build a param.pck blob (used by the fake autopilot and tests). Values are stored as their pck type
 /// (u8/u16/u32 are widened to the next signed type).
-pub fn build_param_pck(params: &[(String, ParamValue, Option<ParamValue>)], with_defaults: bool) -> Vec<u8> {
+pub fn build_param_pck(
+    params: &[(String, ParamValue, Option<ParamValue>)],
+    with_defaults: bool,
+) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(&(if with_defaults { MAGIC_WITH_DEFAULTS } else { MAGIC }).to_le_bytes());
+    out.extend_from_slice(
+        &(if with_defaults {
+            MAGIC_WITH_DEFAULTS
+        } else {
+            MAGIC
+        })
+        .to_le_bytes(),
+    );
     out.extend_from_slice(&(params.len() as u16).to_le_bytes());
     out.extend_from_slice(&(params.len() as u16).to_le_bytes());
     let mut last: &[u8] = &[];
     for (name, v, def) in params {
         let nb = name.as_bytes();
         let nb = &nb[..nb.len().min(16)];
-        let common = nb.iter().zip(last.iter()).take(15).take_while(|(a, b)| a == b).count().min(nb.len().saturating_sub(1));
+        let common = nb
+            .iter()
+            .zip(last.iter())
+            .take(15)
+            .take_while(|(a, b)| a == b)
+            .count()
+            .min(nb.len().saturating_sub(1));
         let rest = &nb[common..];
         let (ptype, bytes) = encode(v);
-        let def_bytes = def.filter(|d| with_defaults && !d.approx_eq(v)).map(|d| encode(&d).1);
+        let def_bytes = def
+            .filter(|d| with_defaults && !d.approx_eq(v))
+            .map(|d| encode(&d).1);
         let flags = if def_bytes.is_some() { 1u8 } else { 0 };
         out.push(ptype | (flags << 4));
         out.push((((rest.len().max(1) - 1) as u8) << 4) | common as u8);
@@ -144,8 +182,16 @@ mod tests {
     #[test]
     fn roundtrip_with_common_prefix() {
         let params = vec![
-            ("RC1_MAX".to_string(), ParamValue::I16(1900), Some(ParamValue::I16(2000))),
-            ("RC1_MIN".to_string(), ParamValue::I16(1100), Some(ParamValue::I16(1100))),
+            (
+                "RC1_MAX".to_string(),
+                ParamValue::I16(1900),
+                Some(ParamValue::I16(2000)),
+            ),
+            (
+                "RC1_MIN".to_string(),
+                ParamValue::I16(1100),
+                Some(ParamValue::I16(1100)),
+            ),
             ("RC1_TRIM".to_string(), ParamValue::I16(1500), None),
             ("SYSID_THISMAV".to_string(), ParamValue::I8(1), None),
             ("WPNAV_SPEED".to_string(), ParamValue::F32(500.0), None),

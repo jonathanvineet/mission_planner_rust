@@ -29,7 +29,9 @@ pub fn target_from(d: &ADSB_VEHICLE_DATA) -> AdsbTarget {
         speed_mps: f32::from(d.hor_velocity) / 100.0,
         vert_speed_mps: f32::from(d.ver_velocity) / 100.0,
         squawk: d.squawk,
-        emitter: format!("{:?}", d.emitter_type).trim_start_matches("ADSB_EMITTER_TYPE_").to_lowercase(),
+        emitter: format!("{:?}", d.emitter_type)
+            .trim_start_matches("ADSB_EMITTER_TYPE_")
+            .to_lowercase(),
         threat: ThreatLevel::None,
         age_s: 0.0,
     }
@@ -37,7 +39,9 @@ pub fn target_from(d: &ADSB_VEHICLE_DATA) -> AdsbTarget {
 
 /// Simple proximity grading against our vehicle: < 2 km and < 300 m vertical → High, < 5 km → Low.
 pub fn threat(t: &AdsbTarget, own: Option<(f64, f64, f64)>) -> ThreatLevel {
-    let Some((lat, lon, alt)) = own else { return ThreatLevel::None };
+    let Some((lat, lon, alt)) = own else {
+        return ThreatLevel::None;
+    };
     let (n, e) = crate::gnss_hook::flat_ned(lat, lon, t.lat, t.lon);
     let horiz = n.hypot(e);
     let vert = (t.alt_m - alt).abs();
@@ -61,10 +65,15 @@ impl AdsbTracker {
 
     /// Current targets with age and threat; drops stale ones.
     pub fn list(&mut self, now: Instant, own: Option<(f64, f64, f64)>) -> Vec<AdsbTarget> {
-        self.targets.retain(|_, (_, t)| now.saturating_duration_since(*t) < STALE);
+        self.targets
+            .retain(|_, (_, t)| now.saturating_duration_since(*t) < STALE);
         self.targets
             .values()
-            .map(|(t, at)| AdsbTarget { age_s: now.saturating_duration_since(*at).as_secs_f32(), threat: threat(t, own), ..t.clone() })
+            .map(|(t, at)| AdsbTarget {
+                age_s: now.saturating_duration_since(*at).as_secs_f32(),
+                threat: threat(t, own),
+                ..t.clone()
+            })
             .collect()
     }
 
@@ -93,7 +102,13 @@ mod tests {
         let mut tr = AdsbTracker::default();
         let now = Instant::now();
         tr.handle(&MavMessage::ADSB_VEHICLE(d.clone()), now);
-        tr.handle(&MavMessage::ADSB_VEHICLE(ADSB_VEHICLE_DATA { ICAO_address: 0, ..d }), now);
+        tr.handle(
+            &MavMessage::ADSB_VEHICLE(ADSB_VEHICLE_DATA {
+                ICAO_address: 0,
+                ..d
+            }),
+            now,
+        );
         let l = tr.list(now, Some((-35.36, 149.165, 600.0)));
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].callsign, "QFA1");
@@ -101,7 +116,10 @@ mod tests {
         assert_eq!(l[0].heading_deg, 90.0);
         assert_eq!(l[0].threat, ThreatLevel::High);
         assert_eq!(threat(&l[0], None), ThreatLevel::None);
-        assert!(tr.list(now + STALE + Duration::from_secs(1), None).is_empty());
+        assert!(
+            tr.list(now + STALE + Duration::from_secs(1), None)
+                .is_empty()
+        );
         tr.clear();
     }
 }

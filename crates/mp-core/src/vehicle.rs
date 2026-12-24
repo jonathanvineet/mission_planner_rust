@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
-use mavlink::dialects::ardupilotmega::{HEARTBEAT_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType};
+use mavlink::dialects::ardupilotmega::{
+    HEARTBEAT_DATA, MavAutopilot, MavMessage, MavModeFlag, MavState, MavType,
+};
 use mp_mavlink::{Frame, MavTransport};
 use parking_lot::{Mutex, RwLock};
 
@@ -38,7 +40,12 @@ pub struct VehicleConfig {
 
 impl Default for VehicleConfig {
     fn default() -> Self {
-        VehicleConfig { link_timeout: Duration::from_secs(5), gcs_heartbeat: false, request_streams: Some(StreamRates::default()), request_version: true }
+        VehicleConfig {
+            link_timeout: Duration::from_secs(5),
+            gcs_heartbeat: false,
+            request_streams: Some(StreamRates::default()),
+            request_version: true,
+        }
     }
 }
 
@@ -46,7 +53,10 @@ impl Default for VehicleConfig {
 #[derive(Debug, Clone, PartialEq)]
 pub enum VehicleEvent {
     /// First heartbeat seen (target bound).
-    Connected { sysid: u8, compid: u8 },
+    Connected {
+        sysid: u8,
+        compid: u8,
+    },
     ArmedChanged(bool),
     ModeChanged(FlightMode),
     StatusText(StatusText),
@@ -60,7 +70,12 @@ pub enum VehicleEvent {
 type Subs<T> = Arc<Mutex<Vec<Sender<T>>>>;
 
 fn publish<T: Clone>(subs: &Subs<T>, ev: T) {
-    subs.lock().retain(|s| !matches!(s.try_send(ev.clone()), Err(crossbeam_channel::TrySendError::Disconnected(_))));
+    subs.lock().retain(|s| {
+        !matches!(
+            s.try_send(ev.clone()),
+            Err(crossbeam_channel::TrySendError::Disconnected(_))
+        )
+    });
 }
 
 /// One vehicle session.
@@ -83,9 +98,18 @@ impl Vehicle {
     }
 
     /// Session for a known (or auto-detected when `None`) target.
-    pub fn with_target(link: Arc<dyn MavTransport>, gcs_sysid: u8, gcs_compid: u8, target: Option<Target>, cfg: VehicleConfig) -> Vehicle {
+    pub fn with_target(
+        link: Arc<dyn MavTransport>,
+        gcs_sysid: u8,
+        gcs_compid: u8,
+        target: Option<Target>,
+        cfg: VehicleConfig,
+    ) -> Vehicle {
         let conn = Conn::new(link, gcs_sysid, gcs_compid, target);
-        let state = Arc::new(RwLock::new(VehicleState::new(target.map(|t| t.sysid).unwrap_or(0), target.map(|t| t.compid).unwrap_or(0))));
+        let state = Arc::new(RwLock::new(VehicleState::new(
+            target.map(|t| t.sysid).unwrap_or(0),
+            target.map(|t| t.compid).unwrap_or(0),
+        )));
         let v = Vehicle {
             params: ParamManager::new(conn.clone()),
             mission: MissionManager::new(conn.clone()),
@@ -112,7 +136,10 @@ impl Vehicle {
             stop: self.stop.clone(),
             cfg,
         };
-        if let Err(e) = std::thread::Builder::new().name("mp-core:vehicle".into()).spawn(move || w.run(rx)) {
+        if let Err(e) = std::thread::Builder::new()
+            .name("mp-core:vehicle".into())
+            .spawn(move || w.run(rx))
+        {
             log::error!("could not spawn vehicle thread: {e}");
         }
     }
@@ -226,7 +253,10 @@ impl Worker {
             let lost = {
                 let mut s = self.state.write();
                 match s.last_heartbeat {
-                    Some(hb) if !s.link_lost && now.saturating_duration_since(hb) > self.cfg.link_timeout => {
+                    Some(hb)
+                        if !s.link_lost
+                            && now.saturating_duration_since(hb) > self.cfg.link_timeout =>
+                    {
                         s.link_lost = true;
                         true
                     }
@@ -236,7 +266,10 @@ impl Worker {
             if lost {
                 publish(&self.events, VehicleEvent::LinkLost);
             }
-            if self.cfg.gcs_heartbeat && last_gcs_hb.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1)) {
+            if self.cfg.gcs_heartbeat
+                && last_gcs_hb
+                    .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1))
+            {
                 last_gcs_hb = Some(now);
                 let _ = self.conn.send(&MavMessage::HEARTBEAT(HEARTBEAT_DATA {
                     custom_mode: 0,
@@ -253,9 +286,14 @@ impl Worker {
     fn handle(&self, f: &Frame, assembler: &mut StatusTextAssembler, connected: &mut bool) {
         if self.conn.target().is_none() {
             if let MavMessage::HEARTBEAT(h) = &f.msg {
-                let sysid = u8::try_from(f.header.system_id).ok().filter(|s| *s != self.conn.gcs_sysid());
+                let sysid = u8::try_from(f.header.system_id)
+                    .ok()
+                    .filter(|s| *s != self.conn.gcs_sysid());
                 if let (true, Some(sysid)) = (modes::is_vehicle_type(h.mavtype), sysid) {
-                    self.conn.set_target(Target { sysid, compid: f.header.component_id });
+                    self.conn.set_target(Target {
+                        sysid,
+                        compid: f.header.component_id,
+                    });
                     let mut s = self.state.write();
                     s.sysid = sysid;
                     s.compid = f.header.component_id;
@@ -294,7 +332,13 @@ impl Worker {
             let s = self.state.read().clone();
             if !*connected {
                 *connected = true;
-                publish(&self.events, VehicleEvent::Connected { sysid: t.sysid, compid: t.compid });
+                publish(
+                    &self.events,
+                    VehicleEvent::Connected {
+                        sysid: t.sysid,
+                        compid: t.compid,
+                    },
+                );
                 if let Some(r) = self.cfg.request_streams {
                     let _ = self.commands.request_default_streams(&r);
                 }
@@ -337,39 +381,65 @@ pub struct VehicleManager {
 }
 
 impl VehicleManager {
-    pub fn new(link: Arc<dyn MavTransport>, gcs_sysid: u8, gcs_compid: u8, cfg: VehicleConfig) -> VehicleManager {
+    pub fn new(
+        link: Arc<dyn MavTransport>,
+        gcs_sysid: u8,
+        gcs_compid: u8,
+        cfg: VehicleConfig,
+    ) -> VehicleManager {
         let vehicles: Arc<RwLock<BTreeMap<u8, Arc<Vehicle>>>> = Arc::default();
         let events: Subs<ManagerEvent> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
         let rx = link.subscribe();
         let (v2, e2, s2) = (vehicles.clone(), events.clone(), stop.clone());
-        let spawned = std::thread::Builder::new().name("mp-core:vehicle-manager".into()).spawn(move || {
-            while !s2.load(Ordering::SeqCst) {
-                let f = match rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(f) => f,
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-                };
-                let MavMessage::HEARTBEAT(h) = &f.msg else { continue };
-                let Ok(sysid) = u8::try_from(f.header.system_id) else { continue };
-                if !modes::is_vehicle_type(h.mavtype) || sysid == gcs_sysid {
-                    continue;
+        let spawned = std::thread::Builder::new()
+            .name("mp-core:vehicle-manager".into())
+            .spawn(move || {
+                while !s2.load(Ordering::SeqCst) {
+                    let f = match rx.recv_timeout(Duration::from_millis(100)) {
+                        Ok(f) => f,
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+                        Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                    };
+                    let MavMessage::HEARTBEAT(h) = &f.msg else {
+                        continue;
+                    };
+                    let Ok(sysid) = u8::try_from(f.header.system_id) else {
+                        continue;
+                    };
+                    if !modes::is_vehicle_type(h.mavtype) || sysid == gcs_sysid {
+                        continue;
+                    }
+                    if v2.read().contains_key(&sysid) {
+                        continue;
+                    }
+                    let target = Target {
+                        sysid,
+                        compid: f.header.component_id,
+                    };
+                    let v = Vehicle::with_target(
+                        link.clone(),
+                        gcs_sysid,
+                        gcs_compid,
+                        Some(target),
+                        cfg.clone(),
+                    );
+                    // feed this first heartbeat so the state is populated immediately
+                    v.state
+                        .write()
+                        .apply(f.header.component_id, &f.msg, Instant::now());
+                    v2.write().insert(sysid, Arc::new(v));
+                    publish(&e2, ManagerEvent::VehicleAdded(sysid));
                 }
-                if v2.read().contains_key(&sysid) {
-                    continue;
-                }
-                let target = Target { sysid, compid: f.header.component_id };
-                let v = Vehicle::with_target(link.clone(), gcs_sysid, gcs_compid, Some(target), cfg.clone());
-                // feed this first heartbeat so the state is populated immediately
-                v.state.write().apply(f.header.component_id, &f.msg, Instant::now());
-                v2.write().insert(sysid, Arc::new(v));
-                publish(&e2, ManagerEvent::VehicleAdded(sysid));
-            }
-        });
+            });
         if let Err(e) = spawned {
             log::error!("could not spawn vehicle manager thread: {e}");
         }
-        VehicleManager { vehicles, events, stop }
+        VehicleManager {
+            vehicles,
+            events,
+            stop,
+        }
     }
 
     /// All known vehicles, by system id.

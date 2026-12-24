@@ -31,20 +31,38 @@ pub fn parse_param_file(text: &str) -> Result<ParamSet> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let cols: Vec<&str> = line.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).collect();
+        let cols: Vec<&str> = line
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .collect();
         let (name, value) = match cols.as_slice() {
-            [_, _, name, value, _ty] if cols[0].parse::<u8>().is_ok() && cols[1].parse::<u8>().is_ok() => (*name, *value),
+            [_, _, name, value, _ty]
+                if cols[0].parse::<u8>().is_ok() && cols[1].parse::<u8>().is_ok() =>
+            {
+                (*name, *value)
+            }
             [name, value, ..] => (*name, *value),
-            _ => return Err(CoreError::Parse(format!("line {}: expected NAME,VALUE", lineno + 1))),
+            _ => {
+                return Err(CoreError::Parse(format!(
+                    "line {}: expected NAME,VALUE",
+                    lineno + 1
+                )));
+            }
         };
         if !valid_name(name) {
-            return Err(CoreError::Parse(format!("line {}: invalid parameter name {name:?}", lineno + 1)));
+            return Err(CoreError::Parse(format!(
+                "line {}: invalid parameter name {name:?}",
+                lineno + 1
+            )));
         }
-        let v: f64 = value
-            .parse()
-            .map_err(|_| CoreError::Parse(format!("line {}: invalid value {value:?}", lineno + 1)))?;
+        let v: f64 = value.parse().map_err(|_| {
+            CoreError::Parse(format!("line {}: invalid value {value:?}", lineno + 1))
+        })?;
         if !v.is_finite() {
-            return Err(CoreError::Parse(format!("line {}: non-finite value", lineno + 1)));
+            return Err(CoreError::Parse(format!(
+                "line {}: non-finite value",
+                lineno + 1
+            )));
         }
         out.insert(name.to_string(), v);
     }
@@ -78,11 +96,25 @@ fn qgc_type(v: Option<&ParamValue>) -> u8 {
 }
 
 /// Write QGroundControl format. `types` supplies MAV_PARAM_TYPE per name (REAL32 when missing).
-pub fn write_qgc(params: &ParamSet, sysid: u8, compid: u8, types: &BTreeMap<String, ParamValue>) -> String {
-    let mut s = String::from("# Onboard parameters\n#\n# MAV ID  COMPONENT ID  PARAM NAME  VALUE (FLOAT)  TYPE\n");
+pub fn write_qgc(
+    params: &ParamSet,
+    sysid: u8,
+    compid: u8,
+    types: &BTreeMap<String, ParamValue>,
+) -> String {
+    let mut s = String::from(
+        "# Onboard parameters\n#\n# MAV ID  COMPONENT ID  PARAM NAME  VALUE (FLOAT)  TYPE\n",
+    );
     for (k, v) in params {
         let ty = qgc_type(types.get(k));
-        let val = if ty == 9 { format!("{:.18}", *v as f32).trim_end_matches('0').trim_end_matches('.').to_string() } else { fmt_value(*v) };
+        let val = if ty == 9 {
+            format!("{:.18}", *v as f32)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string()
+        } else {
+            fmt_value(*v)
+        };
         s.push_str(&format!("{sysid}\t{compid}\t{k}\t{val}\t{ty}\n"));
     }
     s
@@ -95,7 +127,13 @@ pub fn load_param_file(path: &Path) -> Result<ParamSet> {
 }
 
 /// Save a parameter file to disk.
-pub fn save_param_file(path: &Path, params: &ParamSet, format: ParamFileFormat, sysid: u8, compid: u8) -> Result<()> {
+pub fn save_param_file(
+    path: &Path,
+    params: &ParamSet,
+    format: ParamFileFormat,
+    sysid: u8,
+    compid: u8,
+) -> Result<()> {
     let text = match format {
         ParamFileFormat::MissionPlanner => write_mp(params),
         ParamFileFormat::Qgc => write_qgc(params, sysid, compid, &BTreeMap::new()),

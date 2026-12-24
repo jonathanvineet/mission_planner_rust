@@ -13,16 +13,30 @@ fn wait_until(mut f: impl FnMut() -> bool) {
 }
 
 fn fast_cfg() -> VehicleConfig {
-    VehicleConfig { link_timeout: Duration::from_millis(400), gcs_heartbeat: true, request_streams: Some(StreamRates::default()), request_version: true }
+    VehicleConfig {
+        link_timeout: Duration::from_millis(400),
+        gcs_heartbeat: true,
+        request_streams: Some(StreamRates::default()),
+        request_version: true,
+    }
 }
 
 #[test]
 fn binds_aggregates_and_notifies() {
-    let (link, fake) = FakeAutopilot::spawn_pair(FakeConfig { custom_mode: 5, ..Default::default() });
+    let (link, fake) = FakeAutopilot::spawn_pair(FakeConfig {
+        custom_mode: 5,
+        ..Default::default()
+    });
     let v = Vehicle::with_target(link, 255, 190, None, fast_cfg());
     let ev = v.subscribe_events();
     wait_until(|| v.target().is_some());
-    assert_eq!(v.target(), Some(Target { sysid: 1, compid: 1 }));
+    assert_eq!(
+        v.target(),
+        Some(Target {
+            sysid: 1,
+            compid: 1
+        })
+    );
     wait_until(|| v.state().position.is_some() && v.state().version.is_some());
     let s = v.state();
     assert_eq!(s.sysid, 1);
@@ -36,7 +50,11 @@ fn binds_aggregates_and_notifies() {
 
     // arm via commands -> ArmedChanged event
     v.commands().arm(false).wait_timeout(T).unwrap().unwrap();
-    v.commands().set_mode("RTL").wait_timeout(T).unwrap().unwrap();
+    v.commands()
+        .set_mode("RTL")
+        .wait_timeout(T)
+        .unwrap()
+        .unwrap();
     let mut saw_arm = false;
     let mut saw_mode = false;
     let mut saw_conn = false;
@@ -57,12 +75,36 @@ fn binds_aggregates_and_notifies() {
 #[test]
 fn status_text_and_link_loss() {
     let (link, fake) = FakeAutopilot::spawn_pair(FakeConfig::default());
-    let v = Vehicle::with_target(link, 255, 190, Some(Target { sysid: 1, compid: 1 }), fast_cfg());
+    let v = Vehicle::with_target(
+        link,
+        255,
+        190,
+        Some(Target {
+            sysid: 1,
+            compid: 1,
+        }),
+        fast_cfg(),
+    );
     let ev = v.subscribe_events();
     wait_until(|| v.state().last_heartbeat.is_some());
-    fake.inject(&MavMessage::STATUSTEXT(STATUSTEXT_DATA { severity: MavSeverity::MAV_SEVERITY_WARNING, text: crate::util::string_to_chars(&"A".repeat(50)), id: 9, chunk_seq: 0 }));
-    fake.inject(&MavMessage::STATUSTEXT(STATUSTEXT_DATA { severity: MavSeverity::MAV_SEVERITY_WARNING, text: crate::util::string_to_chars("tail"), id: 9, chunk_seq: 1 }));
-    wait_until(|| v.state().status_text.iter().any(|t| t.text.ends_with("tail") && t.text.len() == 54));
+    fake.inject(&MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+        severity: MavSeverity::MAV_SEVERITY_WARNING,
+        text: crate::util::string_to_chars(&"A".repeat(50)),
+        id: 9,
+        chunk_seq: 0,
+    }));
+    fake.inject(&MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+        severity: MavSeverity::MAV_SEVERITY_WARNING,
+        text: crate::util::string_to_chars("tail"),
+        id: 9,
+        chunk_seq: 1,
+    }));
+    wait_until(|| {
+        v.state()
+            .status_text
+            .iter()
+            .any(|t| t.text.ends_with("tail") && t.text.len() == 54)
+    });
     fake.set_silent(true);
     wait_until(|| v.is_link_lost());
     fake.set_silent(false);
@@ -70,7 +112,10 @@ fn status_text_and_link_loss() {
     let evs: Vec<_> = ev.try_iter().collect();
     assert!(evs.contains(&VehicleEvent::LinkLost));
     assert!(evs.contains(&VehicleEvent::LinkRegained));
-    assert!(evs.iter().any(|e| matches!(e, VehicleEvent::StatusText(t) if t.text.ends_with("tail"))));
+    assert!(
+        evs.iter()
+            .any(|e| matches!(e, VehicleEvent::StatusText(t) if t.text.ends_with("tail")))
+    );
     assert!(evs.iter().any(|e| matches!(e, VehicleEvent::Telemetry(_))));
 }
 
@@ -80,12 +125,37 @@ fn managers_reachable_and_home_event() {
     let v = Vehicle::new(link, 255, 190);
     let ev = v.subscribe_events();
     wait_until(|| v.target().is_some());
-    v.params().set_config(crate::params::ParamConfig { use_ftp: true, ..Default::default() });
-    assert!(v.params().fetch_all().wait_timeout(Duration::from_secs(20)).unwrap().unwrap() > 10);
-    assert_eq!(v.mission().download(crate::mission::MissionType::Mission).wait_timeout(T).unwrap().unwrap().len(), 1);
+    v.params().set_config(crate::params::ParamConfig {
+        use_ftp: true,
+        ..Default::default()
+    });
+    assert!(
+        v.params()
+            .fetch_all()
+            .wait_timeout(Duration::from_secs(20))
+            .unwrap()
+            .unwrap()
+            > 10
+    );
+    assert_eq!(
+        v.mission()
+            .download(crate::mission::MissionType::Mission)
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap()
+            .len(),
+        1
+    );
     assert!(v.ftp().list("/").wait_timeout(T).unwrap().is_ok());
     assert!(v.logs().list().wait_timeout(T).unwrap().unwrap().is_empty());
-    fake.inject(&MavMessage::HOME_POSITION(mavlink::dialects::ardupilotmega::HOME_POSITION_DATA { latitude: 10, longitude: 20, altitude: 30, ..Default::default() }));
+    fake.inject(&MavMessage::HOME_POSITION(
+        mavlink::dialects::ardupilotmega::HOME_POSITION_DATA {
+            latitude: 10,
+            longitude: 20,
+            altitude: 30,
+            ..Default::default()
+        },
+    ));
     wait_until(|| v.state().home.is_some());
     wait_until(|| ev.try_iter().any(|e| e == VehicleEvent::HomeChanged));
     // calibrations wire up
@@ -105,13 +175,37 @@ fn ignores_gcs_heartbeats_and_other_systems() {
     fake.set_silent(true);
     let v = Vehicle::new(link, 255, 190);
     // another GCS heartbeat must not bind
-    fake.link().send(mp_mavlink::MavHeader { system_id: 254, component_id: 190, sequence: 0 }, &MavMessage::HEARTBEAT(HEARTBEAT_DATA { mavtype: MavType::MAV_TYPE_GCS, ..Default::default() })).unwrap();
+    fake.link()
+        .send(
+            mp_mavlink::MavHeader {
+                system_id: 254,
+                component_id: 190,
+                sequence: 0,
+            },
+            &MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+                mavtype: MavType::MAV_TYPE_GCS,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
     std::thread::sleep(Duration::from_millis(150));
     assert!(v.target().is_none());
     fake.set_silent(false);
     wait_until(|| v.target().is_some());
     // messages from another system are not applied
-    fake.link().send(mp_mavlink::MavHeader { system_id: 7, component_id: 1, sequence: 0 }, &MavMessage::VFR_HUD(mavlink::dialects::ardupilotmega::VFR_HUD_DATA { airspeed: 99.0, ..Default::default() })).unwrap();
+    fake.link()
+        .send(
+            mp_mavlink::MavHeader {
+                system_id: 7,
+                component_id: 1,
+                sequence: 0,
+            },
+            &MavMessage::VFR_HUD(mavlink::dialects::ardupilotmega::VFR_HUD_DATA {
+                airspeed: 99.0,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
     std::thread::sleep(Duration::from_millis(150));
     assert_ne!(v.state().vfr.airspeed, 99.0);
 }
@@ -120,8 +214,22 @@ fn ignores_gcs_heartbeats_and_other_systems() {
 fn vehicle_manager_multi_vehicle() {
     let (gcs, veh) = mp_mavlink::memory_pair();
     let veh: Arc<dyn MavTransport> = Arc::new(veh);
-    let f1 = FakeAutopilot::spawn(veh.clone(), FakeConfig { sysid: 1, ..Default::default() });
-    let f2 = FakeAutopilot::spawn(veh.clone(), FakeConfig { sysid: 2, mav_type: MavType::MAV_TYPE_FIXED_WING, custom_mode: 10, ..Default::default() });
+    let f1 = FakeAutopilot::spawn(
+        veh.clone(),
+        FakeConfig {
+            sysid: 1,
+            ..Default::default()
+        },
+    );
+    let f2 = FakeAutopilot::spawn(
+        veh.clone(),
+        FakeConfig {
+            sysid: 2,
+            mav_type: MavType::MAV_TYPE_FIXED_WING,
+            custom_mode: 10,
+            ..Default::default()
+        },
+    );
     let mgr = VehicleManager::new(Arc::new(gcs), 255, 190, fast_cfg());
     let ev = mgr.subscribe();
     wait_until(|| mgr.sysids() == vec![1, 2]);
@@ -130,7 +238,12 @@ fn vehicle_manager_multi_vehicle() {
     wait_until(|| plane.state().mode.name == "AUTO");
     assert_eq!(plane.state().vehicle_type, crate::modes::VehicleType::Plane);
     // commands go to the right vehicle
-    plane.commands().arm(false).wait_timeout(T).unwrap().unwrap();
+    plane
+        .commands()
+        .arm(false)
+        .wait_timeout(T)
+        .unwrap()
+        .unwrap();
     assert!(f2.state().armed);
     assert!(!f1.state().armed);
     assert!(mgr.remove(1));

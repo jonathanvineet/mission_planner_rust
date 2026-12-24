@@ -36,7 +36,10 @@ impl LogEntry {
             return format!("log_{}.bin", self.id);
         }
         let (y, mo, d, h, mi, s) = civil_from_unix(self.time_utc as i64);
-        format!("{y:04}-{mo:02}-{d:02} {h:02}-{mi:02}-{s:02}_{}.bin", self.id)
+        format!(
+            "{y:04}-{mo:02}-{d:02} {h:02}-{mi:02}-{s:02}_{}.bin",
+            self.id
+        )
     }
 }
 
@@ -53,7 +56,14 @@ fn civil_from_unix(t: i64) -> (i64, u32, u32, u32, u32, u32) {
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d, (secs / 3600) as u32, ((secs % 3600) / 60) as u32, (secs % 60) as u32)
+    (
+        if m <= 2 { y + 1 } else { y },
+        m,
+        d,
+        (secs / 3600) as u32,
+        ((secs % 3600) / 60) as u32,
+        (secs % 60) as u32,
+    )
 }
 
 /// Timeouts / retries.
@@ -67,7 +77,11 @@ pub struct LogConfig {
 
 impl Default for LogConfig {
     fn default() -> Self {
-        LogConfig { timeout: Duration::from_millis(1000), retries: 5, gap_blocks: 1024 }
+        LogConfig {
+            timeout: Duration::from_millis(1000),
+            retries: 5,
+            gap_blocks: 1024,
+        }
     }
 }
 
@@ -98,7 +112,13 @@ impl LogManager {
         let t = self.conn.require_target()?;
         let rx = self.conn.subscribe();
         let req = |start: u16, end: u16| {
-            self.conn.send(&MavMessage::LOG_REQUEST_LIST(LOG_REQUEST_LIST_DATA { start, end, target_system: t.sysid, target_component: t.compid }))
+            self.conn
+                .send(&MavMessage::LOG_REQUEST_LIST(LOG_REQUEST_LIST_DATA {
+                    start,
+                    end,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                }))
         };
         req(0, u16::MAX)?;
         let mut got: BTreeMap<u16, LogEntry> = BTreeMap::new();
@@ -117,7 +137,14 @@ impl LogManager {
                         return Ok(Vec::new());
                     }
                     if e.id != 0 {
-                        got.insert(e.id, LogEntry { id: e.id, size: e.size, time_utc: e.time_utc });
+                        got.insert(
+                            e.id,
+                            LogEntry {
+                                id: e.id,
+                                size: e.size,
+                                time_utc: e.time_utc,
+                            },
+                        );
                     }
                     ctx.progress(got.len() as u64, e.num_logs as u64, "Listing logs");
                     if got.len() >= e.num_logs as usize {
@@ -152,14 +179,31 @@ impl LogManager {
     /// is fetched. On error/cancel the file is truncated to the contiguous prefix received so it can be resumed.
     pub fn download(&self, entry: LogEntry, path: PathBuf, resume: bool) -> Task<u64> {
         let me = self.clone();
-        Task::spawn("log-download", move |ctx| me.download_blocking(ctx, entry, &path, resume))
+        Task::spawn("log-download", move |ctx| {
+            me.download_blocking(ctx, entry, &path, resume)
+        })
     }
 
     /// Download (blocking; for worker threads).
-    pub fn download_blocking(&self, ctx: &TaskCtx, entry: LogEntry, path: &Path, resume: bool) -> Result<u64> {
+    pub fn download_blocking(
+        &self,
+        ctx: &TaskCtx,
+        entry: LogEntry,
+        path: &Path,
+        resume: bool,
+    ) -> Result<u64> {
         let t = self.conn.require_target()?;
-        let mut file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)?;
-        let existing = if resume { file.metadata()?.len().min(entry.size as u64) as u32 } else { 0 };
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)?;
+        let existing = if resume {
+            file.metadata()?.len().min(entry.size as u64) as u32
+        } else {
+            0
+        };
         // only whole blocks count as already received
         let start = existing - existing % LOG_BLOCK;
         if !resume {
@@ -172,7 +216,14 @@ impl LogManager {
         }
         let rx = self.conn.subscribe();
         let request = |ofs: u32, count: u32| {
-            self.conn.send(&MavMessage::LOG_REQUEST_DATA(LOG_REQUEST_DATA_DATA { ofs, count, id: entry.id, target_system: t.sysid, target_component: t.compid }))
+            self.conn
+                .send(&MavMessage::LOG_REQUEST_DATA(LOG_REQUEST_DATA_DATA {
+                    ofs,
+                    count,
+                    id: entry.id,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                }))
         };
         let result = (|| -> Result<u64> {
             if entry.size == 0 || start >= entry.size {
@@ -185,7 +236,11 @@ impl LogManager {
             while received < have.len() {
                 ctx.check()?;
                 let r = wait_for(&rx, ctx, Duration::from_millis(50), |f| match &f.msg {
-                    MavMessage::LOG_DATA(d) if f.header.system_id == t.sysid as u32 && d.id == entry.id => Some(d.clone()),
+                    MavMessage::LOG_DATA(d)
+                        if f.header.system_id == t.sysid as u32 && d.id == entry.id =>
+                    {
+                        Some(d.clone())
+                    }
                     _ => None,
                 })?;
                 if let Some(d) = r {
@@ -202,7 +257,11 @@ impl LogManager {
                             received += 1;
                             tries = 0;
                             last_rx = Instant::now();
-                            ctx.progress((received as u64 * LOG_BLOCK as u64).min(entry.size as u64), entry.size as u64, format!("Log {}", entry.id));
+                            ctx.progress(
+                                (received as u64 * LOG_BLOCK as u64).min(entry.size as u64),
+                                entry.size as u64,
+                                format!("Log {}", entry.id),
+                            );
                         }
                     }
                 } else if last_rx.elapsed() >= self.cfg.timeout {
@@ -213,7 +272,12 @@ impl LogManager {
                     last_rx = Instant::now();
                     // re-request the first missing run
                     if let Some(first) = have.iter().position(|b| !*b) {
-                        let run = have.iter().skip(first).take(self.cfg.gap_blocks as usize).take_while(|b| !**b).count() as u32;
+                        let run = have
+                            .iter()
+                            .skip(first)
+                            .take(self.cfg.gap_blocks as usize)
+                            .take_while(|b| !**b)
+                            .count() as u32;
                         let ofs = first as u32 * LOG_BLOCK;
                         request(ofs, (run * LOG_BLOCK).min(entry.size - ofs))?;
                     }
@@ -221,7 +285,12 @@ impl LogManager {
             }
             Ok(entry.size as u64)
         })();
-        let _ = self.conn.send(&MavMessage::LOG_REQUEST_END(LOG_REQUEST_END_DATA { target_system: t.sysid, target_component: t.compid }));
+        let _ = self
+            .conn
+            .send(&MavMessage::LOG_REQUEST_END(LOG_REQUEST_END_DATA {
+                target_system: t.sysid,
+                target_component: t.compid,
+            }));
         match result {
             Ok(n) => {
                 file.set_len(n)?;
@@ -239,13 +308,20 @@ impl LogManager {
     /// Erase all logs (LOG_ERASE has no acknowledgement).
     pub fn erase_all(&self) -> Result<()> {
         let t = self.conn.require_target()?;
-        self.conn.send(&MavMessage::LOG_ERASE(LOG_ERASE_DATA { target_system: t.sysid, target_component: t.compid }))
+        self.conn.send(&MavMessage::LOG_ERASE(LOG_ERASE_DATA {
+            target_system: t.sysid,
+            target_component: t.compid,
+        }))
     }
 
     /// Tell the vehicle we are done with log transfers (resumes normal logging).
     pub fn request_end(&self) -> Result<()> {
         let t = self.conn.require_target()?;
-        self.conn.send(&MavMessage::LOG_REQUEST_END(LOG_REQUEST_END_DATA { target_system: t.sysid, target_component: t.compid }))
+        self.conn
+            .send(&MavMessage::LOG_REQUEST_END(LOG_REQUEST_END_DATA {
+                target_system: t.sysid,
+                target_component: t.compid,
+            }))
     }
 }
 
@@ -257,11 +333,22 @@ mod tests {
     const T: Duration = Duration::from_secs(30);
 
     fn logs() -> Vec<Vec<u8>> {
-        vec![(0..1000u32).map(|i| i as u8).collect(), (0..20_005u32).map(|i| (i * 7) as u8).collect(), Vec::new()]
+        vec![
+            (0..1000u32).map(|i| i as u8).collect(),
+            (0..20_005u32).map(|i| (i * 7) as u8).collect(),
+            Vec::new(),
+        ]
     }
 
     fn fast(conn: Conn) -> LogManager {
-        LogManager::with_config(conn, LogConfig { timeout: Duration::from_millis(150), retries: 10, gap_blocks: 64 })
+        LogManager::with_config(
+            conn,
+            LogConfig {
+                timeout: Duration::from_millis(150),
+                retries: 10,
+                gap_blocks: 64,
+            },
+        )
     }
 
     fn tmp(name: &str) -> PathBuf {
@@ -270,17 +357,30 @@ mod tests {
 
     #[test]
     fn list_and_download() {
-        let (conn, _fake) = conn_pair(FakeConfig { logs: logs(), ..Default::default() });
+        let (conn, _fake) = conn_pair(FakeConfig {
+            logs: logs(),
+            ..Default::default()
+        });
         let lm = fast(conn);
         let l = lm.list().wait_timeout(T).unwrap().unwrap();
         assert_eq!(l.len(), 3);
         assert_eq!(l[1].size, 20_005);
         let p = tmp("a.bin");
-        let n = lm.download(l[1], p.clone(), false).wait_timeout(T).unwrap().unwrap();
+        let n = lm
+            .download(l[1], p.clone(), false)
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
         assert_eq!(n, 20_005);
         assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
         // empty log
-        assert_eq!(lm.download(l[2], p.clone(), false).wait_timeout(T).unwrap().unwrap(), 0);
+        assert_eq!(
+            lm.download(l[2], p.clone(), false)
+                .wait_timeout(T)
+                .unwrap()
+                .unwrap(),
+            0
+        );
         assert!(std::fs::read(&p).unwrap().is_empty());
         lm.request_end().unwrap();
         lm.erase_all().unwrap();
@@ -289,54 +389,118 @@ mod tests {
 
     #[test]
     fn lossy_download_and_list() {
-        let cfg = FakeConfig { logs: logs(), faults: Faults { drop: 0.2, duplicate: 0.1, reorder: 0.2, seed: 77, ..Default::default() }, ..Default::default() };
+        let cfg = FakeConfig {
+            logs: logs(),
+            faults: Faults {
+                drop: 0.2,
+                duplicate: 0.1,
+                reorder: 0.2,
+                seed: 77,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let (conn, _fake) = conn_pair(cfg);
         let lm = fast(conn);
         let l = lm.list().wait_timeout(T).unwrap().unwrap();
         assert_eq!(l.len(), 3);
         let p = tmp("b.bin");
-        lm.download(l[1], p.clone(), false).wait_timeout(T).unwrap().unwrap();
+        lm.download(l[1], p.clone(), false)
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
         let _ = std::fs::remove_file(p);
     }
 
     #[test]
     fn resume_partial_file() {
-        let (conn, fake) = conn_pair(FakeConfig { logs: logs(), ..Default::default() });
+        let (conn, fake) = conn_pair(FakeConfig {
+            logs: logs(),
+            ..Default::default()
+        });
         let lm = fast(conn);
         let p = tmp("c.bin");
         // a partial file with the first 1000 bytes (not a block multiple -> 990 kept)
         std::fs::write(&p, &logs()[1][..1000]).unwrap();
-        let e = LogEntry { id: 2, size: 20_005, time_utc: 0 };
-        lm.download(e, p.clone(), true).wait_timeout(T).unwrap().unwrap();
+        let e = LogEntry {
+            id: 2,
+            size: 20_005,
+            time_utc: 0,
+        };
+        lm.download(e, p.clone(), true)
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), logs()[1]);
         let _ = fake.state();
         // silent vehicle -> error, file truncated to the contiguous prefix (here: what was resumed)
         std::fs::write(&p, &logs()[1][..900]).unwrap();
         fake.set_silent(true);
-        let lm2 = LogManager::with_config(lm.conn.clone(), LogConfig { timeout: Duration::from_millis(30), retries: 1, gap_blocks: 8 });
-        assert!(lm2.download(e, p.clone(), true).wait_timeout(T).unwrap().is_err());
+        let lm2 = LogManager::with_config(
+            lm.conn.clone(),
+            LogConfig {
+                timeout: Duration::from_millis(30),
+                retries: 1,
+                gap_blocks: 8,
+            },
+        );
+        assert!(
+            lm2.download(e, p.clone(), true)
+                .wait_timeout(T)
+                .unwrap()
+                .is_err()
+        );
         assert_eq!(std::fs::metadata(&p).unwrap().len(), 900);
-        assert!(matches!(lm2.list().wait_timeout(T).unwrap(), Err(CoreError::Timeout(_))));
+        assert!(matches!(
+            lm2.list().wait_timeout(T).unwrap(),
+            Err(CoreError::Timeout(_))
+        ));
         let _ = std::fs::remove_file(p);
     }
 
     #[test]
     fn no_logs_and_no_target() {
         let (conn, _fake) = conn_pair(FakeConfig::default());
-        assert!(fast(conn).list().wait_timeout(T).unwrap().unwrap().is_empty());
+        assert!(
+            fast(conn)
+                .list()
+                .wait_timeout(T)
+                .unwrap()
+                .unwrap()
+                .is_empty()
+        );
         let (a, _b) = mp_mavlink::memory_pair();
         let lm = LogManager::new(Conn::new(std::sync::Arc::new(a), 255, 190, None));
         assert!(lm.erase_all().is_err());
         assert!(lm.request_end().is_err());
-        assert!(matches!(lm.list().wait_timeout(T).unwrap(), Err(CoreError::NoTarget)));
+        assert!(matches!(
+            lm.list().wait_timeout(T).unwrap(),
+            Err(CoreError::NoTarget)
+        ));
     }
 
     #[test]
     fn file_names() {
-        assert_eq!(LogEntry { id: 3, size: 0, time_utc: 0 }.default_file_name(), "log_3.bin");
+        assert_eq!(
+            LogEntry {
+                id: 3,
+                size: 0,
+                time_utc: 0
+            }
+            .default_file_name(),
+            "log_3.bin"
+        );
         // 2024-01-02 03:04:05 UTC
-        assert_eq!(LogEntry { id: 7, size: 0, time_utc: 1_704_164_645 }.default_file_name(), "2024-01-02 03-04-05_7.bin");
+        assert_eq!(
+            LogEntry {
+                id: 7,
+                size: 0,
+                time_utc: 1_704_164_645
+            }
+            .default_file_name(),
+            "2024-01-02 03-04-05_7.bin"
+        );
         assert_eq!(civil_from_unix(0), (1970, 1, 1, 0, 0, 0));
         assert_eq!(civil_from_unix(951_782_400), (2000, 2, 29, 0, 0, 0));
     }

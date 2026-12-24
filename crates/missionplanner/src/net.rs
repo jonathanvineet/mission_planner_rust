@@ -18,14 +18,26 @@ pub struct Http {
 impl Http {
     /// Client with an overall per-request `timeout` and a `max_bytes` response cap.
     pub fn new(timeout: Duration, max_bytes: u64) -> Http {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(timeout)).user_agent("MissionPlannerRS").build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .user_agent("MissionPlannerRS")
+            .build()
+            .into();
         Http { agent, max_bytes }
     }
 
     /// GET `url`; non-2xx statuses are errors.
     pub fn get(&self, url: &str) -> Result<Vec<u8>, String> {
-        let mut resp = self.agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
-        resp.body_mut().with_config().limit(self.max_bytes).read_to_vec().map_err(|e| format!("{url}: {e}"))
+        let mut resp = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|e| format!("{url}: {e}"))?;
+        resp.body_mut()
+            .with_config()
+            .limit(self.max_bytes)
+            .read_to_vec()
+            .map_err(|e| format!("{url}: {e}"))
     }
 }
 
@@ -49,7 +61,10 @@ pub struct SrtmFetcher {
 
 impl SrtmFetcher {
     pub fn new(base: impl Into<String>) -> SrtmFetcher {
-        SrtmFetcher { http: Http::new(Duration::from_secs(30), 16 << 20), base: base.into() }
+        SrtmFetcher {
+            http: Http::new(Duration::from_secs(30), 16 << 20),
+            base: base.into(),
+        }
     }
 }
 
@@ -77,8 +92,14 @@ mod tests {
 
     #[test]
     fn urls_and_offline_errors() {
-        assert_eq!(srtm_url(SRTM_BASE_URL, "N34W119.hgt"), "https://terrain.ardupilot.org/SRTM3/N34W119.hgt.zip");
-        assert_eq!(srtm_url("http://x/", "S01E002.hgt.zip"), "http://x/S01E002.hgt.zip");
+        assert_eq!(
+            srtm_url(SRTM_BASE_URL, "N34W119.hgt"),
+            "https://terrain.ardupilot.org/SRTM3/N34W119.hgt.zip"
+        );
+        assert_eq!(
+            srtm_url("http://x/", "S01E002.hgt.zip"),
+            "http://x/S01E002.hgt.zip"
+        );
         // an unroutable local port fails fast and returns an error instead of panicking
         let h = Http::new(Duration::from_secs(2), 1024);
         assert!(h.get("http://127.0.0.1:9/nothing").is_err());

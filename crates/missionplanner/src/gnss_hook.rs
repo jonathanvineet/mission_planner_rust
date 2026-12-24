@@ -12,16 +12,26 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use mp_app::backend::{
-    self as app, Alert, AlertLevel as UiAlert, ArmPolicy, BackendSnapshot, ChecklistItem, CheckState, Command, EstimatorSeries, FallbackPolicy as UiPolicy, Grade,
-    HandTestState, SourceKind, ToastLevel,
+    self as app, Alert, AlertLevel as UiAlert, ArmPolicy, BackendSnapshot, CheckState,
+    ChecklistItem, Command, EstimatorSeries, FallbackPolicy as UiPolicy, Grade, HandTestState,
+    SourceKind, ToastLevel,
 };
-use mp_core::{CommandOutcome, CoreError, Task, Vehicle, VehicleState};
 use mp_core::params::SetManyReport;
-use mp_gnssdenied::fallback::{FallbackAction, FallbackConfig, FallbackMachine, FallbackPolicy, FallbackState};
-use mp_gnssdenied::gps_degradation::{AlertLevel, BaroSample, DegradationStatus, DetectorConfig, FindingKind, GpsDegradationDetector, GpsSample, VoSample};
-use mp_gnssdenied::health::{Channel, EkfSample, EstimatorHealth, GpsRefSample, HealthReport, HealthThresholds, VisionSample};
+use mp_core::{CommandOutcome, CoreError, Task, Vehicle, VehicleState};
+use mp_gnssdenied::fallback::{
+    FallbackAction, FallbackConfig, FallbackMachine, FallbackPolicy, FallbackState,
+};
+use mp_gnssdenied::gps_degradation::{
+    AlertLevel, BaroSample, DegradationStatus, DetectorConfig, FindingKind, GpsDegradationDetector,
+    GpsSample, VoSample,
+};
+use mp_gnssdenied::health::{
+    Channel, EkfSample, EstimatorHealth, GpsRefSample, HealthReport, HealthThresholds, VisionSample,
+};
 use mp_gnssdenied::prearm::{self, MoveByHandTest, MoveTestState, PreArmConfig, PreArmInput};
-use mp_gnssdenied::source_set::{ActiveSourceTracker, AckInfo, NavSource, SourceSetKind, SourceSets, TrackerEvent};
+use mp_gnssdenied::source_set::{
+    AckInfo, ActiveSourceTracker, NavSource, SourceSetKind, SourceSets, TrackerEvent,
+};
 use mp_gnssdenied::wizard::{self, StepStatus, WizardTelemetry};
 use mp_gnssdenied::{Ned, ParamMap};
 
@@ -52,8 +62,18 @@ pub fn ui_source(s: NavSource) -> SourceKind {
 
 pub fn ui_source_sets(sets: &SourceSets) -> [app::SourceSet; 3] {
     let one = |i: u8| match sets.get(i) {
-        Some(s) => app::SourceSet { index: i, pos_xy: ui_source(s.posxy), vel_xy: ui_source(s.velxy), pos_z: ui_source(s.posz), vel_z: ui_source(s.velz), yaw: ui_source(s.yaw) },
-        None => app::SourceSet { index: i, ..Default::default() },
+        Some(s) => app::SourceSet {
+            index: i,
+            pos_xy: ui_source(s.posxy),
+            vel_xy: ui_source(s.velxy),
+            pos_z: ui_source(s.posz),
+            vel_z: ui_source(s.velz),
+            yaw: ui_source(s.yaw),
+        },
+        None => app::SourceSet {
+            index: i,
+            ..Default::default()
+        },
     };
     [one(1), one(2), one(3)]
 }
@@ -95,7 +115,9 @@ pub fn engine_policy(p: UiPolicy, sets: &SourceSets) -> FallbackPolicy {
 
 /// The set to fall back to: first ExtNav / optical-flow set, else 2.
 pub fn nav_set(sets: &SourceSets) -> u8 {
-    sets.find_kind(SourceSetKind::ExternalNav).or_else(|| sets.find_kind(SourceSetKind::OpticalFlow)).unwrap_or(2)
+    sets.find_kind(SourceSetKind::ExternalNav)
+        .or_else(|| sets.find_kind(SourceSetKind::OpticalFlow))
+        .unwrap_or(2)
 }
 
 /// Flat-earth offset of (lat, lon) from a reference, metres north/east.
@@ -107,9 +129,19 @@ pub fn flat_ned(lat0: f64, lon0: f64, lat: f64, lon: f64) -> (f64, f64) {
 }
 
 enum Pending {
-    Switch { set: u8, task: Task<CommandOutcome>, user: bool },
-    Cmd { what: String, task: Task<CommandOutcome> },
-    Params { what: String, task: Task<SetManyReport> },
+    Switch {
+        set: u8,
+        task: Task<CommandOutcome>,
+        user: bool,
+    },
+    Cmd {
+        what: String,
+        task: Task<CommandOutcome>,
+    },
+    Params {
+        what: String,
+        task: Task<SetManyReport>,
+    },
 }
 
 /// The GNSS-denied hook (slot `gnss`).
@@ -164,9 +196,17 @@ impl GnssHook {
             sets,
             tracker: ActiveSourceTracker::new(),
             detector: GpsDegradationDetector::new(DetectorConfig::default()),
-            status: DegradationStatus { level: AlertLevel::Normal, raw_level: AlertLevel::Normal, findings: Vec::new(), since: 0.0 },
+            status: DegradationStatus {
+                level: AlertLevel::Normal,
+                raw_level: AlertLevel::Normal,
+                findings: Vec::new(),
+                since: 0.0,
+            },
             last_level: AlertLevel::Normal,
-            fallback: FallbackMachine::new(FallbackConfig { policy: FallbackPolicy::Hold, ..FallbackConfig::default() }),
+            fallback: FallbackMachine::new(FallbackConfig {
+                policy: FallbackPolicy::Hold,
+                ..FallbackConfig::default()
+            }),
             policy: UiPolicy::Hold,
             arm_policy: ArmPolicy::WarnOnly,
             health: EstimatorHealth::new(HealthThresholds::default(), 600),
@@ -200,7 +240,14 @@ impl GnssHook {
     }
 
     fn alert(&mut self, time_s: f64, level: UiAlert, text: impl Into<String>) {
-        self.alerts.push(Alert { id: self.next_alert, time_s, level, source: "GNSS".into(), text: text.into(), acknowledged: false });
+        self.alerts.push(Alert {
+            id: self.next_alert,
+            time_s,
+            level,
+            source: "GNSS".into(),
+            text: text.into(),
+            acknowledged: false,
+        });
         self.next_alert += 1;
         if self.alerts.len() > MAX_ALERTS {
             self.alerts.remove(0);
@@ -208,15 +255,25 @@ impl GnssHook {
     }
 
     fn reset_fallback(&mut self) {
-        let cfg = FallbackConfig { policy: engine_policy(self.policy, &self.sets), nav_fallback_set: Some(nav_set(&self.sets)), ..FallbackConfig::default() };
+        let cfg = FallbackConfig {
+            policy: engine_policy(self.policy, &self.sets),
+            nav_fallback_set: Some(nav_set(&self.sets)),
+            ..FallbackConfig::default()
+        };
         let crumbs = self.fallback.breadcrumbs.clone();
         self.fallback = FallbackMachine::new(cfg);
         self.fallback.breadcrumbs = crumbs;
     }
 
     fn switch(&mut self, v: &Vehicle, set: u8, time_s: f64, user: bool) -> Result<(), String> {
-        self.tracker.on_command_sent(set, time_s).map_err(|e| e.to_string())?;
-        self.pending.push(Pending::Switch { set, task: v.commands().set_ekf_source_set(set), user });
+        self.tracker
+            .on_command_sent(set, time_s)
+            .map_err(|e| e.to_string())?;
+        self.pending.push(Pending::Switch {
+            set,
+            task: v.commands().set_ekf_source_set(set),
+            user,
+        });
         Ok(())
     }
 
@@ -228,7 +285,10 @@ impl GnssHook {
         let st = v.state();
         if let Some(g) = Self::guided_number(&st) {
             if st.mode.number != g {
-                self.pending.push(Pending::Cmd { what: "Mode Guided".into(), task: v.commands().set_mode_number(g) });
+                self.pending.push(Pending::Cmd {
+                    what: "Mode Guided".into(),
+                    task: v.commands().set_mode_number(g),
+                });
             }
         }
     }
@@ -236,7 +296,10 @@ impl GnssHook {
     fn set_mode(&mut self, v: &Vehicle, name: &str) {
         let vt = crate::convert::app_vehicle_type(v.state().vehicle_type);
         if let Some(n) = crate::convert::mode_number(vt, name) {
-            self.pending.push(Pending::Cmd { what: format!("Mode {name}"), task: v.commands().set_mode_number(n) });
+            self.pending.push(Pending::Cmd {
+                what: format!("Mode {name}"),
+                task: v.commands().set_mode_number(n),
+            });
         }
     }
 
@@ -254,7 +317,9 @@ impl GnssHook {
                     match (in_guided, self.local) {
                         (true, Some(p)) => {
                             self.path.clear();
-                            let _ = v.commands().guided_goto_local_ned(p.n as f32, p.e as f32, p.d as f32, None);
+                            let _ = v
+                                .commands()
+                                .guided_goto_local_ned(p.n as f32, p.e as f32, p.d as f32, None);
                         }
                         _ => self.set_mode(v, "Loiter"),
                     }
@@ -275,13 +340,18 @@ impl GnssHook {
 
     fn send_next_target(&mut self, v: &Vehicle) {
         if let Some(p) = self.path.front() {
-            let _ = v.commands().guided_goto_local_ned(p.n as f32, p.e as f32, p.d as f32, None);
+            let _ = v
+                .commands()
+                .guided_goto_local_ned(p.n as f32, p.e as f32, p.d as f32, None);
         }
     }
 
     fn refresh_params(&mut self, v: &Vehicle) {
         let now = Instant::now();
-        if self.params_at.is_some_and(|t| now.saturating_duration_since(t).as_secs_f32() < 1.0) {
+        if self
+            .params_at
+            .is_some_and(|t| now.saturating_duration_since(t).as_secs_f32() < 1.0)
+        {
             return;
         }
         self.params_at = Some(now);
@@ -289,7 +359,11 @@ impl GnssHook {
         if table.params.is_empty() {
             return;
         }
-        let map: ParamMap = table.params.iter().map(|(k, p)| (k.clone(), p.value.as_f64() as f32)).collect();
+        let map: ParamMap = table
+            .params
+            .iter()
+            .map(|(k, p)| (k.clone(), p.value.as_f64() as f32))
+            .collect();
         if map != self.params {
             self.params = map;
             self.sets = SourceSets::from_params(&self.params);
@@ -306,7 +380,10 @@ impl GnssHook {
             if g.fix_type >= 3 && self.gps_ref.is_none() {
                 self.gps_ref = Some((g.lat, g.lon));
             }
-            let (n, e) = self.gps_ref.map(|(a, b)| flat_ned(a, b, g.lat, g.lon)).unwrap_or((0.0, 0.0));
+            let (n, e) = self
+                .gps_ref
+                .map(|(a, b)| flat_ned(a, b, g.lat, g.lon))
+                .unwrap_or((0.0, 0.0));
             let pos = Ned::new(n, e, -f64::from(g.alt_msl));
             let gs = f64::from(g.ground_speed);
             let c = f64::from(g.course);
@@ -321,7 +398,11 @@ impl GnssHook {
                 gps_time_s: None,
                 jamming_indicator: None,
             });
-            self.health.push_gps(GpsRefSample { t, pos, good: fix_ok && g.satellites >= 6 });
+            self.health.push_gps(GpsRefSample {
+                t,
+                pos,
+                good: fix_ok && g.satellites >= 6,
+            });
             self.sats.push_back([t, f64::from(g.satellites)]);
             if self.sats.len() > SAT_SERIES_LEN {
                 self.sats.pop_front();
@@ -331,8 +412,19 @@ impl GnssHook {
             if vis.last_update.is_some() && vis.last_update != self.last_vision {
                 self.last_vision = vis.last_update;
                 let pos = Ned::new(f64::from(vis.x), f64::from(vis.y), f64::from(vis.z));
-                self.detector.push_vo(VoSample { t, pos, quality: vis.quality });
-                self.health.push_vision(VisionSample { t, sample_time: None, pos, quality: vis.quality, features: None, reset_counter: Some(vis.reset_counter) });
+                self.detector.push_vo(VoSample {
+                    t,
+                    pos,
+                    quality: vis.quality,
+                });
+                self.health.push_vision(VisionSample {
+                    t,
+                    sample_time: None,
+                    pos,
+                    quality: vis.quality,
+                    features: None,
+                    reset_counter: Some(vis.reset_counter),
+                });
             }
         }
         if t - self.last_ekf_sample >= 0.1 {
@@ -348,14 +440,21 @@ impl GnssHook {
                 flags: k.flags,
             });
             if let Some(p) = &st.position {
-                self.detector.push_baro(BaroSample { t, height_m: f64::from(p.alt_rel) });
+                self.detector.push_baro(BaroSample {
+                    t,
+                    height_m: f64::from(p.alt_rel),
+                });
             }
         }
         // status text → active-set tracker
         let newest = st.status_text.back().and_then(|s| s.received);
         if newest != self.last_status_text {
             let from = self.last_status_text;
-            for s in st.status_text.iter().filter(|s| s.received > from || from.is_none()) {
+            for s in st
+                .status_text
+                .iter()
+                .filter(|s| s.received > from || from.is_none())
+            {
                 if let Some(ev) = self.tracker.on_status_text(&s.text) {
                     self.tracker_event(ev, t);
                 }
@@ -367,14 +466,29 @@ impl GnssHook {
             self.tracker_event(ev, t);
         }
         self.origin_set = st.gps_origin.is_some();
-        self.local = st.local_position.as_ref().map(|l| Ned::new(f64::from(l.north), f64::from(l.east), f64::from(l.down)));
+        self.local = st
+            .local_position
+            .as_ref()
+            .map(|l| Ned::new(f64::from(l.north), f64::from(l.east), f64::from(l.down)));
     }
 
     fn tracker_event(&mut self, ev: TrackerEvent, t: f64) {
         match ev {
-            TrackerEvent::Changed { to, origin, .. } => self.alert(t, UiAlert::Info, format!("EKF source set {to} active ({origin:?})")),
-            TrackerEvent::Rejected { requested, result } => self.alert(t, UiAlert::Warning, format!("Source set {requested} rejected (result {result})")),
-            TrackerEvent::TimedOut { requested } => self.alert(t, UiAlert::Warning, format!("Source set {requested}: no acknowledgement")),
+            TrackerEvent::Changed { to, origin, .. } => self.alert(
+                t,
+                UiAlert::Info,
+                format!("EKF source set {to} active ({origin:?})"),
+            ),
+            TrackerEvent::Rejected { requested, result } => self.alert(
+                t,
+                UiAlert::Warning,
+                format!("Source set {requested} rejected (result {result})"),
+            ),
+            TrackerEvent::TimedOut { requested } => self.alert(
+                t,
+                UiAlert::Warning,
+                format!("Source set {requested}: no acknowledgement"),
+            ),
         }
     }
 
@@ -385,7 +499,12 @@ impl GnssHook {
             let text = if self.status.findings.is_empty() {
                 format!("GPS {:?}", self.status.level)
             } else {
-                self.status.findings.iter().map(|f| f.detail.clone()).collect::<Vec<_>>().join("; ")
+                self.status
+                    .findings
+                    .iter()
+                    .map(|f| f.detail.clone())
+                    .collect::<Vec<_>>()
+                    .join("; ")
             };
             self.alert(t, ui_alert_level(self.status.level), text.clone());
             if self.status.level >= AlertLevel::Warning {
@@ -437,7 +556,11 @@ impl GnssHook {
             vision_rate_hz: m.map(|m| m.vision_rate_hz).filter(|r| *r > 0.0),
             vision_latency_ms: m.and_then(|m| m.latency_ms),
             vision_jitter_ms: m.and_then(|m| m.jitter_ms),
-            motion_pairs: self.hand.as_ref().map(|h| h.pairs().to_vec()).unwrap_or_default(),
+            motion_pairs: self
+                .hand
+                .as_ref()
+                .map(|h| h.pairs().to_vec())
+                .unwrap_or_default(),
         };
         self.wizard = wizard::run(&self.params, &tel)
             .into_iter()
@@ -457,8 +580,17 @@ impl GnssHook {
                 } else {
                     vec![app::SuggestedFix {
                         id: format!("{:?}", r.step),
-                        description: r.fixes.iter().map(|f| f.reason.clone()).collect::<Vec<_>>().join("; "),
-                        params: r.fixes.iter().map(|f| (f.name.clone(), f64::from(f.value))).collect(),
+                        description: r
+                            .fixes
+                            .iter()
+                            .map(|f| f.reason.clone())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                        params: r
+                            .fixes
+                            .iter()
+                            .map(|f| (f.name.clone(), f64::from(f.value)))
+                            .collect(),
                     }]
                 },
             })
@@ -482,7 +614,10 @@ impl GnssHook {
                             Err(_) => 255,
                         };
                         if result != 255 {
-                            if let Some(ev) = self.tracker.on_command_ack(AckInfo { command: CMD_SOURCE_SET, result }) {
+                            if let Some(ev) = self.tracker.on_command_ack(AckInfo {
+                                command: CMD_SOURCE_SET,
+                                result,
+                            }) {
                                 self.tracker_event(ev, ctx.time_s);
                             }
                         }
@@ -498,17 +633,32 @@ impl GnssHook {
                 },
                 Pending::Cmd { what, task } => match task.poll() {
                     None => self.pending.push(Pending::Cmd { what, task }),
-                    Some(Ok(o)) => ctx.result(what, o.result == mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED, crate::convert::mav_result_text(o.result)),
+                    Some(Ok(o)) => ctx.result(
+                        what,
+                        o.result == mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED,
+                        crate::convert::mav_result_text(o.result),
+                    ),
                     Some(Err(e)) => ctx.result(what, false, e.to_string()),
                 },
                 Pending::Params { what, task } => match task.poll() {
                     None => self.pending.push(Pending::Params { what, task }),
                     Some(Ok(rep)) => {
                         for (n, _) in &rep.ok {
-                            ctx.event(app::BackendEvent::ParamWritten { name: n.clone(), ok: true });
+                            ctx.event(app::BackendEvent::ParamWritten {
+                                name: n.clone(),
+                                ok: true,
+                            });
                         }
                         let ok = rep.failed.is_empty();
-                        ctx.result(what, ok, if ok { format!("{} parameters written", rep.ok.len()) } else { format!("{} failed", rep.failed.len()) });
+                        ctx.result(
+                            what,
+                            ok,
+                            if ok {
+                                format!("{} parameters written", rep.ok.len())
+                            } else {
+                                format!("{} failed", rep.failed.len())
+                            },
+                        );
                         self.params_at = None;
                     }
                     Some(Err(e)) => ctx.result(what, false, e.to_string()),
@@ -518,8 +668,12 @@ impl GnssHook {
     }
 
     fn follow_path(&mut self, v: &Vehicle) {
-        let (Some(front), Some(here)) = (self.path.front().copied(), self.local) else { return };
-        let d = ((front.n - here.n).powi(2) + (front.e - here.e).powi(2) + (front.d - here.d).powi(2)).sqrt();
+        let (Some(front), Some(here)) = (self.path.front().copied(), self.local) else {
+            return;
+        };
+        let d =
+            ((front.n - here.n).powi(2) + (front.e - here.e).powi(2) + (front.d - here.d).powi(2))
+                .sqrt();
         if d < ARRIVE_M {
             self.path.pop_front();
             self.send_next_target(v);
@@ -533,11 +687,17 @@ impl GnssHook {
                 Some(false) => HandTestState::Failed,
                 None => HandTestState::Idle,
             };
-            return app::HandMoveTest { state, log: self.hand_log.clone(), ..Default::default() };
+            return app::HandMoveTest {
+                state,
+                log: self.hand_log.clone(),
+                ..Default::default()
+            };
         };
         let state = match h.state() {
             MoveTestState::Idle => HandTestState::Idle,
-            MoveTestState::Step { index } => HandTestState::WaitingMove { step: u8::try_from(*index).unwrap_or(u8::MAX) },
+            MoveTestState::Step { index } => HandTestState::WaitingMove {
+                step: u8::try_from(*index).unwrap_or(u8::MAX),
+            },
             MoveTestState::Done => {
                 if self.hand_result == Some(true) {
                     HandTestState::Passed
@@ -548,8 +708,14 @@ impl GnssHook {
         };
         app::HandMoveTest {
             state,
-            instruction: h.current_instruction().map(|i| i.text.clone()).unwrap_or_default(),
-            measured: self.local.map(|p| [p.n as f32, p.e as f32, p.d as f32]).unwrap_or_default(),
+            instruction: h
+                .current_instruction()
+                .map(|i| i.text.clone())
+                .unwrap_or_default(),
+            measured: self
+                .local
+                .map(|p| [p.n as f32, p.e as f32, p.d as f32])
+                .unwrap_or_default(),
             log: self.hand_log.clone(),
         }
     }
@@ -557,11 +723,24 @@ impl GnssHook {
     fn arm_blocked(&self) -> Option<String> {
         match self.arm_policy {
             ArmPolicy::WarnOnly => None,
-            ArmPolicy::RequireGnss if self.status.level >= AlertLevel::Warning => Some("GNSS is degraded (arm policy: require healthy GNSS)".into()),
+            ArmPolicy::RequireGnss if self.status.level >= AlertLevel::Warning => {
+                Some("GNSS is degraded (arm policy: require healthy GNSS)".into())
+            }
             ArmPolicy::AllowGnssFree if self.status.level >= AlertLevel::Warning => {
-                let gnss_free = self.tracker.active().and_then(|a| self.sets.get(a)).is_some_and(|s| !s.uses_gps());
-                let grade_ok = self.report.as_ref().is_some_and(|r| r.grade == mp_gnssdenied::health::Grade::Green);
-                if gnss_free && grade_ok { None } else { Some("GNSS degraded and the active source set is not GNSS-free with a GOOD estimator".into()) }
+                let gnss_free = self
+                    .tracker
+                    .active()
+                    .and_then(|a| self.sets.get(a))
+                    .is_some_and(|s| !s.uses_gps());
+                let grade_ok = self
+                    .report
+                    .as_ref()
+                    .is_some_and(|r| r.grade == mp_gnssdenied::health::Grade::Green);
+                if gnss_free && grade_ok {
+                    None
+                } else {
+                    Some("GNSS degraded and the active source set is not GNSS-free with a GOOD estimator".into())
+                }
             }
             _ => None,
         }
@@ -585,7 +764,10 @@ impl BackendHook for GnssHook {
             | Command::SetArmPolicy(_)
             | Command::AcknowledgeAlert(_)
             | Command::ClearAlerts => true,
-            Command::Arm { arm: true, force: false } => self.arm_blocked().is_some(),
+            Command::Arm {
+                arm: true,
+                force: false,
+            } => self.arm_blocked().is_some(),
             _ => false,
         }
     }
@@ -614,7 +796,10 @@ impl BackendHook for GnssHook {
             Command::ApplyFix(fix) => {
                 let what = format!("Apply fix {}", fix.id);
                 let Some(v) = need(ctx, &what) else { return };
-                self.pending.push(Pending::Params { what, task: v.params().set_many(fix.params) });
+                self.pending.push(Pending::Params {
+                    what,
+                    task: v.params().set_many(fix.params),
+                });
             }
             Command::RerunChecklist => {
                 self.recompute_checks();
@@ -622,7 +807,11 @@ impl BackendHook for GnssHook {
             }
             Command::HandTestStart => {
                 let Some(p) = self.local else {
-                    ctx.result("Move-by-hand test", false, "no local position from the vehicle");
+                    ctx.result(
+                        "Move-by-hand test",
+                        false,
+                        "no local position from the vehicle",
+                    );
                     return;
                 };
                 let mut t = MoveByHandTest::default();
@@ -643,21 +832,37 @@ impl BackendHook for GnssHook {
                 match t.record(p, &self.params) {
                     Ok(Some(res)) => {
                         self.hand_result = Some(res.passed);
-                        self.hand_log.push(format!("Result: {} ({:?})", if res.passed { "PASS" } else { "FAIL" }, res.diagnosis));
-                        ctx.result("Move-by-hand test", res.passed, if res.passed { "passed" } else { "failed" });
+                        self.hand_log.push(format!(
+                            "Result: {} ({:?})",
+                            if res.passed { "PASS" } else { "FAIL" },
+                            res.diagnosis
+                        ));
+                        ctx.result(
+                            "Move-by-hand test",
+                            res.passed,
+                            if res.passed { "passed" } else { "failed" },
+                        );
                     }
-                    Ok(None) => self.hand_log.push(format!("Step recorded at N {:.2} E {:.2} D {:.2}", p.n, p.e, p.d)),
+                    Ok(None) => self.hand_log.push(format!(
+                        "Step recorded at N {:.2} E {:.2} D {:.2}",
+                        p.n, p.e, p.d
+                    )),
                     Err(e) => ctx.result("Move-by-hand test", false, e.to_string()),
                 }
             }
             Command::GuidedLocalTargets(targets) => {
-                let Some(v) = need(ctx, "Guided path") else { return };
+                let Some(v) = need(ctx, "Guided path") else {
+                    return;
+                };
                 if targets.is_empty() {
                     ctx.result("Guided path", false, "no targets");
                     return;
                 }
                 self.ensure_guided(&v);
-                self.path = targets.iter().map(|[n, e, d]| Ned::new(f64::from(*n), f64::from(*e), f64::from(*d))).collect();
+                self.path = targets
+                    .iter()
+                    .map(|[n, e, d]| Ned::new(f64::from(*n), f64::from(*e), f64::from(*d)))
+                    .collect();
                 self.send_next_target(&v);
                 ctx.result("Guided path", true, format!("{} targets", targets.len()));
             }
@@ -670,7 +875,9 @@ impl BackendHook for GnssHook {
                 if let Some(a) = self.alerts.iter_mut().find(|a| a.id == id) {
                     a.acknowledged = true;
                 }
-                if matches!(self.fallback.state(), FallbackState::Engaged { .. }) && self.status.level == AlertLevel::Normal {
+                if matches!(self.fallback.state(), FallbackState::Engaged { .. })
+                    && self.status.level == AlertLevel::Normal
+                {
                     self.fallback.reset();
                 }
             }
@@ -702,7 +909,10 @@ impl BackendHook for GnssHook {
         g.arm_policy = self.arm_policy;
         g.fallback_state = match self.fallback.state() {
             FallbackState::Monitoring => "Monitoring".into(),
-            FallbackState::Engaged { since } => format!("Engaged ({:?}) since {since:.0} s", self.fallback.config.policy),
+            FallbackState::Engaged { since } => format!(
+                "Engaged ({:?}) since {since:.0} s",
+                self.fallback.config.policy
+            ),
         };
         g.ekf_origin_set = self.origin_set;
         g.hand_test = self.hand_state();
@@ -720,10 +930,21 @@ impl BackendHook for GnssHook {
             };
             g.gps_vio_disagreement_m = m.drift_m.unwrap_or(0.0) as f32;
         }
-        if let Some(f) = self.status.findings.iter().find(|f| f.kind == FindingKind::GpsVoDisagreement) {
+        if let Some(f) = self
+            .status
+            .findings
+            .iter()
+            .find(|f| f.kind == FindingKind::GpsVoDisagreement)
+        {
             g.grade_reasons.push(f.detail.clone());
         }
-        let pts = |ch: Channel| self.health.series(ch).into_iter().map(|(t, v)| [t, v]).collect::<Vec<_>>();
+        let pts = |ch: Channel| {
+            self.health
+                .series(ch)
+                .into_iter()
+                .map(|(t, v)| [t, v])
+                .collect::<Vec<_>>()
+        };
         snap.estimator = Arc::new(EstimatorSeries {
             vel_var: pts(Channel::VelocityVariance),
             pos_var: pts(Channel::PosHorizVariance),
@@ -768,7 +989,10 @@ mod tests {
         assert_eq!(ui_source(NavSource::ExternalNav), SourceKind::ExternalNav);
         assert_eq!(ui_source(NavSource::Invalid(9)), SourceKind::None);
         assert_eq!(gnss_grade(AlertLevel::Critical), Grade::Bad);
-        assert_eq!(health_grade(mp_gnssdenied::health::Grade::Amber), Grade::Fair);
+        assert_eq!(
+            health_grade(mp_gnssdenied::health::Grade::Amber),
+            Grade::Fair
+        );
         let mut p = ParamMap::new();
         p.insert("EK3_SRC2_POSXY".into(), 6.0);
         p.insert("EK3_SRC2_VELXY".into(), 6.0);
@@ -776,7 +1000,10 @@ mod tests {
         let ui = ui_source_sets(&sets);
         assert_eq!(ui[0].pos_xy, SourceKind::Gps);
         assert_eq!(ui[1].pos_xy, SourceKind::ExternalNav);
-        assert_eq!(engine_policy(UiPolicy::SwitchSource, &sets), FallbackPolicy::SwitchSource(nav_set(&sets)));
+        assert_eq!(
+            engine_policy(UiPolicy::SwitchSource, &sets),
+            FallbackPolicy::SwitchSource(nav_set(&sets))
+        );
         let (n, e) = flat_ned(-35.0, 149.0, -35.0 + 1e-5, 149.0);
         assert!((n - 1.11).abs() < 0.01 && e.abs() < 1e-9);
     }
@@ -785,22 +1012,49 @@ mod tests {
     fn commands_without_vehicle_and_alerts() {
         let mut h = GnssHook::new();
         assert!(h.handles(&Command::SetSourceSet(2)));
-        assert!(!h.handles(&Command::Arm { arm: true, force: false }));
+        assert!(!h.handles(&Command::Arm {
+            arm: true,
+            force: false
+        }));
         assert!(!h.handles(&Command::Land));
         let (mut ev, mut at, mut dc) = (Vec::new(), None, false);
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: &mut ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         h.handle(Command::SetSourceSet(2), &mut ctx);
         h.handle(Command::HandTestStart, &mut ctx);
         h.handle(Command::HandTestNext, &mut ctx);
-        h.handle(Command::GuidedLocalTargets(vec![[1.0, 0.0, -2.0]]), &mut ctx);
+        h.handle(
+            Command::GuidedLocalTargets(vec![[1.0, 0.0, -2.0]]),
+            &mut ctx,
+        );
         h.handle(Command::SetFallbackPolicy(UiPolicy::Land), &mut ctx);
         h.handle(Command::SetArmPolicy(ArmPolicy::RequireGnss), &mut ctx);
         h.handle(Command::RerunChecklist, &mut ctx);
         h.tick(&mut ctx);
-        assert_eq!(ev.iter().filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. })).count(), 4);
+        assert_eq!(
+            ev.iter()
+                .filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. }))
+                .count(),
+            4
+        );
         h.alert(1.0, UiAlert::Warning, "x");
         let id = h.alerts[0].id;
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: &mut ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         h.handle(Command::AcknowledgeAlert(id), &mut ctx);
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
@@ -808,12 +1062,26 @@ mod tests {
         assert_eq!(snap.gnss.fallback_policy, UiPolicy::Land);
         assert!(!snap.checklist.is_empty());
         assert!(!snap.wizard.is_empty());
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: &mut ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         h.handle(Command::ClearAlerts, &mut ctx);
         assert!(h.alerts.is_empty());
         // degraded GNSS blocks arming under RequireGnss
         h.status.level = AlertLevel::Warning;
-        assert!(h.handles(&Command::Arm { arm: true, force: false }));
-        assert!(!h.handles(&Command::Arm { arm: true, force: true }));
+        assert!(h.handles(&Command::Arm {
+            arm: true,
+            force: false
+        }));
+        assert!(!h.handles(&Command::Arm {
+            arm: true,
+            force: true
+        }));
     }
 }

@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mavlink::dialects::ardupilotmega::{
-    MavMessage, MavParamExtType, PARAM_EXT_REQUEST_LIST_DATA, PARAM_EXT_REQUEST_READ_DATA, PARAM_EXT_SET_DATA, ParamAck,
+    MavMessage, MavParamExtType, PARAM_EXT_REQUEST_LIST_DATA, PARAM_EXT_REQUEST_READ_DATA,
+    PARAM_EXT_SET_DATA, ParamAck,
 };
 use mavlink::types::CharArray;
 use mp_mavlink::Frame;
@@ -167,7 +168,12 @@ pub struct ParamExtConfig {
 
 impl Default for ParamExtConfig {
     fn default() -> Self {
-        ParamExtConfig { gap_timeout: Duration::from_millis(1000), max_rounds: 5, ack_timeout: Duration::from_millis(1500), retries: 3 }
+        ParamExtConfig {
+            gap_timeout: Duration::from_millis(1000),
+            max_rounds: 5,
+            ack_timeout: Duration::from_millis(1500),
+            retries: 3,
+        }
     }
 }
 
@@ -194,7 +200,12 @@ impl ParamExtManager {
     }
 
     pub fn with_config(conn: Conn, compid: u8, cfg: ParamExtConfig) -> Self {
-        ParamExtManager { conn, compid, cfg, table: Arc::default() }
+        ParamExtManager {
+            conn,
+            compid,
+            cfg,
+            table: Arc::default(),
+        }
     }
 
     /// Component id served.
@@ -213,7 +224,10 @@ impl ParamExtManager {
     }
 
     fn is_from_component(&self, f: &Frame) -> bool {
-        self.conn.target().is_some_and(|t| f.header.system_id == t.sysid as u32) && f.header.component_id == self.compid
+        self.conn
+            .target()
+            .is_some_and(|t| f.header.system_id == t.sysid as u32)
+            && f.header.component_id == self.compid
     }
 
     fn value_of(&self, f: &Frame) -> Option<ExtValue> {
@@ -232,19 +246,26 @@ impl ParamExtManager {
     }
 
     fn read_req(&self, sysid: u8, name: &str, index: i16) -> Result<()> {
-        self.conn.send(&MavMessage::PARAM_EXT_REQUEST_READ(PARAM_EXT_REQUEST_READ_DATA {
-            param_index: index,
-            target_system: sysid,
-            target_component: self.compid,
-            param_id: string_to_chars(name),
-        }))
+        self.conn.send(&MavMessage::PARAM_EXT_REQUEST_READ(
+            PARAM_EXT_REQUEST_READ_DATA {
+                param_index: index,
+                target_system: sysid,
+                target_component: self.compid,
+                param_id: string_to_chars(name),
+            },
+        ))
     }
 
     /// Fetch every parameter of the component (blocking).
     pub fn fetch_all_blocking(&self, ctx: &TaskCtx) -> Result<BTreeMap<String, ParamExtValue>> {
         let t = self.conn.require_target()?;
         let rx = self.conn.subscribe();
-        self.conn.send(&MavMessage::PARAM_EXT_REQUEST_LIST(PARAM_EXT_REQUEST_LIST_DATA { target_system: t.sysid, target_component: self.compid }))?;
+        self.conn.send(&MavMessage::PARAM_EXT_REQUEST_LIST(
+            PARAM_EXT_REQUEST_LIST_DATA {
+                target_system: t.sysid,
+                target_component: self.compid,
+            },
+        ))?;
         let mut got: BTreeMap<u16, (String, ParamExtValue)> = BTreeMap::new();
         let mut count: Option<u16> = None;
         let mut rounds = 0;
@@ -272,11 +293,20 @@ impl ParamExtManager {
             }
             rounds += 1;
             if rounds > self.cfg.max_rounds {
-                return Err(CoreError::Timeout(format!("PARAM_EXT list: {} of {:?}", got.len(), count)));
+                return Err(CoreError::Timeout(format!(
+                    "PARAM_EXT list: {} of {:?}",
+                    got.len(),
+                    count
+                )));
             }
             last = Instant::now();
             match count {
-                None => self.conn.send(&MavMessage::PARAM_EXT_REQUEST_LIST(PARAM_EXT_REQUEST_LIST_DATA { target_system: t.sysid, target_component: self.compid }))?,
+                None => self.conn.send(&MavMessage::PARAM_EXT_REQUEST_LIST(
+                    PARAM_EXT_REQUEST_LIST_DATA {
+                        target_system: t.sysid,
+                        target_component: self.compid,
+                    },
+                ))?,
                 Some(c) => {
                     for i in (0..c).filter(|i| !got.contains_key(i)) {
                         self.read_req(t.sysid, "", i as i16)?;
@@ -295,7 +325,9 @@ impl ParamExtManager {
         let rx = self.conn.subscribe();
         for _ in 0..=self.cfg.retries {
             self.read_req(t.sysid, name, -1)?;
-            if let Some(v) = wait_for(&rx, ctx, self.cfg.ack_timeout, |f| self.value_of(f).filter(|v| v.name == name))? {
+            if let Some(v) = wait_for(&rx, ctx, self.cfg.ack_timeout, |f| {
+                self.value_of(f).filter(|v| v.name == name)
+            })? {
                 self.table.write().insert(v.name, v.value.clone());
                 return Ok(v.value);
             }
@@ -304,10 +336,17 @@ impl ParamExtManager {
     }
 
     /// Set a parameter and wait for PARAM_EXT_ACK (blocking). IN_PROGRESS acks keep waiting.
-    pub fn set_blocking(&self, ctx: &TaskCtx, name: &str, value: ParamExtValue) -> Result<ParamExtValue> {
+    pub fn set_blocking(
+        &self,
+        ctx: &TaskCtx,
+        name: &str,
+        value: ParamExtValue,
+    ) -> Result<ParamExtValue> {
         let t = self.conn.require_target()?;
         if name.is_empty() || name.len() > 16 {
-            return Err(CoreError::InvalidArgument(format!("bad PARAM_EXT name {name:?}")));
+            return Err(CoreError::InvalidArgument(format!(
+                "bad PARAM_EXT name {name:?}"
+            )));
         }
         let rx = self.conn.subscribe();
         let msg = MavMessage::PARAM_EXT_SET(PARAM_EXT_SET_DATA {
@@ -323,8 +362,13 @@ impl ParamExtManager {
             while Instant::now() < deadline {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let ack = wait_for(&rx, ctx, left, |f| match &f.msg {
-                    MavMessage::PARAM_EXT_ACK(d) if self.is_from_component(f) && chars_to_string(&d.param_id) == name => {
-                        Some((d.param_result, ParamExtValue::from_wire(&d.param_value, d.param_type)))
+                    MavMessage::PARAM_EXT_ACK(d)
+                        if self.is_from_component(f) && chars_to_string(&d.param_id) == name =>
+                    {
+                        Some((
+                            d.param_result,
+                            ParamExtValue::from_wire(&d.param_value, d.param_type),
+                        ))
                     }
                     _ => None,
                 })?;
@@ -333,7 +377,9 @@ impl ParamExtManager {
                         self.table.write().insert(name.to_string(), v.clone());
                         return Ok(v);
                     }
-                    Some((ParamAck::PARAM_ACK_IN_PROGRESS, _)) => deadline = Instant::now() + self.cfg.ack_timeout * 4,
+                    Some((ParamAck::PARAM_ACK_IN_PROGRESS, _)) => {
+                        deadline = Instant::now() + self.cfg.ack_timeout * 4
+                    }
                     Some((r, v)) => {
                         return Err(CoreError::ParamRejected {
                             name: format!("{name} ({r:?})"),
@@ -393,13 +439,21 @@ mod tests {
             assert_eq!(ParamExtValue::from_wire(&v.to_wire(), v.ext_type()), v);
         }
         assert_eq!(ParamExtValue::Custom(b"x".to_vec()).as_f64(), None);
-        assert_eq!(ParamExtValue::U8(3).with_value(300.0), ParamExtValue::U8(255));
+        assert_eq!(
+            ParamExtValue::U8(3).with_value(300.0),
+            ParamExtValue::U8(255)
+        );
         assert_eq!(ParamExtValue::Custom(b"abc".to_vec()).to_string(), "abc");
         assert_eq!(ParamExtValue::I16(-4).to_string(), "-4");
     }
 
     fn fast() -> ParamExtConfig {
-        ParamExtConfig { gap_timeout: Duration::from_millis(150), max_rounds: 20, ack_timeout: Duration::from_millis(200), retries: 10 }
+        ParamExtConfig {
+            gap_timeout: Duration::from_millis(150),
+            max_rounds: 20,
+            ack_timeout: Duration::from_millis(200),
+            retries: 10,
+        }
     }
 
     #[test]
@@ -409,22 +463,54 @@ mod tests {
         let all = m.fetch_all().wait_timeout(T).unwrap().unwrap();
         assert_eq!(all.len(), fake.state().ext_params.len());
         assert_eq!(all["CAM_MODE"], ParamExtValue::U32(0));
-        assert_eq!(m.read("CAM_EV").wait_timeout(T).unwrap().unwrap(), ParamExtValue::F32(0.0));
-        let v = m.set("CAM_EV", ParamExtValue::F32(1.5)).wait_timeout(T).unwrap().unwrap();
+        assert_eq!(
+            m.read("CAM_EV").wait_timeout(T).unwrap().unwrap(),
+            ParamExtValue::F32(0.0)
+        );
+        let v = m
+            .set("CAM_EV", ParamExtValue::F32(1.5))
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
         assert_eq!(v, ParamExtValue::F32(1.5));
         assert_eq!(m.get("CAM_EV"), Some(ParamExtValue::F32(1.5)));
-        assert!(fake.state().ext_params.iter().any(|(n, v)| n == "CAM_EV" && *v == ParamExtValue::F32(1.5)));
+        assert!(
+            fake.state()
+                .ext_params
+                .iter()
+                .any(|(n, v)| n == "CAM_EV" && *v == ParamExtValue::F32(1.5))
+        );
         // slow param: IN_PROGRESS then ACCEPTED
-        let v = m.set("CAM_WBMODE", ParamExtValue::U32(3)).wait_timeout(T).unwrap().unwrap();
+        let v = m
+            .set("CAM_WBMODE", ParamExtValue::U32(3))
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
         assert_eq!(v, ParamExtValue::U32(3));
         // unknown -> FAILED ack -> rejected
-        assert!(matches!(m.set("NOPE", ParamExtValue::U8(1)).wait_timeout(T).unwrap(), Err(CoreError::ParamRejected { .. })));
-        assert!(m.set("", ParamExtValue::U8(1)).wait_timeout(T).unwrap().is_err());
+        assert!(matches!(
+            m.set("NOPE", ParamExtValue::U8(1)).wait_timeout(T).unwrap(),
+            Err(CoreError::ParamRejected { .. })
+        ));
+        assert!(
+            m.set("", ParamExtValue::U8(1))
+                .wait_timeout(T)
+                .unwrap()
+                .is_err()
+        );
     }
 
     #[test]
     fn camera_fetch_lossy() {
-        let (conn, fake) = conn_pair(FakeConfig { faults: Faults { drop: 0.3, drop_incoming: 0.1, seed: 11, ..Default::default() }, ..Default::default() });
+        let (conn, fake) = conn_pair(FakeConfig {
+            faults: Faults {
+                drop: 0.3,
+                drop_incoming: 0.1,
+                seed: 11,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
         let m = ParamExtManager::with_config(conn, MAV_COMP_ID_CAMERA, fast());
         let all = m.fetch_all().wait_timeout(T).unwrap().unwrap();
         assert_eq!(all.len(), fake.state().ext_params.len());
@@ -433,8 +519,23 @@ mod tests {
     #[test]
     fn wrong_component_times_out() {
         let (conn, _fake) = conn_pair(FakeConfig::default());
-        let m = ParamExtManager::with_config(conn, MAV_COMP_ID_GIMBAL, ParamExtConfig { gap_timeout: Duration::from_millis(50), max_rounds: 1, ack_timeout: Duration::from_millis(50), retries: 0 });
-        assert!(matches!(m.fetch_all().wait_timeout(T).unwrap(), Err(CoreError::Timeout(_))));
-        assert!(matches!(m.read("X").wait_timeout(T).unwrap(), Err(CoreError::Timeout(_))));
+        let m = ParamExtManager::with_config(
+            conn,
+            MAV_COMP_ID_GIMBAL,
+            ParamExtConfig {
+                gap_timeout: Duration::from_millis(50),
+                max_rounds: 1,
+                ack_timeout: Duration::from_millis(50),
+                retries: 0,
+            },
+        );
+        assert!(matches!(
+            m.fetch_all().wait_timeout(T).unwrap(),
+            Err(CoreError::Timeout(_))
+        ));
+        assert!(matches!(
+            m.read("X").wait_timeout(T).unwrap(),
+            Err(CoreError::Timeout(_))
+        ));
     }
 }

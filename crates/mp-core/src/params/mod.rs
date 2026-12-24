@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mavlink::dialects::ardupilotmega::{
-    MavCmd, MavMessage, PARAM_REQUEST_LIST_DATA, PARAM_REQUEST_READ_DATA, PARAM_SET_DATA, PARAM_VALUE_DATA,
+    MavCmd, MavMessage, PARAM_REQUEST_LIST_DATA, PARAM_REQUEST_READ_DATA, PARAM_SET_DATA,
+    PARAM_VALUE_DATA,
 };
 use mp_mavlink::Frame;
 use parking_lot::RwLock;
@@ -53,11 +54,17 @@ pub struct ParamTable {
 impl ParamTable {
     /// Values as a plain name → f64 set (for files / diffs).
     pub fn to_set(&self) -> ParamSet {
-        self.params.iter().map(|(k, p)| (k.clone(), p.value.as_f64())).collect()
+        self.params
+            .iter()
+            .map(|(k, p)| (k.clone(), p.value.as_f64()))
+            .collect()
     }
     /// Name → typed value.
     pub fn values(&self) -> BTreeMap<String, ParamValue> {
-        self.params.iter().map(|(k, p)| (k.clone(), p.value)).collect()
+        self.params
+            .iter()
+            .map(|(k, p)| (k.clone(), p.value))
+            .collect()
     }
 }
 
@@ -115,7 +122,11 @@ impl ParamManager {
     }
 
     pub fn with_config(conn: Conn, cfg: ParamConfig) -> Self {
-        ParamManager { conn, table: Arc::default(), cfg: Arc::new(RwLock::new(cfg)) }
+        ParamManager {
+            conn,
+            table: Arc::default(),
+            cfg: Arc::new(RwLock::new(cfg)),
+        }
     }
 
     /// The connection this manager uses.
@@ -182,7 +193,9 @@ impl ParamManager {
                     Ok(n) => return Ok(n),
                     Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
                     Err(e) => {
-                        log::info!("param FTP download failed ({e}); falling back to PARAM_REQUEST_LIST");
+                        log::info!(
+                            "param FTP download failed ({e}); falling back to PARAM_REQUEST_LIST"
+                        );
                         ctx.progress(0, 0, format!("FTP unavailable ({e}), using MAVLink"));
                     }
                 }
@@ -209,9 +222,21 @@ impl ParamManager {
         ctx.progress(0, 0, "Downloading param.pck");
         let data = ftp.read_file_blocking(ctx, "@PARAM/param.pck?withdefaults=1")?;
         let (list, total) = pck::parse_param_pck(&data)?;
-        let mut tab = ParamTable { total, complete: true, ..Default::default() };
+        let mut tab = ParamTable {
+            total,
+            complete: true,
+            ..Default::default()
+        };
         for (i, p) in list.into_iter().enumerate() {
-            tab.params.insert(p.name.clone(), Param { name: p.name, value: p.value, index: i as u16, default: p.default });
+            tab.params.insert(
+                p.name.clone(),
+                Param {
+                    name: p.name,
+                    value: p.value,
+                    index: i as u16,
+                    default: p.default,
+                },
+            );
         }
         let n = tab.params.len();
         *self.table.write() = tab;
@@ -227,7 +252,10 @@ impl ParamManager {
             let mut tab = self.table.write();
             tab.complete = false;
         }
-        let list = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA { target_system: t.sysid, target_component: t.compid });
+        let list = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
+            target_system: t.sysid,
+            target_component: t.compid,
+        });
         self.conn.send(&list)?;
         let mut total: Option<u16> = None;
         let mut got: Vec<bool> = Vec::new();
@@ -239,11 +267,16 @@ impl ParamManager {
             let f = match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(f) => Some(f),
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => None,
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return Err(CoreError::Link(mp_mavlink::LinkError::Closed)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    return Err(CoreError::Link(mp_mavlink::LinkError::Closed));
+                }
             };
             if let Some(f) = f {
                 if let Some(p) = param_value_from(&f, t) {
-                    let Ok(v) = ParamValue::from_wire(p.param_value, p.param_type, cfg.encoding) else { continue };
+                    let Ok(v) = ParamValue::from_wire(p.param_value, p.param_type, cfg.encoding)
+                    else {
+                        continue;
+                    };
                     let name = chars_to_string(&p.param_id);
                     if total.is_none() && p.param_count > 0 && p.param_index != u16::MAX {
                         total = Some(p.param_count);
@@ -257,10 +290,20 @@ impl ParamManager {
                             received += 1;
                             last_rx = Instant::now();
                             rounds = 0;
-                            ctx.progress(received as u64, got.len() as u64, format!("Got param {name}"));
+                            ctx.progress(
+                                received as u64,
+                                got.len() as u64,
+                                format!("Got param {name}"),
+                            );
                         }
                     }
-                    store(&mut self.table.write(), name, v, p.param_index, p.param_count);
+                    store(
+                        &mut self.table.write(),
+                        name,
+                        v,
+                        p.param_index,
+                        p.param_count,
+                    );
                 }
             }
             if total.is_some() && received == got.len() {
@@ -268,7 +311,8 @@ impl ParamManager {
                 tab.complete = true;
                 // drop stale entries from a previous vehicle/session that are beyond the index range
                 let n = got.len();
-                tab.params.retain(|_, p| (p.index as usize) < n || p.index == u16::MAX);
+                tab.params
+                    .retain(|_, p| (p.index as usize) < n || p.index == u16::MAX);
                 return Ok(tab.params.len());
             }
             if last_rx.elapsed() >= cfg.gap_timeout {
@@ -283,15 +327,27 @@ impl ParamManager {
                 match total {
                     None => self.conn.send(&list)?,
                     Some(_) => {
-                        let missing: Vec<usize> = got.iter().enumerate().filter(|(_, g)| !**g).map(|(i, _)| i).take(cfg.read_batch).collect();
-                        ctx.progress(received as u64, got.len() as u64, format!("Re-requesting {} missing", missing.len()));
+                        let missing: Vec<usize> = got
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, g)| !**g)
+                            .map(|(i, _)| i)
+                            .take(cfg.read_batch)
+                            .collect();
+                        ctx.progress(
+                            received as u64,
+                            got.len() as u64,
+                            format!("Re-requesting {} missing", missing.len()),
+                        );
                         for i in missing {
-                            self.conn.send(&MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
-                                param_index: i as i16,
-                                target_system: t.sysid,
-                                target_component: t.compid,
-                                param_id: string_to_chars(""),
-                            }))?;
+                            self.conn.send(&MavMessage::PARAM_REQUEST_READ(
+                                PARAM_REQUEST_READ_DATA {
+                                    param_index: i as i16,
+                                    target_system: t.sysid,
+                                    target_component: t.compid,
+                                    param_id: string_to_chars(""),
+                                },
+                            ))?;
                         }
                     }
                 }
@@ -313,19 +369,26 @@ impl ParamManager {
         let cfg = self.cfg.read().clone();
         let rx = self.conn.subscribe();
         for _ in 0..=cfg.retries {
-            self.conn.send(&MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
-                param_index: -1,
-                target_system: t.sysid,
-                target_component: t.compid,
-                param_id: string_to_chars(name),
-            }))?;
+            self.conn
+                .send(&MavMessage::PARAM_REQUEST_READ(PARAM_REQUEST_READ_DATA {
+                    param_index: -1,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    param_id: string_to_chars(name),
+                }))?;
             let r = wait_for(&rx, ctx, cfg.ack_timeout, |f| {
                 let p = param_value_from(f, t)?;
                 (chars_to_string(&p.param_id) == name).then(|| p.clone())
             })?;
             if let Some(p) = r {
                 let v = ParamValue::from_wire(p.param_value, p.param_type, cfg.encoding)?;
-                store(&mut self.table.write(), name.to_string(), v, p.param_index, p.param_count);
+                store(
+                    &mut self.table.write(),
+                    name.to_string(),
+                    v,
+                    p.param_index,
+                    p.param_count,
+                );
                 return Ok(v);
             }
         }
@@ -350,7 +413,9 @@ impl ParamManager {
     /// Synchronous set with PARAM_VALUE acknowledgement and retries.
     pub fn set_blocking(&self, ctx: &TaskCtx, name: &str, value: ParamValue) -> Result<ParamValue> {
         if name.is_empty() || name.len() > 16 {
-            return Err(CoreError::InvalidArgument(format!("bad parameter name {name:?}")));
+            return Err(CoreError::InvalidArgument(format!(
+                "bad parameter name {name:?}"
+            )));
         }
         let t = self.conn.require_target()?;
         let cfg = self.cfg.read().clone();
@@ -370,11 +435,21 @@ impl ParamManager {
             })?;
             if let Some(p) = r {
                 let got = ParamValue::from_wire(p.param_value, p.param_type, cfg.encoding)?;
-                store(&mut self.table.write(), name.to_string(), got, p.param_index, p.param_count);
+                store(
+                    &mut self.table.write(),
+                    name.to_string(),
+                    got,
+                    p.param_index,
+                    p.param_count,
+                );
                 if got.approx_eq(&value) {
                     return Ok(got);
                 }
-                return Err(CoreError::ParamRejected { name: name.to_string(), requested: value.as_f64(), actual: got.as_f64() });
+                return Err(CoreError::ParamRejected {
+                    name: name.to_string(),
+                    requested: value.as_f64(),
+                    actual: got.as_f64(),
+                });
             }
         }
         Err(CoreError::Timeout(format!("setting {name}")))
@@ -422,7 +497,13 @@ impl ParamManager {
     pub fn reset_to_defaults(&self) -> Task<CommandOutcome> {
         let conn = self.conn.clone();
         Task::spawn("param-reset", move |ctx| {
-            send_command_long(&conn, ctx, &CommandConfig::default(), MavCmd::MAV_CMD_PREFLIGHT_STORAGE, [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            send_command_long(
+                &conn,
+                ctx,
+                &CommandConfig::default(),
+                MavCmd::MAV_CMD_PREFLIGHT_STORAGE,
+                [2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            )
         })
     }
 
@@ -433,7 +514,11 @@ impl ParamManager {
             .read()
             .params
             .values()
-            .filter_map(|p| p.default.filter(|d| !d.approx_eq(&p.value)).map(|d| (p.name.clone(), d.as_f64())))
+            .filter_map(|p| {
+                p.default
+                    .filter(|d| !d.approx_eq(&p.value))
+                    .map(|d| (p.name.clone(), d.as_f64()))
+            })
             .collect();
         self.set_many(changes)
     }
@@ -446,7 +531,11 @@ impl ParamManager {
     /// Save the current table to a file.
     pub fn save(&self, path: &std::path::Path, format: ParamFileFormat) -> Result<()> {
         let tab = self.table();
-        let (s, c) = self.conn.target().map(|t| (t.sysid, t.compid)).unwrap_or((1, 1));
+        let (s, c) = self
+            .conn
+            .target()
+            .map(|t| (t.sysid, t.compid))
+            .unwrap_or((1, 1));
         let text = match format {
             ParamFileFormat::MissionPlanner => file::write_mp(&tab.to_set()),
             ParamFileFormat::Qgc => file::write_qgc(&tab.to_set(), s, c, &tab.values()),
@@ -481,7 +570,15 @@ fn store(tab: &mut ParamTable, name: String, value: ParamValue, index: u16, coun
             }
         }
         None => {
-            tab.params.insert(name.clone(), Param { name, value, index, default: None });
+            tab.params.insert(
+                name.clone(),
+                Param {
+                    name,
+                    value,
+                    index,
+                    default: None,
+                },
+            );
         }
     }
 }

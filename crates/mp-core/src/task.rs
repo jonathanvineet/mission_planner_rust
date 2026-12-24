@@ -22,7 +22,11 @@ pub struct Progress {
 impl Progress {
     /// Fraction complete in `0.0..=1.0` (0 when the total is unknown).
     pub fn fraction(&self) -> f32 {
-        if self.total == 0 { 0.0 } else { (self.done as f64 / self.total as f64).clamp(0.0, 1.0) as f32 }
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.done as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
     }
 }
 
@@ -37,7 +41,10 @@ impl TaskCtx {
     /// A context not attached to any [`Task`] (for running operations synchronously).
     pub fn detached() -> TaskCtx {
         let (tx, _rx) = crossbeam_channel::unbounded();
-        TaskCtx { cancel: Arc::new(AtomicBool::new(false)), progress: tx }
+        TaskCtx {
+            cancel: Arc::new(AtomicBool::new(false)),
+            progress: tx,
+        }
     }
     /// Has the caller asked to cancel?
     pub fn cancelled(&self) -> bool {
@@ -45,11 +52,19 @@ impl TaskCtx {
     }
     /// `Err(Cancelled)` if cancellation was requested.
     pub fn check(&self) -> Result<()> {
-        if self.cancelled() { Err(CoreError::Cancelled) } else { Ok(()) }
+        if self.cancelled() {
+            Err(CoreError::Cancelled)
+        } else {
+            Ok(())
+        }
     }
     /// Report progress (never blocks; dropped if nobody listens).
     pub fn progress(&self, done: u64, total: u64, message: impl Into<String>) {
-        let _ = self.progress.send(Progress { done, total, message: message.into() });
+        let _ = self.progress.send(Progress {
+            done,
+            total,
+            message: message.into(),
+        });
     }
 }
 
@@ -73,11 +88,16 @@ impl<T: Send + 'static> Task<T> {
         let (rtx, rrx) = crossbeam_channel::bounded(1);
         let (ptx, prx) = crossbeam_channel::unbounded();
         let cancel = Arc::new(AtomicBool::new(false));
-        let ctx = TaskCtx { cancel: cancel.clone(), progress: ptx };
-        let spawned = std::thread::Builder::new().name(format!("mp-core:{name}")).spawn(move || {
-            let r = f(&ctx);
-            let _ = rtx.send(r);
-        });
+        let ctx = TaskCtx {
+            cancel: cancel.clone(),
+            progress: ptx,
+        };
+        let spawned = std::thread::Builder::new()
+            .name(format!("mp-core:{name}"))
+            .spawn(move || {
+                let r = f(&ctx);
+                let _ = rtx.send(r);
+            });
         let task = Task {
             result_rx: rrx,
             progress_rx: prx,
@@ -134,11 +154,15 @@ impl<T: Send + 'static> Task<T> {
             None => match self.result_rx.try_recv() {
                 Ok(r) => Some(r),
                 Err(crossbeam_channel::TryRecvError::Empty) => None,
-                Err(crossbeam_channel::TryRecvError::Disconnected) => Some(Err(CoreError::TaskLost)),
+                Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                    Some(Err(CoreError::TaskLost))
+                }
             },
             Some(d) => match self.result_rx.recv_timeout(d) {
                 Ok(r) => Some(r),
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => Some(Err(CoreError::TaskLost)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                    Some(Err(CoreError::TaskLost))
+                }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => None,
             },
         };
@@ -210,7 +234,11 @@ mod tests {
         let r = Task::ready(Ok(5));
         assert!(r.is_finished());
         assert_eq!(r.poll().unwrap().unwrap(), 5);
-        let p = Progress { done: 0, total: 0, message: String::new() };
+        let p = Progress {
+            done: 0,
+            total: 0,
+            message: String::new(),
+        };
         assert_eq!(p.fraction(), 0.0);
         let ctx = TaskCtx::detached();
         assert!(!ctx.cancelled());

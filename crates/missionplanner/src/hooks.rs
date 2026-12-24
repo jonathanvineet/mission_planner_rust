@@ -43,16 +43,27 @@ impl HookContext<'_> {
 
     /// Queue a toast.
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
-        self.events.push(BackendEvent::Toast { level, text: text.into() });
+        self.events.push(BackendEvent::Toast {
+            level,
+            text: text.into(),
+        });
     }
 
     /// Report the outcome of a command.
     pub fn result(&mut self, what: impl Into<String>, ok: bool, text: impl Into<String>) {
-        self.events.push(BackendEvent::CommandResult { what: what.into(), ok, text: text.into() });
+        self.events.push(BackendEvent::CommandResult {
+            what: what.into(),
+            ok,
+            text: text.into(),
+        });
     }
 
     /// Replace the current link with `transport` (e.g. a simulator's MAVLink endpoint).
-    pub fn attach_transport(&mut self, transport: Arc<dyn MavTransport>, description: impl Into<String>) {
+    pub fn attach_transport(
+        &mut self,
+        transport: Arc<dyn MavTransport>,
+        description: impl Into<String>,
+    ) {
         *self.attach = Some((transport, description.into()));
     }
 
@@ -106,11 +117,19 @@ impl HookSet {
 
     /// All hooks in dispatch order.
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Box<dyn BackendHook>> {
-        self.sim.iter_mut().chain(self.gnss.iter_mut()).chain(self.hw.iter_mut()).chain(self.extra.iter_mut())
+        self.sim
+            .iter_mut()
+            .chain(self.gnss.iter_mut())
+            .chain(self.hw.iter_mut())
+            .chain(self.extra.iter_mut())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Box<dyn BackendHook>> {
-        self.sim.iter().chain(self.gnss.iter()).chain(self.hw.iter()).chain(self.extra.iter())
+        self.sim
+            .iter()
+            .chain(self.gnss.iter())
+            .chain(self.hw.iter())
+            .chain(self.extra.iter())
     }
 }
 
@@ -118,17 +137,50 @@ impl HookSet {
 pub fn owner_of(cmd: &Command) -> Option<&'static str> {
     use Command as C;
     Some(match cmd {
-        C::SimStart(_) | C::SimStop | C::SimScenario(_) | C::SimInject(_) | C::SimSpeed(_) => "simulator",
-        C::ApplyFix(_) | C::RerunChecklist | C::HandTestStart | C::HandTestNext | C::SetFallbackPolicy(_) | C::SetArmPolicy(_) | C::AcknowledgeAlert(_) | C::ClearAlerts => "GNSS-denied assistant",
+        C::SimStart(_) | C::SimStop | C::SimScenario(_) | C::SimInject(_) | C::SimSpeed(_) => {
+            "simulator"
+        }
+        C::ApplyFix(_)
+        | C::RerunChecklist
+        | C::HandTestStart
+        | C::HandTestNext
+        | C::SetFallbackPolicy(_)
+        | C::SetArmPolicy(_)
+        | C::AcknowledgeAlert(_)
+        | C::ClearAlerts => "GNSS-denied assistant",
         C::InstallFirmware(_) => "firmware installer",
-        C::JoystickRefresh | C::JoystickSelect(_) | C::JoystickEnable(_) | C::JoystickSetMapping(_) => "joystick",
-        C::SikLoad | C::SikSave { .. } | C::SikResetDefaults | C::SikUploadFirmware(_) => "SiK radio",
-        C::CanStartBus(_) | C::CanRefreshNodes | C::CanRestartNode(_) | C::CanReadNodeParams(_) | C::CanSetNodeParam { .. } | C::CanUpdateFirmware { .. } => "DroneCAN",
-        C::TrackerConnect(_) | C::TrackerDisconnect | C::TrackerSetMode(_) | C::TrackerSetHomeHere | C::TrackerServoTest { .. } | C::TrackerSetParam { .. } => "antenna tracker",
+        C::JoystickRefresh
+        | C::JoystickSelect(_)
+        | C::JoystickEnable(_)
+        | C::JoystickSetMapping(_) => "joystick",
+        C::SikLoad | C::SikSave { .. } | C::SikResetDefaults | C::SikUploadFirmware(_) => {
+            "SiK radio"
+        }
+        C::CanStartBus(_)
+        | C::CanRefreshNodes
+        | C::CanRestartNode(_)
+        | C::CanReadNodeParams(_)
+        | C::CanSetNodeParam { .. }
+        | C::CanUpdateFirmware { .. } => "DroneCAN",
+        C::TrackerConnect(_)
+        | C::TrackerDisconnect
+        | C::TrackerSetMode(_)
+        | C::TrackerSetHomeHere
+        | C::TrackerServoTest { .. }
+        | C::TrackerSetParam { .. } => "antenna tracker",
         C::RefreshScripts | C::RunScript(_) | C::StopScript(_) => "scripting",
         C::FollowMeStart(_) | C::FollowMeStop => "Follow-Me tool",
-        C::SwarmSetLeader(_) | C::SwarmSetFormation { .. } | C::SwarmFollow(_) | C::SwarmArmAll(_) | C::SwarmSetModeAll(_) | C::SwarmTakeoffAll(_) => "swarm tool",
-        C::GeotagLoad { .. } | C::GeotagEstimateOffset | C::GeotagSetOffset(_) | C::GeotagSetMode(_) | C::GeotagExport(_) => "geotag tool",
+        C::SwarmSetLeader(_)
+        | C::SwarmSetFormation { .. }
+        | C::SwarmFollow(_)
+        | C::SwarmArmAll(_)
+        | C::SwarmSetModeAll(_)
+        | C::SwarmTakeoffAll(_) => "swarm tool",
+        C::GeotagLoad { .. }
+        | C::GeotagEstimateOffset
+        | C::GeotagSetOffset(_)
+        | C::GeotagSetMode(_)
+        | C::GeotagExport(_) => "geotag tool",
         _ => return None,
     })
 }
@@ -160,14 +212,25 @@ mod tests {
 
     #[test]
     fn hook_dispatch_and_context() {
-        let mut set = HookSet { sim: Some(Box::new(Echo { seen: 0 })), ..Default::default() };
+        let mut set = HookSet {
+            sim: Some(Box::new(Echo { seen: 0 })),
+            ..Default::default()
+        };
         assert!(!set.is_empty());
         let (mut events, mut attach, mut disc) = (Vec::new(), None, false);
         for h in set.iter_mut() {
             assert_eq!(h.name(), "echo");
             assert!(!h.handles(&Command::Land));
             assert!(h.handles(&Command::SimStop));
-            let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: &mut events, attach: &mut attach, disconnect: &mut disc };
+            let mut ctx = HookContext {
+                vehicle: None,
+                vehicles: Vec::new(),
+                transport: None,
+                time_s: 0.0,
+                events: &mut events,
+                attach: &mut attach,
+                disconnect: &mut disc,
+            };
             h.handle(Command::SimStop, &mut ctx);
         }
         assert_eq!(events.len(), 2);

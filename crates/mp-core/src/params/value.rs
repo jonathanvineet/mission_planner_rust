@@ -52,7 +52,11 @@ impl ParamValue {
             (MAV_PARAM_TYPE_INT16, ParamEncoding::Bytewise) => ParamValue::I16(bits as u16 as i16),
             (MAV_PARAM_TYPE_UINT32, ParamEncoding::Bytewise) => ParamValue::U32(bits),
             (MAV_PARAM_TYPE_INT32, ParamEncoding::Bytewise) => ParamValue::I32(bits as i32),
-            (other, _) => return Err(CoreError::Protocol(format!("unsupported param type {other:?}"))),
+            (other, _) => {
+                return Err(CoreError::Protocol(format!(
+                    "unsupported param type {other:?}"
+                )));
+            }
         })
     }
 
@@ -149,13 +153,27 @@ mod tests {
 
     #[test]
     fn cast_and_bytewise() {
-        let v = ParamValue::from_wire(3.0, MavParamType::MAV_PARAM_TYPE_INT8, ParamEncoding::Cast).unwrap();
+        let v = ParamValue::from_wire(3.0, MavParamType::MAV_PARAM_TYPE_INT8, ParamEncoding::Cast)
+            .unwrap();
         assert_eq!(v, ParamValue::I8(3));
-        assert_eq!(v.to_wire(ParamEncoding::Cast), (3.0, MavParamType::MAV_PARAM_TYPE_INT8));
+        assert_eq!(
+            v.to_wire(ParamEncoding::Cast),
+            (3.0, MavParamType::MAV_PARAM_TYPE_INT8)
+        );
         let (w, t) = ParamValue::I32(-5).to_wire(ParamEncoding::Bytewise);
         assert_eq!(t, MavParamType::MAV_PARAM_TYPE_INT32);
-        assert_eq!(ParamValue::from_wire(w, t, ParamEncoding::Bytewise).unwrap(), ParamValue::I32(-5));
-        assert!(ParamValue::from_wire(1.0, MavParamType::MAV_PARAM_TYPE_REAL64, ParamEncoding::Cast).is_err());
+        assert_eq!(
+            ParamValue::from_wire(w, t, ParamEncoding::Bytewise).unwrap(),
+            ParamValue::I32(-5)
+        );
+        assert!(
+            ParamValue::from_wire(
+                1.0,
+                MavParamType::MAV_PARAM_TYPE_REAL64,
+                ParamEncoding::Cast
+            )
+            .is_err()
+        );
         assert_eq!(ParamValue::default(), ParamValue::F32(0.0));
     }
 
@@ -172,9 +190,18 @@ mod tests {
         assert_eq!(ParamValue::I32(-7).to_string(), "-7");
         assert_eq!(ParamValue::F32(0.5).to_string(), "0.5");
         assert!(values_match(0.0, 0.0));
-        for v in [ParamValue::U8(1), ParamValue::I8(-1), ParamValue::U16(1), ParamValue::I16(-1), ParamValue::U32(1)] {
+        for v in [
+            ParamValue::U8(1),
+            ParamValue::I8(-1),
+            ParamValue::U16(1),
+            ParamValue::I16(-1),
+            ParamValue::U32(1),
+        ] {
             let (w, t) = v.to_wire(ParamEncoding::Bytewise);
-            assert_eq!(ParamValue::from_wire(w, t, ParamEncoding::Bytewise).unwrap(), v);
+            assert_eq!(
+                ParamValue::from_wire(w, t, ParamEncoding::Bytewise).unwrap(),
+                v
+            );
             let (w, t) = v.to_wire(ParamEncoding::Cast);
             assert_eq!(ParamValue::from_wire(w, t, ParamEncoding::Cast).unwrap(), v);
         }

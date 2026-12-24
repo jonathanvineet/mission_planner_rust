@@ -117,9 +117,15 @@ pub struct EkfStatus {
 impl EkfStatus {
     /// Largest of the reported variances (MP's "EKF" bar).
     pub fn max_variance(&self) -> f32 {
-        [self.velocity_variance, self.pos_horiz_variance, self.pos_vert_variance, self.compass_variance, self.terrain_alt_variance]
-            .into_iter()
-            .fold(0.0, f32::max)
+        [
+            self.velocity_variance,
+            self.pos_horiz_variance,
+            self.pos_vert_variance,
+            self.compass_variance,
+            self.terrain_alt_variance,
+        ]
+        .into_iter()
+        .fold(0.0, f32::max)
     }
     /// Attitude, horizontal velocity, and absolute horizontal position good, not in const-pos mode.
     pub fn healthy(&self) -> bool {
@@ -442,7 +448,11 @@ fn cdeg_to_rad(v: f32) -> f32 {
 
 /// `v / div`, or None for the UINT16_MAX "unknown" marker.
 fn opt_u16(v: u16, div: f32) -> Option<f32> {
-    if v == u16::MAX { None } else { Some(v as f32 / div) }
+    if v == u16::MAX {
+        None
+    } else {
+        Some(v as f32 / div)
+    }
 }
 
 fn quat_to_euler(q: [f32; 4]) -> (f32, f32, f32) {
@@ -466,7 +476,11 @@ fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 impl VehicleState {
     /// Empty state for a system id.
     pub fn new(sysid: u8, compid: u8) -> Self {
-        VehicleState { sysid, compid, ..Default::default() }
+        VehicleState {
+            sysid,
+            compid,
+            ..Default::default()
+        }
     }
 
     /// Horizontal distance from home to the vehicle (m), if both are known.
@@ -507,7 +521,9 @@ impl VehicleState {
                 self.vehicle_type = modes::vehicle_type_from_mav(h.mavtype);
                 self.autopilot = modes::Autopilot::from_mav(h.autopilot);
                 self.firmware = modes::firmware_for(self.autopilot, self.vehicle_type);
-                self.armed = h.base_mode.contains(MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
+                self.armed = h
+                    .base_mode
+                    .contains(MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
                 self.base_mode = h.base_mode.bits();
                 self.system_status = h.system_status as u8;
                 self.mode = FlightMode::from_number(self.vehicle_type, h.custom_mode);
@@ -520,9 +536,21 @@ impl VehicleState {
                     sensors_enabled: s.onboard_control_sensors_enabled.bits(),
                     sensors_health: s.onboard_control_sensors_health.bits(),
                     load: s.load as f32 / 10.0,
-                    voltage: if s.voltage_battery == u16::MAX { 0.0 } else { s.voltage_battery as f32 / 1000.0 },
-                    current: if s.current_battery < 0 { None } else { Some(s.current_battery as f32 / 100.0) },
-                    battery_remaining: if s.battery_remaining < 0 { None } else { Some(s.battery_remaining) },
+                    voltage: if s.voltage_battery == u16::MAX {
+                        0.0
+                    } else {
+                        s.voltage_battery as f32 / 1000.0
+                    },
+                    current: if s.current_battery < 0 {
+                        None
+                    } else {
+                        Some(s.current_battery as f32 / 100.0)
+                    },
+                    battery_remaining: if s.battery_remaining < 0 {
+                        None
+                    } else {
+                        Some(s.battery_remaining)
+                    },
                     drop_rate_comm: s.drop_rate_comm as f32 / 100.0,
                     errors_comm: s.errors_comm,
                 };
@@ -546,12 +574,22 @@ impl VehicleState {
                     vn: g.vx as f32 / 100.0,
                     ve: g.vy as f32 / 100.0,
                     vd: g.vz as f32 / 100.0,
-                    heading: if g.hdg == u16::MAX { None } else { Some(cdeg_to_rad(g.hdg as f32)) },
+                    heading: if g.hdg == u16::MAX {
+                        None
+                    } else {
+                        Some(cdeg_to_rad(g.hdg as f32))
+                    },
                 });
             }
             MavMessage::LOCAL_POSITION_NED(l) => {
-                self.local_position =
-                    Some(LocalNed { north: l.x, east: l.y, down: l.z, vn: l.vx, ve: l.vy, vd: l.vz });
+                self.local_position = Some(LocalNed {
+                    north: l.x,
+                    east: l.y,
+                    down: l.z,
+                    vn: l.vx,
+                    ve: l.vy,
+                    vd: l.vz,
+                });
             }
             MavMessage::GPS_RAW_INT(g) => {
                 self.gps[0] = GpsInfo {
@@ -564,9 +602,21 @@ impl VehicleState {
                     vdop: opt_u16(g.epv, 100.0),
                     ground_speed: opt_u16(g.vel, 100.0).unwrap_or(0.0),
                     course: opt_u16(g.cog, 100.0).unwrap_or(0.0).to_radians(),
-                    h_acc: if g.h_acc == 0 { None } else { Some(g.h_acc as f32 / 1000.0) },
-                    v_acc: if g.v_acc == 0 { None } else { Some(g.v_acc as f32 / 1000.0) },
-                    yaw: if g.yaw == 0 || g.yaw == u16::MAX { None } else { Some(cdeg_to_rad(g.yaw as f32)) },
+                    h_acc: if g.h_acc == 0 {
+                        None
+                    } else {
+                        Some(g.h_acc as f32 / 1000.0)
+                    },
+                    v_acc: if g.v_acc == 0 {
+                        None
+                    } else {
+                        Some(g.v_acc as f32 / 1000.0)
+                    },
+                    yaw: if g.yaw == 0 || g.yaw == u16::MAX {
+                        None
+                    } else {
+                        Some(cdeg_to_rad(g.yaw as f32))
+                    },
                     last_update: Some(now),
                 };
             }
@@ -581,9 +631,21 @@ impl VehicleState {
                     vdop: opt_u16(g.epv, 100.0),
                     ground_speed: opt_u16(g.vel, 100.0).unwrap_or(0.0),
                     course: opt_u16(g.cog, 100.0).unwrap_or(0.0).to_radians(),
-                    h_acc: if g.h_acc == 0 { None } else { Some(g.h_acc as f32 / 1000.0) },
-                    v_acc: if g.v_acc == 0 { None } else { Some(g.v_acc as f32 / 1000.0) },
-                    yaw: if g.yaw == 0 || g.yaw == u16::MAX { None } else { Some(cdeg_to_rad(g.yaw as f32)) },
+                    h_acc: if g.h_acc == 0 {
+                        None
+                    } else {
+                        Some(g.h_acc as f32 / 1000.0)
+                    },
+                    v_acc: if g.v_acc == 0 {
+                        None
+                    } else {
+                        Some(g.v_acc as f32 / 1000.0)
+                    },
+                    yaw: if g.yaw == 0 || g.yaw == u16::MAX {
+                        None
+                    } else {
+                        Some(cdeg_to_rad(g.yaw as f32))
+                    },
                     last_update: Some(now),
                 };
             }
@@ -607,9 +669,24 @@ impl VehicleState {
             }
             MavMessage::RC_CHANNELS(r) => {
                 self.rc_in = [
-                    r.chan1_raw, r.chan2_raw, r.chan3_raw, r.chan4_raw, r.chan5_raw, r.chan6_raw, r.chan7_raw,
-                    r.chan8_raw, r.chan9_raw, r.chan10_raw, r.chan11_raw, r.chan12_raw, r.chan13_raw, r.chan14_raw,
-                    r.chan15_raw, r.chan16_raw, r.chan17_raw, r.chan18_raw,
+                    r.chan1_raw,
+                    r.chan2_raw,
+                    r.chan3_raw,
+                    r.chan4_raw,
+                    r.chan5_raw,
+                    r.chan6_raw,
+                    r.chan7_raw,
+                    r.chan8_raw,
+                    r.chan9_raw,
+                    r.chan10_raw,
+                    r.chan11_raw,
+                    r.chan12_raw,
+                    r.chan13_raw,
+                    r.chan14_raw,
+                    r.chan15_raw,
+                    r.chan16_raw,
+                    r.chan17_raw,
+                    r.chan18_raw,
                 ];
                 for v in self.rc_in.iter_mut() {
                     if *v == u16::MAX {
@@ -621,9 +698,22 @@ impl VehicleState {
             }
             MavMessage::SERVO_OUTPUT_RAW(s) => {
                 let vals = [
-                    s.servo1_raw, s.servo2_raw, s.servo3_raw, s.servo4_raw, s.servo5_raw, s.servo6_raw, s.servo7_raw,
-                    s.servo8_raw, s.servo9_raw, s.servo10_raw, s.servo11_raw, s.servo12_raw, s.servo13_raw,
-                    s.servo14_raw, s.servo15_raw, s.servo16_raw,
+                    s.servo1_raw,
+                    s.servo2_raw,
+                    s.servo3_raw,
+                    s.servo4_raw,
+                    s.servo5_raw,
+                    s.servo6_raw,
+                    s.servo7_raw,
+                    s.servo8_raw,
+                    s.servo9_raw,
+                    s.servo10_raw,
+                    s.servo11_raw,
+                    s.servo12_raw,
+                    s.servo13_raw,
+                    s.servo14_raw,
+                    s.servo15_raw,
+                    s.servo16_raw,
                 ];
                 // port 1 carries channels 9..16 on boards that only send 8 per message
                 if s.port == 0 {
@@ -651,12 +741,36 @@ impl VehicleState {
                     id: b.id,
                     voltage,
                     cells,
-                    current: if b.current_battery < 0 { None } else { Some(b.current_battery as f32 / 100.0) },
-                    consumed_mah: if b.current_consumed < 0 { None } else { Some(b.current_consumed as f32) },
-                    consumed_energy: if b.energy_consumed < 0 { None } else { Some(b.energy_consumed as f32 * 100.0) },
-                    remaining: if b.battery_remaining < 0 { None } else { Some(b.battery_remaining as u8) },
-                    temperature: if b.temperature == i16::MAX { None } else { Some(b.temperature as f32 / 100.0) },
-                    time_remaining: if b.time_remaining <= 0 { None } else { Some(b.time_remaining as u32) },
+                    current: if b.current_battery < 0 {
+                        None
+                    } else {
+                        Some(b.current_battery as f32 / 100.0)
+                    },
+                    consumed_mah: if b.current_consumed < 0 {
+                        None
+                    } else {
+                        Some(b.current_consumed as f32)
+                    },
+                    consumed_energy: if b.energy_consumed < 0 {
+                        None
+                    } else {
+                        Some(b.energy_consumed as f32 * 100.0)
+                    },
+                    remaining: if b.battery_remaining < 0 {
+                        None
+                    } else {
+                        Some(b.battery_remaining as u8)
+                    },
+                    temperature: if b.temperature == i16::MAX {
+                        None
+                    } else {
+                        Some(b.temperature as f32 / 100.0)
+                    },
+                    time_remaining: if b.time_remaining <= 0 {
+                        None
+                    } else {
+                        Some(b.time_remaining as u32)
+                    },
                     charge_state: b.charge_state as u8,
                 };
                 match self.battery.iter_mut().find(|x| x.id == b.id) {
@@ -707,7 +821,11 @@ impl VehicleState {
                 };
             }
             MavMessage::WIND(w) => {
-                self.wind = Some(Wind { direction: w.direction.to_radians(), speed: w.speed, speed_z: w.speed_z });
+                self.wind = Some(Wind {
+                    direction: w.direction.to_radians(),
+                    speed: w.speed,
+                    speed_z: w.speed_z,
+                });
             }
             MavMessage::RANGEFINDER(r) => {
                 self.rangefinder = Some(r.distance);
@@ -727,11 +845,25 @@ impl VehicleState {
                 self.distance_sensors.insert(s.id, info);
             }
             MavMessage::VISION_POSITION_ESTIMATE(v) => {
-                self.update_vision(VisionSource::VisionPositionEstimate, [v.x, v.y, v.z], (v.roll, v.pitch, v.yaw), v.reset_counter, None, now);
+                self.update_vision(
+                    VisionSource::VisionPositionEstimate,
+                    [v.x, v.y, v.z],
+                    (v.roll, v.pitch, v.yaw),
+                    v.reset_counter,
+                    None,
+                    now,
+                );
             }
             MavMessage::ODOMETRY(o) => {
                 let e = quat_to_euler(o.q);
-                self.update_vision(VisionSource::Odometry, [o.x, o.y, o.z], e, o.reset_counter, Some(o.quality), now);
+                self.update_vision(
+                    VisionSource::Odometry,
+                    [o.x, o.y, o.z],
+                    e,
+                    o.reset_counter,
+                    Some(o.quality),
+                    now,
+                );
             }
             MavMessage::OPTICAL_FLOW(f) => {
                 self.optical_flow = Some(OpticalFlowInfo {
@@ -740,7 +872,11 @@ impl VehicleState {
                     flow_x: f.flow_x,
                     flow_y: f.flow_y,
                     quality: f.quality,
-                    ground_distance: if f.ground_distance < 0.0 { None } else { Some(f.ground_distance) },
+                    ground_distance: if f.ground_distance < 0.0 {
+                        None
+                    } else {
+                        Some(f.ground_distance)
+                    },
                 });
             }
             MavMessage::MISSION_CURRENT(m) => {
@@ -759,7 +895,11 @@ impl VehicleState {
                 });
             }
             MavMessage::MEMINFO(m) => {
-                self.free_memory = Some(if m.freemem32 != 0 { m.freemem32 } else { m.freemem as u32 });
+                self.free_memory = Some(if m.freemem32 != 0 {
+                    m.freemem32
+                } else {
+                    m.freemem as u32
+                });
             }
             MavMessage::RADIO_STATUS(r) => {
                 self.radio = Some(RadioStatus {
@@ -805,9 +945,30 @@ impl VehicleState {
                 self.landed_state = e.landed_state as u8;
                 self.vtol_state = e.vtol_state as u8;
             }
-            MavMessage::ESC_TELEMETRY_1_TO_4(e) => self.apply_esc(0, &e.voltage, &e.current, &e.totalcurrent, &e.rpm, &e.temperature),
-            MavMessage::ESC_TELEMETRY_5_TO_8(e) => self.apply_esc(4, &e.voltage, &e.current, &e.totalcurrent, &e.rpm, &e.temperature),
-            MavMessage::ESC_TELEMETRY_9_TO_12(e) => self.apply_esc(8, &e.voltage, &e.current, &e.totalcurrent, &e.rpm, &e.temperature),
+            MavMessage::ESC_TELEMETRY_1_TO_4(e) => self.apply_esc(
+                0,
+                &e.voltage,
+                &e.current,
+                &e.totalcurrent,
+                &e.rpm,
+                &e.temperature,
+            ),
+            MavMessage::ESC_TELEMETRY_5_TO_8(e) => self.apply_esc(
+                4,
+                &e.voltage,
+                &e.current,
+                &e.totalcurrent,
+                &e.rpm,
+                &e.temperature,
+            ),
+            MavMessage::ESC_TELEMETRY_9_TO_12(e) => self.apply_esc(
+                8,
+                &e.voltage,
+                &e.current,
+                &e.totalcurrent,
+                &e.rpm,
+                &e.temperature,
+            ),
             MavMessage::SCALED_PRESSURE(p) => {
                 self.pressure = Some(PressureInfo {
                     abs: p.press_abs * 100.0,
@@ -865,9 +1026,19 @@ impl VehicleState {
         true
     }
 
-    fn apply_esc(&mut self, base: u8, v: &[u16; 4], c: &[u16; 4], tot: &[u16; 4], rpm: &[u16; 4], t: &[u8; 4]) {
+    fn apply_esc(
+        &mut self,
+        base: u8,
+        v: &[u16; 4],
+        c: &[u16; 4],
+        tot: &[u16; 4],
+        rpm: &[u16; 4],
+        t: &[u8; 4],
+    ) {
         for i in 0..4usize {
-            let (Some(&v), Some(&c), Some(&tot), Some(&rpm), Some(&t)) = (v.get(i), c.get(i), tot.get(i), rpm.get(i), t.get(i)) else {
+            let (Some(&v), Some(&c), Some(&tot), Some(&rpm), Some(&t)) =
+                (v.get(i), c.get(i), tot.get(i), rpm.get(i), t.get(i))
+            else {
                 continue;
             };
             if v == 0 && c == 0 && rpm == 0 && t == 0 {
@@ -886,7 +1057,15 @@ impl VehicleState {
         }
     }
 
-    fn update_vision(&mut self, source: VisionSource, p: [f32; 3], e: (f32, f32, f32), reset: u8, q: Option<i8>, now: Instant) {
+    fn update_vision(
+        &mut self,
+        source: VisionSource,
+        p: [f32; 3],
+        e: (f32, f32, f32),
+        reset: u8,
+        q: Option<i8>,
+        now: Instant,
+    ) {
         let mut rate = 0.0;
         if let Some(prev) = self.vision.filter(|v| v.source == source) {
             rate = prev.rate_hz;
@@ -894,7 +1073,11 @@ impl VehicleState {
                 let dt = now.saturating_duration_since(t).as_secs_f32();
                 if dt > 0.0 {
                     let inst = 1.0 / dt;
-                    rate = if rate == 0.0 { inst } else { 0.8 * rate + 0.2 * inst };
+                    rate = if rate == 0.0 {
+                        inst
+                    } else {
+                        0.8 * rate + 0.2 * inst
+                    };
                 }
             }
         }
@@ -926,7 +1109,8 @@ mod tests {
             mavtype: MavType::MAV_TYPE_QUADROTOR,
             autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
             base_mode: if armed {
-                MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED | MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
+                MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
+                    | MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
             } else {
                 MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
             },
@@ -946,7 +1130,10 @@ mod tests {
         assert_eq!(s.mode.name, "LOITER");
         assert_eq!(s.last_heartbeat, Some(now));
         // GCS heartbeat ignored
-        let gcs = MavMessage::HEARTBEAT(HEARTBEAT_DATA { mavtype: MavType::MAV_TYPE_GCS, ..Default::default() });
+        let gcs = MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+            mavtype: MavType::MAV_TYPE_GCS,
+            ..Default::default()
+        });
         assert!(!s.apply(1, &gcs, now));
         assert!(s.armed);
     }
@@ -955,28 +1142,82 @@ mod tests {
     fn positions_and_units() {
         let mut s = VehicleState::new(1, 1);
         let now = Instant::now();
-        s.apply(1, &MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
-            lat: -353632621, lon: 1491652374, alt: 584_000, relative_alt: 10_000, vx: 100, vy: -50, vz: 20, hdg: 9000, ..Default::default()
-        }), now);
+        s.apply(
+            1,
+            &MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
+                lat: -353632621,
+                lon: 1491652374,
+                alt: 584_000,
+                relative_alt: 10_000,
+                vx: 100,
+                vy: -50,
+                vz: 20,
+                hdg: 9000,
+                ..Default::default()
+            }),
+            now,
+        );
         let p = s.position.unwrap();
         assert!((p.lat + 35.3632621).abs() < 1e-9);
         assert_eq!(p.alt_rel, 10.0);
         assert_eq!(p.vn, 1.0);
         assert!((p.heading.unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
-        s.apply(1, &MavMessage::HOME_POSITION(HOME_POSITION_DATA { latitude: -353632621, longitude: 1491652374, altitude: 574_000, ..Default::default() }), now);
+        s.apply(
+            1,
+            &MavMessage::HOME_POSITION(HOME_POSITION_DATA {
+                latitude: -353632621,
+                longitude: 1491652374,
+                altitude: 574_000,
+                ..Default::default()
+            }),
+            now,
+        );
         assert!(s.distance_to_home().unwrap() < 0.01);
-        s.apply(1, &MavMessage::LOCAL_POSITION_NED(LOCAL_POSITION_NED_DATA { x: 1.0, y: 2.0, z: -3.0, ..Default::default() }), now);
+        s.apply(
+            1,
+            &MavMessage::LOCAL_POSITION_NED(LOCAL_POSITION_NED_DATA {
+                x: 1.0,
+                y: 2.0,
+                z: -3.0,
+                ..Default::default()
+            }),
+            now,
+        );
         assert_eq!(s.local_position.unwrap().down, -3.0);
-        s.apply(1, &MavMessage::GPS_RAW_INT(GPS_RAW_INT_DATA {
-            fix_type: GpsFixType::GPS_FIX_TYPE_3D_FIX, satellites_visible: 12, eph: 80, epv: u16::MAX, vel: 250, cog: 18000, ..Default::default()
-        }), now);
+        s.apply(
+            1,
+            &MavMessage::GPS_RAW_INT(GPS_RAW_INT_DATA {
+                fix_type: GpsFixType::GPS_FIX_TYPE_3D_FIX,
+                satellites_visible: 12,
+                eph: 80,
+                epv: u16::MAX,
+                vel: 250,
+                cog: 18000,
+                ..Default::default()
+            }),
+            now,
+        );
         assert!(s.has_3d_fix());
         assert_eq!(s.gps[0].hdop, Some(0.8));
         assert_eq!(s.gps[0].vdop, None);
         assert_eq!(s.gps[0].ground_speed, 2.5);
-        s.apply(1, &MavMessage::GPS2_RAW(GPS2_RAW_DATA { satellites_visible: 7, ..Default::default() }), now);
+        s.apply(
+            1,
+            &MavMessage::GPS2_RAW(GPS2_RAW_DATA {
+                satellites_visible: 7,
+                ..Default::default()
+            }),
+            now,
+        );
         assert_eq!(s.gps[1].satellites, 7);
-        s.apply(1, &MavMessage::GPS_GLOBAL_ORIGIN(GPS_GLOBAL_ORIGIN_DATA { latitude: 10_000_000, ..Default::default() }), now);
+        s.apply(
+            1,
+            &MavMessage::GPS_GLOBAL_ORIGIN(GPS_GLOBAL_ORIGIN_DATA {
+                latitude: 10_000_000,
+                ..Default::default()
+            }),
+            now,
+        );
         assert_eq!(s.gps_origin.unwrap().lat, 1.0);
         let j = s.to_json();
         assert!(j.contains("\"satellites\":12"));
@@ -989,36 +1230,153 @@ mod tests {
         let mut s = VehicleState::new(1, 1);
         let now = Instant::now();
         let msgs = vec![
-            MavMessage::SYS_STATUS(SYS_STATUS_DATA { voltage_battery: 12600, current_battery: 1500, load: 500, battery_remaining: -1, ..Default::default() }),
-            MavMessage::ATTITUDE(ATTITUDE_DATA { roll: 0.1, ..Default::default() }),
-            MavMessage::VFR_HUD(VFR_HUD_DATA { heading: 180, airspeed: 12.0, ..Default::default() }),
-            MavMessage::RC_CHANNELS(RC_CHANNELS_DATA { chan1_raw: 1500, chan18_raw: u16::MAX, chancount: 16, rssi: 255, ..Default::default() }),
-            MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA { servo1_raw: 1100, ..Default::default() }),
-            MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA { servo1_raw: 1900, port: 1, ..Default::default() }),
-            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA { id: 1, voltages: [4000, 4100, 4200, u16::MAX, 0, 0, 0, 0, 0, 0], current_battery: -1, battery_remaining: 50, temperature: i16::MAX, ..Default::default() }),
-            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA { id: 0, voltages: [12000, u16::MAX, 0, 0, 0, 0, 0, 0, 0, 0], current_battery: 250, current_consumed: 100, ..Default::default() }),
-            MavMessage::EKF_STATUS_REPORT(EKF_STATUS_REPORT_DATA { flags: EkfStatusFlags::EKF_ATTITUDE | EkfStatusFlags::EKF_VELOCITY_HORIZ, compass_variance: 0.3, ..Default::default() }),
-            MavMessage::VIBRATION(VIBRATION_DATA { vibration_z: 30.0, clipping_2: 4, ..Default::default() }),
-            MavMessage::NAV_CONTROLLER_OUTPUT(NAV_CONTROLLER_OUTPUT_DATA { wp_dist: 120, nav_bearing: 90, ..Default::default() }),
-            MavMessage::WIND(WIND_DATA { direction: 270.0, speed: 5.0, speed_z: 0.0 }),
-            MavMessage::RANGEFINDER(RANGEFINDER_DATA { distance: 3.5, voltage: 0.0 }),
-            MavMessage::DISTANCE_SENSOR(DISTANCE_SENSOR_DATA { current_distance: 250, orientation: MavSensorOrientation::MAV_SENSOR_ROTATION_PITCH_270, ..Default::default() }),
-            MavMessage::OPTICAL_FLOW(OPTICAL_FLOW_DATA { quality: 200, ground_distance: -1.0, ..Default::default() }),
-            MavMessage::MISSION_CURRENT(MISSION_CURRENT_DATA { seq: 3, total: 10, ..Default::default() }),
+            MavMessage::SYS_STATUS(SYS_STATUS_DATA {
+                voltage_battery: 12600,
+                current_battery: 1500,
+                load: 500,
+                battery_remaining: -1,
+                ..Default::default()
+            }),
+            MavMessage::ATTITUDE(ATTITUDE_DATA {
+                roll: 0.1,
+                ..Default::default()
+            }),
+            MavMessage::VFR_HUD(VFR_HUD_DATA {
+                heading: 180,
+                airspeed: 12.0,
+                ..Default::default()
+            }),
+            MavMessage::RC_CHANNELS(RC_CHANNELS_DATA {
+                chan1_raw: 1500,
+                chan18_raw: u16::MAX,
+                chancount: 16,
+                rssi: 255,
+                ..Default::default()
+            }),
+            MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
+                servo1_raw: 1100,
+                ..Default::default()
+            }),
+            MavMessage::SERVO_OUTPUT_RAW(SERVO_OUTPUT_RAW_DATA {
+                servo1_raw: 1900,
+                port: 1,
+                ..Default::default()
+            }),
+            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA {
+                id: 1,
+                voltages: [4000, 4100, 4200, u16::MAX, 0, 0, 0, 0, 0, 0],
+                current_battery: -1,
+                battery_remaining: 50,
+                temperature: i16::MAX,
+                ..Default::default()
+            }),
+            MavMessage::BATTERY_STATUS(BATTERY_STATUS_DATA {
+                id: 0,
+                voltages: [12000, u16::MAX, 0, 0, 0, 0, 0, 0, 0, 0],
+                current_battery: 250,
+                current_consumed: 100,
+                ..Default::default()
+            }),
+            MavMessage::EKF_STATUS_REPORT(EKF_STATUS_REPORT_DATA {
+                flags: EkfStatusFlags::EKF_ATTITUDE | EkfStatusFlags::EKF_VELOCITY_HORIZ,
+                compass_variance: 0.3,
+                ..Default::default()
+            }),
+            MavMessage::VIBRATION(VIBRATION_DATA {
+                vibration_z: 30.0,
+                clipping_2: 4,
+                ..Default::default()
+            }),
+            MavMessage::NAV_CONTROLLER_OUTPUT(NAV_CONTROLLER_OUTPUT_DATA {
+                wp_dist: 120,
+                nav_bearing: 90,
+                ..Default::default()
+            }),
+            MavMessage::WIND(WIND_DATA {
+                direction: 270.0,
+                speed: 5.0,
+                speed_z: 0.0,
+            }),
+            MavMessage::RANGEFINDER(RANGEFINDER_DATA {
+                distance: 3.5,
+                voltage: 0.0,
+            }),
+            MavMessage::DISTANCE_SENSOR(DISTANCE_SENSOR_DATA {
+                current_distance: 250,
+                orientation: MavSensorOrientation::MAV_SENSOR_ROTATION_PITCH_270,
+                ..Default::default()
+            }),
+            MavMessage::OPTICAL_FLOW(OPTICAL_FLOW_DATA {
+                quality: 200,
+                ground_distance: -1.0,
+                ..Default::default()
+            }),
+            MavMessage::MISSION_CURRENT(MISSION_CURRENT_DATA {
+                seq: 3,
+                total: 10,
+                ..Default::default()
+            }),
             MavMessage::MISSION_ITEM_REACHED(MISSION_ITEM_REACHED_DATA { seq: 2 }),
-            MavMessage::POWER_STATUS(POWER_STATUS_DATA { Vcc: 5100, Vservo: 0, ..Default::default() }),
-            MavMessage::MEMINFO(MEMINFO_DATA { freemem: 1000, freemem32: 0, ..Default::default() }),
-            MavMessage::RADIO_STATUS(RADIO_STATUS_DATA { rssi: 150, ..Default::default() }),
-            MavMessage::TERRAIN_REPORT(TERRAIN_REPORT_DATA { terrain_height: 100.0, ..Default::default() }),
-            MavMessage::AUTOPILOT_VERSION(AUTOPILOT_VERSION_DATA { flight_sw_version: (4 << 24) | (5 << 16) | 255, flight_custom_version: *b"abcdef12", ..Default::default() }),
-            MavMessage::EXTENDED_SYS_STATE(EXTENDED_SYS_STATE_DATA { landed_state: MavLandedState::MAV_LANDED_STATE_IN_AIR, ..Default::default() }),
-            MavMessage::ESC_TELEMETRY_1_TO_4(ESC_TELEMETRY_1_TO_4_DATA { voltage: [1600, 0, 0, 0], rpm: [9000, 0, 0, 0], ..Default::default() }),
-            MavMessage::SCALED_PRESSURE(SCALED_PRESSURE_DATA { press_abs: 1013.25, temperature: 2500, ..Default::default() }),
-            MavMessage::RAW_IMU(RAW_IMU_DATA { zacc: -1000, ..Default::default() }),
-            MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA { compass_id: 0, completion_pct: 40, ..Default::default() }),
-            MavMessage::MAG_CAL_REPORT(MAG_CAL_REPORT_DATA { compass_id: 0, fitness: 5.0, cal_status: MagCalStatus::MAG_CAL_SUCCESS, ..Default::default() }),
-            MavMessage::FENCE_STATUS(FENCE_STATUS_DATA { breach_status: 1, ..Default::default() }),
-            MavMessage::SYSTEM_TIME(SYSTEM_TIME_DATA { time_unix_usec: 1_700_000_000_000_000, ..Default::default() }),
+            MavMessage::POWER_STATUS(POWER_STATUS_DATA {
+                Vcc: 5100,
+                Vservo: 0,
+                ..Default::default()
+            }),
+            MavMessage::MEMINFO(MEMINFO_DATA {
+                freemem: 1000,
+                freemem32: 0,
+                ..Default::default()
+            }),
+            MavMessage::RADIO_STATUS(RADIO_STATUS_DATA {
+                rssi: 150,
+                ..Default::default()
+            }),
+            MavMessage::TERRAIN_REPORT(TERRAIN_REPORT_DATA {
+                terrain_height: 100.0,
+                ..Default::default()
+            }),
+            MavMessage::AUTOPILOT_VERSION(AUTOPILOT_VERSION_DATA {
+                flight_sw_version: (4 << 24) | (5 << 16) | 255,
+                flight_custom_version: *b"abcdef12",
+                ..Default::default()
+            }),
+            MavMessage::EXTENDED_SYS_STATE(EXTENDED_SYS_STATE_DATA {
+                landed_state: MavLandedState::MAV_LANDED_STATE_IN_AIR,
+                ..Default::default()
+            }),
+            MavMessage::ESC_TELEMETRY_1_TO_4(ESC_TELEMETRY_1_TO_4_DATA {
+                voltage: [1600, 0, 0, 0],
+                rpm: [9000, 0, 0, 0],
+                ..Default::default()
+            }),
+            MavMessage::SCALED_PRESSURE(SCALED_PRESSURE_DATA {
+                press_abs: 1013.25,
+                temperature: 2500,
+                ..Default::default()
+            }),
+            MavMessage::RAW_IMU(RAW_IMU_DATA {
+                zacc: -1000,
+                ..Default::default()
+            }),
+            MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA {
+                compass_id: 0,
+                completion_pct: 40,
+                ..Default::default()
+            }),
+            MavMessage::MAG_CAL_REPORT(MAG_CAL_REPORT_DATA {
+                compass_id: 0,
+                fitness: 5.0,
+                cal_status: MagCalStatus::MAG_CAL_SUCCESS,
+                ..Default::default()
+            }),
+            MavMessage::FENCE_STATUS(FENCE_STATUS_DATA {
+                breach_status: 1,
+                ..Default::default()
+            }),
+            MavMessage::SYSTEM_TIME(SYSTEM_TIME_DATA {
+                time_unix_usec: 1_700_000_000_000_000,
+                ..Default::default()
+            }),
         ];
         for m in &msgs {
             assert!(s.apply(1, m, now), "{m:?}");
@@ -1068,7 +1426,10 @@ mod tests {
         assert!((s.pressure.unwrap().abs - 101325.0).abs() < 0.1);
         assert_eq!(s.raw_imu.unwrap().acc[2], -1000);
         assert_eq!(s.mag_cal_progress[&0].completion, 40);
-        assert_eq!(s.mag_cal_report[&0].status, MagCalStatus::MAG_CAL_SUCCESS as u8);
+        assert_eq!(
+            s.mag_cal_report[&0].status,
+            MagCalStatus::MAG_CAL_SUCCESS as u8
+        );
         assert!(s.fence.unwrap().breached);
         assert!(s.time_unix_usec.is_some());
         assert!(s.messages_received >= msgs.len() as u64);
@@ -1079,12 +1440,27 @@ mod tests {
         let mut s = VehicleState::new(1, 1);
         let t0 = Instant::now();
         for i in 0..5 {
-            s.apply(1, &MavMessage::VISION_POSITION_ESTIMATE(VISION_POSITION_ESTIMATE_DATA { x: i as f32, ..Default::default() }), t0 + Duration::from_millis(100 * i));
+            s.apply(
+                1,
+                &MavMessage::VISION_POSITION_ESTIMATE(VISION_POSITION_ESTIMATE_DATA {
+                    x: i as f32,
+                    ..Default::default()
+                }),
+                t0 + Duration::from_millis(100 * i),
+            );
         }
         let v = s.vision.unwrap();
         assert_eq!(v.source, VisionSource::VisionPositionEstimate);
         assert!((v.rate_hz - 10.0).abs() < 0.5, "{}", v.rate_hz);
-        s.apply(1, &MavMessage::ODOMETRY(ODOMETRY_DATA { q: [1.0, 0.0, 0.0, 0.0], quality: 80, ..Default::default() }), t0);
+        s.apply(
+            1,
+            &MavMessage::ODOMETRY(ODOMETRY_DATA {
+                q: [1.0, 0.0, 0.0, 0.0],
+                quality: 80,
+                ..Default::default()
+            }),
+            t0,
+        );
         let v = s.vision.unwrap();
         assert_eq!(v.source, VisionSource::Odometry);
         assert_eq!(v.quality, Some(80));
@@ -1095,7 +1471,13 @@ mod tests {
     fn status_text_bounded() {
         let mut s = VehicleState::new(1, 1);
         for i in 0..(STATUS_TEXT_CAPACITY + 5) {
-            s.push_status_text(StatusText { sysid: 1, compid: 1, severity: 6, text: i.to_string(), received: None });
+            s.push_status_text(StatusText {
+                sysid: 1,
+                compid: 1,
+                severity: 6,
+                text: i.to_string(),
+                received: None,
+            });
         }
         assert_eq!(s.status_text.len(), STATUS_TEXT_CAPACITY);
         assert_eq!(s.status_text.front().unwrap().text, "5");

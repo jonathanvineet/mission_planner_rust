@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, TryRecvError};
 use mp_app::backend::{
-    BackendSnapshot, Command, FollowMeConfig, FollowMeStatus, Formation, GeoPoint, GeotagMatch, GeotagRow, GeotagStatus, NmeaOutStatus, NmeaOutput, NmeaSource, SwarmStatus, SwarmVehicle,
+    BackendSnapshot, Command, FollowMeConfig, FollowMeStatus, Formation, GeoPoint, GeotagMatch,
+    GeotagRow, GeotagStatus, NmeaOutStatus, NmeaOutput, NmeaSource, SwarmStatus, SwarmVehicle,
     ToastLevel,
 };
 use mp_core::Vehicle;
@@ -85,12 +86,14 @@ fn spawn_nmea_writer(target: &NmeaOutput) -> Result<NmeaOutRun, String> {
             if port.is_empty() {
                 return Err("choose the output serial port".into());
             }
-            let mut p = mp_hw::port::open_serial(&port, baud, Duration::from_millis(200)).map_err(|e| format!("{port}: {e}"))?;
+            let mut p = mp_hw::port::open_serial(&port, baud, Duration::from_millis(200))
+                .map_err(|e| format!("{port}: {e}"))?;
             Box::new(move |b: &[u8]| std::io::Write::write_all(&mut p, b))
         }
         NmeaOutput::Udp { host, port } => {
             let sock = std::net::UdpSocket::bind(("0.0.0.0", 0)).map_err(|e| e.to_string())?;
-            sock.connect((host.as_str(), port)).map_err(|e| format!("{host}:{port}: {e}"))?;
+            sock.connect((host.as_str(), port))
+                .map_err(|e| format!("{host}:{port}: {e}"))?;
             Box::new(move |b: &[u8]| sock.send(b).map(|_| ()))
         }
     };
@@ -106,7 +109,14 @@ fn spawn_nmea_writer(target: &NmeaOutput) -> Result<NmeaOutRun, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(NmeaOutRun { tx, stop, target: target.clone(), sent: 0, error, last: None })
+    Ok(NmeaOutRun {
+        tx,
+        stop,
+        target: target.clone(),
+        sent: 0,
+        error,
+        last: None,
+    })
 }
 
 /// NMEA sentences for the vehicle state (None without a position).
@@ -136,7 +146,13 @@ pub struct ToolsHook {
 
 impl ToolsHook {
     pub fn new() -> Self {
-        ToolsHook { swarm: SwarmStatus { spacing_m: 10.0, ..Default::default() }, ..Default::default() }
+        ToolsHook {
+            swarm: SwarmStatus {
+                spacing_m: 10.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -156,11 +172,28 @@ impl ToolsHook {
                 return;
             }
         };
-        let core = mp_core::followme::FollowMeConfig { rate_hz: cfg.rate_hz, alt_rel_m: cfg.alt_m, offset_north_m: f64::from(cfg.offset_n_m), offset_east_m: f64::from(cfg.offset_e_m) };
+        let core = mp_core::followme::FollowMeConfig {
+            rate_hz: cfg.rate_hz,
+            alt_rel_m: cfg.alt_m,
+            offset_north_m: f64::from(cfg.offset_n_m),
+            offset_east_m: f64::from(cfg.offset_e_m),
+        };
         // ArduPilot only follows guided targets in Guided mode
         drop(v.commands().set_mode("Guided"));
-        self.follow = Some(FollowRun { fm: FollowMe::new(core), rx, stop: rx_stop, config: cfg.clone(), bytes: 0, sent: 0, error: None });
-        ctx.result("Follow-Me", true, format!("following {}", cfg.source.describe()));
+        self.follow = Some(FollowRun {
+            fm: FollowMe::new(core),
+            rx,
+            stop: rx_stop,
+            config: cfg.clone(),
+            bytes: 0,
+            sent: 0,
+            error: None,
+        });
+        ctx.result(
+            "Follow-Me",
+            true,
+            format!("following {}", cfg.source.describe()),
+        );
     }
 
     fn follow_tick(&mut self, ctx: &mut HookContext<'_>) {
@@ -181,7 +214,11 @@ impl ToolsHook {
             }
         }
         if let Some(t) = run.fm.poll(now) {
-            match ctx.vehicle.as_ref().map(|v| v.commands().guided_goto(t.lat, t.lon, t.alt_rel_m)) {
+            match ctx
+                .vehicle
+                .as_ref()
+                .map(|v| v.commands().guided_goto(t.lat, t.lon, t.alt_rel_m))
+            {
                 Some(Ok(())) => {
                     run.sent += 1;
                     run.error = None;
@@ -200,14 +237,28 @@ impl ToolsHook {
     }
 
     fn nmea_out_tick(&mut self, ctx: &mut HookContext<'_>) {
-        let Some(run) = &mut self.nmea_out else { return };
+        let Some(run) = &mut self.nmea_out else {
+            return;
+        };
         let now = Instant::now();
-        if run.last.is_some_and(|t| now.duration_since(t) < NMEA_OUT_PERIOD) {
+        if run
+            .last
+            .is_some_and(|t| now.duration_since(t) < NMEA_OUT_PERIOD)
+        {
             return;
         }
         run.last = Some(now);
-        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        let Some(burst) = ctx.vehicle.as_ref().and_then(|v| nmea_burst(&v.state(), unix)) else { return };
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let Some(burst) = ctx
+            .vehicle
+            .as_ref()
+            .and_then(|v| nmea_burst(&v.state(), unix))
+        else {
+            return;
+        };
         let lines = burst.matches('\n').count() as u64;
         match run.tx.try_send(burst.into_bytes()) {
             Ok(()) => run.sent += lines,
@@ -222,18 +273,33 @@ impl ToolsHook {
 
     fn nmea_out_status(&self) -> NmeaOutStatus {
         match &self.nmea_out {
-            Some(r) => NmeaOutStatus { active: true, target: Some(r.target.clone()), sentences_sent: r.sent, error: r.error.lock().clone() },
+            Some(r) => NmeaOutStatus {
+                active: true,
+                target: Some(r.target.clone()),
+                sentences_sent: r.sent,
+                error: r.error.lock().clone(),
+            },
             None => self.nmea_out_last.clone(),
         }
     }
 
     fn follow_status(&self) -> FollowMeStatus {
-        let Some(r) = &self.follow else { return self.follow_last.clone() };
+        let Some(r) = &self.follow else {
+            return self.follow_last.clone();
+        };
         FollowMeStatus {
             active: true,
             config: r.config.clone(),
-            gcs: r.fm.gcs_fix().map(|f| GeoPoint { lat: f.lat, lon: f.lon, alt: f.alt_msl.unwrap_or(0.0) }),
-            target: r.fm.last_target().map(|t| GeoPoint { lat: t.lat, lon: t.lon, alt: f64::from(t.alt_rel_m) }),
+            gcs: r.fm.gcs_fix().map(|f| GeoPoint {
+                lat: f.lat,
+                lon: f.lon,
+                alt: f.alt_msl.unwrap_or(0.0),
+            }),
+            target: r.fm.last_target().map(|t| GeoPoint {
+                lat: t.lat,
+                lon: t.lon,
+                alt: f64::from(t.alt_rel_m),
+            }),
             sentences: r.bytes / 70,
             targets_sent: r.sent,
             error: r.error.clone(),
@@ -244,30 +310,48 @@ impl ToolsHook {
     // swarm
 
     fn swarm_of(vehicles: &[Arc<Vehicle>]) -> Swarm {
-        Swarm::from_commands(vehicles.iter().filter_map(|v| v.target().map(|t| (t.sysid, v.commands().clone()))))
+        Swarm::from_commands(
+            vehicles
+                .iter()
+                .filter_map(|v| v.target().map(|t| (t.sysid, v.commands().clone()))),
+        )
     }
 
-    fn swarm_job(&mut self, what: &str, vehicles: &[Arc<Vehicle>], ctx: &mut HookContext<'_>, f: impl FnOnce(&Swarm) -> Vec<(u8, Result<mp_core::CommandOutcome, mp_core::CoreError>)> + Send + 'static) {
+    fn swarm_job(
+        &mut self,
+        what: &str,
+        vehicles: &[Arc<Vehicle>],
+        ctx: &mut HookContext<'_>,
+        f: impl FnOnce(&Swarm) -> Vec<(u8, Result<mp_core::CommandOutcome, mp_core::CoreError>)>
+        + Send
+        + 'static,
+    ) {
         if vehicles.is_empty() {
             ctx.result(what, false, "no vehicles connected");
             return;
         }
         let swarm = Self::swarm_of(vehicles);
         let (tx, rx) = crossbeam_channel::bounded(1);
-        let spawned = std::thread::Builder::new().name("mp:swarm-cmd".into()).spawn(move || {
-            let r = f(&swarm)
-                .into_iter()
-                .map(|(s, r)| {
-                    let r = match r {
-                        Ok(o) if o.result == mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED => Ok(()),
-                        Ok(o) => Err(crate::convert::mav_result_text(o.result)),
-                        Err(e) => Err(crate::convert::err_text(&e)),
-                    };
-                    (s, r)
-                })
-                .collect();
-            let _ = tx.send(r);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:swarm-cmd".into())
+            .spawn(move || {
+                let r = f(&swarm)
+                    .into_iter()
+                    .map(|(s, r)| {
+                        let r = match r {
+                            Ok(o)
+                                if o.result == mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED =>
+                            {
+                                Ok(())
+                            }
+                            Ok(o) => Err(crate::convert::mav_result_text(o.result)),
+                            Err(e) => Err(crate::convert::err_text(&e)),
+                        };
+                        (s, r)
+                    })
+                    .collect();
+                let _ = tx.send(r);
+            });
         match spawned {
             Ok(_) => self.swarm_jobs.push((what.to_string(), rx)),
             Err(e) => ctx.result(what, false, e.to_string()),
@@ -280,12 +364,21 @@ impl ToolsHook {
         for (what, rx) in jobs {
             match rx.try_recv() {
                 Ok(results) => {
-                    let failed: Vec<String> = results.iter().filter_map(|(s, r)| r.as_ref().err().map(|e| format!("#{s}: {e}"))).collect();
-                    let text = if failed.is_empty() { format!("{} vehicles OK", results.len()) } else { failed.join(", ") };
+                    let failed: Vec<String> = results
+                        .iter()
+                        .filter_map(|(s, r)| r.as_ref().err().map(|e| format!("#{s}: {e}")))
+                        .collect();
+                    let text = if failed.is_empty() {
+                        format!("{} vehicles OK", results.len())
+                    } else {
+                        failed.join(", ")
+                    };
                     ctx.result(what, failed.is_empty(), text);
                 }
                 Err(TryRecvError::Empty) => self.swarm_jobs.push((what, rx)),
-                Err(TryRecvError::Disconnected) => ctx.result(what, false, "swarm command thread ended"),
+                Err(TryRecvError::Disconnected) => {
+                    ctx.result(what, false, "swarm command thread ended")
+                }
             }
         }
         // vehicle table
@@ -295,8 +388,29 @@ impl ToolsHook {
             .iter()
             .map(|v| {
                 let st = v.state();
-                let s = crate::convert::vehicle_snapshot(&st, crate::convert::SessionExtras::default(), now);
-                let slot_error_m = self.slot_targets.get(&s.sysid).filter(|_| self.swarm.following).map(|(lat, lon)| mp_geo::geodesy::haversine_distance(mp_geo::Lla { lat: s.lat, lon: s.lon, alt: 0.0 }, mp_geo::Lla { lat: *lat, lon: *lon, alt: 0.0 }) as f32);
+                let s = crate::convert::vehicle_snapshot(
+                    &st,
+                    crate::convert::SessionExtras::default(),
+                    now,
+                );
+                let slot_error_m = self
+                    .slot_targets
+                    .get(&s.sysid)
+                    .filter(|_| self.swarm.following)
+                    .map(|(lat, lon)| {
+                        mp_geo::geodesy::haversine_distance(
+                            mp_geo::Lla {
+                                lat: s.lat,
+                                lon: s.lon,
+                                alt: 0.0,
+                            },
+                            mp_geo::Lla {
+                                lat: *lat,
+                                lon: *lon,
+                                alt: 0.0,
+                            },
+                        ) as f32
+                    });
                 SwarmVehicle {
                     sysid: s.sysid,
                     vehicle_type: s.vehicle_type,
@@ -314,17 +428,40 @@ impl ToolsHook {
             .collect();
         list.sort_by_key(|v| v.sysid);
         self.swarm.vehicles = list;
-        if self.swarm.leader.is_some_and(|l| !self.swarm.vehicles.iter().any(|v| v.sysid == l)) && !self.swarm.vehicles.is_empty() {
+        if self
+            .swarm
+            .leader
+            .is_some_and(|l| !self.swarm.vehicles.iter().any(|v| v.sysid == l))
+            && !self.swarm.vehicles.is_empty()
+        {
             self.swarm.following = false;
         }
         // leader-follower step
-        if !self.swarm.following || self.last_follow_step.is_some_and(|t| now.duration_since(t) < FOLLOW_PERIOD) {
+        if !self.swarm.following
+            || self
+                .last_follow_step
+                .is_some_and(|t| now.duration_since(t) < FOLLOW_PERIOD)
+        {
             return;
         }
         self.last_follow_step = Some(now);
-        let Some(leader_id) = self.swarm.leader else { return };
-        let Some(leader) = ctx.vehicles.iter().find(|v| v.target().is_some_and(|t| t.sysid == leader_id)) else { return };
-        let followers: Vec<u8> = self.swarm.vehicles.iter().map(|v| v.sysid).filter(|s| *s != leader_id).collect();
+        let Some(leader_id) = self.swarm.leader else {
+            return;
+        };
+        let Some(leader) = ctx
+            .vehicles
+            .iter()
+            .find(|v| v.target().is_some_and(|t| t.sysid == leader_id))
+        else {
+            return;
+        };
+        let followers: Vec<u8> = self
+            .swarm
+            .vehicles
+            .iter()
+            .map(|v| v.sysid)
+            .filter(|s| *s != leader_id)
+            .collect();
         let offsets = slot_offsets(self.swarm.formation, &followers, self.swarm.spacing_m);
         let swarm = Self::swarm_of(&ctx.vehicles);
         match swarm.follow_leader_step(&leader.state(), &offsets) {
@@ -347,9 +484,11 @@ impl ToolsHook {
         }
         let (tx, rx) = crossbeam_channel::bounded(1);
         let (l2, f2) = (PathBuf::from(&log), PathBuf::from(&folder));
-        let spawned = std::thread::Builder::new().name("mp:geotag-load".into()).spawn(move || {
-            let _ = tx.send(load_geotag_data(&l2, &f2));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:geotag-load".into())
+            .spawn(move || {
+                let _ = tx.send(load_geotag_data(&l2, &f2));
+            });
         match spawned {
             Ok(_) => {
                 self.geotag.busy = true;
@@ -366,8 +505,17 @@ impl ToolsHook {
         let d = &self.geo_data;
         self.geo_tags = match self.geotag.mode {
             GeotagMatch::Sequential => geotag::match_cam(&d.photos, &d.cams, MatchMode::Sequential),
-            GeotagMatch::ByTime => geotag::match_cam(&d.photos, &d.cams, MatchMode::ByTime { offset: self.geotag.offset_s, tolerance: TIME_TOLERANCE_S }),
-            GeotagMatch::ByTrack => geotag::geotag_by_track(&d.photos, &d.track, self.geotag.offset_s),
+            GeotagMatch::ByTime => geotag::match_cam(
+                &d.photos,
+                &d.cams,
+                MatchMode::ByTime {
+                    offset: self.geotag.offset_s,
+                    tolerance: TIME_TOLERANCE_S,
+                },
+            ),
+            GeotagMatch::ByTrack => {
+                geotag::geotag_by_track(&d.photos, &d.track, self.geotag.offset_s)
+            }
         };
         self.geotag.rows = geotag_rows(&d.photos, &self.geo_tags);
         self.geotag.cam_events = d.cams.len();
@@ -379,9 +527,15 @@ impl ToolsHook {
         match rx.try_recv() {
             Ok(Ok(d)) => {
                 self.geo_data = d;
-                self.geotag.estimated_offset_s = geotag::estimate_offset(&self.geo_data.photos, &self.geo_data.cams);
+                self.geotag.estimated_offset_s =
+                    geotag::estimate_offset(&self.geo_data.photos, &self.geo_data.cams);
                 self.geotag_recompute();
-                let text = format!("{} photos, {} CAM events, {} GPS samples", self.geotag.photos, self.geotag.cam_events, self.geo_data.track.len());
+                let text = format!(
+                    "{} photos, {} CAM events, {} GPS samples",
+                    self.geotag.photos,
+                    self.geotag.cam_events,
+                    self.geo_data.track.len()
+                );
                 ctx.result("Geotag", true, text);
             }
             Ok(Err(e)) => ctx.result("Geotag", false, e),
@@ -399,12 +553,20 @@ impl ToolsHook {
         }
         let mut path = PathBuf::from(&dest);
         if dest.is_empty() {
-            path = self.geotag.folder.as_ref().map(PathBuf::from).unwrap_or_default();
+            path = self
+                .geotag
+                .folder
+                .as_ref()
+                .map(PathBuf::from)
+                .unwrap_or_default();
         }
         if path.is_dir() || dest.is_empty() {
             path = path.join("location.txt");
         }
-        let text = format!("#name latitude/Y longitude/X height/Z yaw\n{}", geotag::to_location_txt(&self.geo_tags));
+        let text = format!(
+            "#name latitude/Y longitude/X height/Z yaw\n{}",
+            geotag::to_location_txt(&self.geo_tags)
+        );
         match std::fs::write(&path, text) {
             Ok(()) => {
                 let p = path.display().to_string();
@@ -427,8 +589,16 @@ pub fn formation_shape(f: Formation) -> FormationShape {
 }
 
 /// Followers (sorted sysids) → formation slot per sysid.
-pub fn slot_offsets(f: Formation, followers: &[u8], spacing_m: f32) -> BTreeMap<u8, FormationOffset> {
-    let spacing = if spacing_m.is_finite() && spacing_m > 0.5 { f64::from(spacing_m) } else { 10.0 };
+pub fn slot_offsets(
+    f: Formation,
+    followers: &[u8],
+    spacing_m: f32,
+) -> BTreeMap<u8, FormationOffset> {
+    let spacing = if spacing_m.is_finite() && spacing_m > 0.5 {
+        f64::from(spacing_m)
+    } else {
+        10.0
+    };
     let offs = mp_core::swarm::formation_offsets(formation_shape(f), followers.len(), spacing);
     followers.iter().copied().zip(offs).collect()
 }
@@ -450,7 +620,11 @@ pub fn geotag_rows(photos: &[Photo], tags: &[GeoTag]) -> Vec<GeotagRow> {
                 pitch_deg: t.pitch as f32,
                 roll_deg: t.roll as f32,
             },
-            None => GeotagRow { file: p.name.clone(), photo_time_s: p.time, ..Default::default() },
+            None => GeotagRow {
+                file: p.name.clone(),
+                photo_time_s: p.time,
+                ..Default::default()
+            },
         })
         .collect();
     rows.sort_by(|a, b| a.photo_time_s.total_cmp(&b.photo_time_s));
@@ -465,13 +639,22 @@ pub fn load_geotag_data(log: &Path, folder: &Path) -> Result<GeotagData, String>
     if photos.is_empty() {
         return Err(format!("no JPEG photos in {}", folder.display()));
     }
-    Ok(GeotagData { cams, track, photos })
+    Ok(GeotagData {
+        cams,
+        track,
+        photos,
+    })
 }
 
 fn table_rows(t: &mp_logs::MessageTable) -> Vec<BTreeMap<String, f64>> {
     (0..t.len())
         .map(|i| {
-            let mut m: BTreeMap<String, f64> = t.format.columns.iter().filter_map(|c| t.num(c).and_then(|v| v.get(i)).map(|v| (c.clone(), *v))).collect();
+            let mut m: BTreeMap<String, f64> = t
+                .format
+                .columns
+                .iter()
+                .filter_map(|c| t.num(c).and_then(|v| v.get(i)).map(|v| (c.clone(), *v)))
+                .collect();
             if let Some(us) = t.time_us.get(i) {
                 m.entry("TimeUS".into()).or_insert(*us as f64);
             }
@@ -486,7 +669,11 @@ pub fn log_cams_and_track(data: &mp_logs::LogData) -> (Vec<CamEvent>, Vec<TrackS
     let mut boot_unix = None;
     let mut track = Vec::new();
     for g in &gps {
-        let (Some(wk), Some(ms), Some(lat), Some(lon)) = (g.get("GWk"), g.get("GMS"), g.get("Lat"), g.get("Lng")) else { continue };
+        let (Some(wk), Some(ms), Some(lat), Some(lon)) =
+            (g.get("GWk"), g.get("GMS"), g.get("Lat"), g.get("Lng"))
+        else {
+            continue;
+        };
         if *wk <= 0.0 || (*lat == 0.0 && *lon == 0.0) {
             continue;
         }
@@ -494,7 +681,13 @@ pub fn log_cams_and_track(data: &mp_logs::LogData) -> (Vec<CamEvent>, Vec<TrackS
         if boot_unix.is_none() {
             boot_unix = g.get("TimeUS").map(|us| t - us / 1e6);
         }
-        track.push(TrackSample { time: t, lat: *lat, lon: *lon, alt_msl: g.get("Alt").copied().unwrap_or(0.0), yaw: g.get("GCrs").copied().unwrap_or(0.0) });
+        track.push(TrackSample {
+            time: t,
+            lat: *lat,
+            lon: *lon,
+            alt_msl: g.get("Alt").copied().unwrap_or(0.0),
+            yaw: g.get("GCrs").copied().unwrap_or(0.0),
+        });
     }
     let mut msgs: Vec<(&str, BTreeMap<String, f64>)> = Vec::new();
     for name in ["CAM", "TRIG"] {
@@ -512,7 +705,10 @@ pub fn photos_in(folder: &Path) -> Result<Vec<Photo>, String> {
     let mut out = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
-        let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let ext = p
+            .extension()
+            .map(|x| x.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
         if ext != "jpg" && ext != "jpeg" {
             continue;
         }
@@ -521,10 +717,17 @@ pub fn photos_in(folder: &Path) -> Result<Vec<Photo>, String> {
             let _ = f.take(256 * 1024).read_to_end(&mut head);
         }
         let time = exif_datetime_original(&head).or_else(|| {
-            e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64())
+            e.metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
         });
         if let Some(time) = time {
-            out.push(Photo { name: e.file_name().to_string_lossy().to_string(), time });
+            out.push(Photo {
+                name: e.file_name().to_string_lossy().to_string(),
+                time,
+            });
         }
     }
     out.sort_by(|a, b| a.time.total_cmp(&b.time));
@@ -561,38 +764,78 @@ fn parse_tiff_datetime(t: &[u8]) -> Option<f64> {
         b"MM" => false,
         _ => return None,
     };
-    let u16_at = |o: usize| t.get(o..o + 2).map(|b| if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
-    let u32_at = |o: usize| t.get(o..o + 4).map(|b| if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) });
+    let u16_at = |o: usize| {
+        t.get(o..o + 2).map(|b| {
+            if le {
+                u16::from_le_bytes([b[0], b[1]])
+            } else {
+                u16::from_be_bytes([b[0], b[1]])
+            }
+        })
+    };
+    let u32_at = |o: usize| {
+        t.get(o..o + 4).map(|b| {
+            if le {
+                u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+            } else {
+                u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+            }
+        })
+    };
     // (tag → value offset) of one IFD
     let ifd = |off: usize| -> Vec<(u16, u32, u32)> {
         let n = u16_at(off).unwrap_or(0) as usize;
-        (0..n.min(512)).filter_map(|k| {
-            let e = off + 2 + k * 12;
-            Some((u16_at(e)?, u32_at(e + 4)?, u32_at(e + 8)?))
-        }).collect()
+        (0..n.min(512))
+            .filter_map(|k| {
+                let e = off + 2 + k * 12;
+                Some((u16_at(e)?, u32_at(e + 4)?, u32_at(e + 8)?))
+            })
+            .collect()
     };
     let ascii = |count: u32, off: u32| -> Option<String> {
         let (o, n) = (off as usize, count as usize);
-        t.get(o..o + n).map(|b| b.iter().take_while(|c| **c != 0).map(|c| *c as char).collect())
+        t.get(o..o + n).map(|b| {
+            b.iter()
+                .take_while(|c| **c != 0)
+                .map(|c| *c as char)
+                .collect()
+        })
     };
     let ifd0 = ifd(u32_at(4)? as usize);
     let mut stamp = None;
     if let Some((_, _, sub)) = ifd0.iter().find(|(tag, _, _)| *tag == 0x8769) {
-        stamp = ifd(*sub as usize).iter().find(|(tag, _, _)| *tag == 0x9003).and_then(|(_, c, o)| ascii(*c, *o));
+        stamp = ifd(*sub as usize)
+            .iter()
+            .find(|(tag, _, _)| *tag == 0x9003)
+            .and_then(|(_, c, o)| ascii(*c, *o));
     }
-    let s = stamp.or_else(|| ifd0.iter().find(|(tag, _, _)| *tag == 0x0132).and_then(|(_, c, o)| ascii(*c, *o)))?;
+    let s = stamp.or_else(|| {
+        ifd0.iter()
+            .find(|(tag, _, _)| *tag == 0x0132)
+            .and_then(|(_, c, o)| ascii(*c, *o))
+    })?;
     parse_exif_stamp(&s)
 }
 
 /// `YYYY:MM:DD HH:MM:SS` → unix seconds (UTC).
 pub fn parse_exif_stamp(s: &str) -> Option<f64> {
-    let n: Vec<i64> = s.split([':', ' ']).filter(|x| !x.is_empty()).map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
-    let [y, mo, d, h, mi, se] = n.get(..6)? else { return None };
+    let n: Vec<i64> = s
+        .split([':', ' '])
+        .filter(|x| !x.is_empty())
+        .map(|x| x.trim().parse().ok())
+        .collect::<Option<_>>()?;
+    let [y, mo, d, h, mi, se] = n.get(..6)? else {
+        return None;
+    };
     if !(1..=12).contains(mo) || !(1..=31).contains(d) || *y < 1970 {
         return None;
     }
     // days from civil (Howard Hinnant)
-    let (y2, m2) = if *mo <= 2 { (y - 1, mo + 9) } else { (*y, mo - 3) };
+    let (y2, m2) = if *mo <= 2 {
+        (y - 1, mo + 9)
+    } else {
+        (*y, mo - 3)
+    };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
     let doy = (153 * m2 + 2) / 5 + d - 1;
@@ -609,36 +852,45 @@ fn spawn_nmea_reader(src: &NmeaSource, stop: Arc<AtomicBool>) -> Result<Receiver
             if port.is_empty() {
                 return Err("choose the GPS serial port".into());
             }
-            let mut p = mp_hw::port::open_serial(&port, baud, Duration::from_millis(200)).map_err(|e| format!("{port}: {e}"))?;
-            std::thread::Builder::new().name("mp:nmea-serial".into()).spawn(move || {
-                let mut buf = [0u8; 512];
-                while !stop.load(Ordering::Relaxed) {
-                    match p.read(&mut buf) {
-                        Ok(0) => {}
-                        Ok(n) => {
+            let mut p = mp_hw::port::open_serial(&port, baud, Duration::from_millis(200))
+                .map_err(|e| format!("{port}: {e}"))?;
+            std::thread::Builder::new()
+                .name("mp:nmea-serial".into())
+                .spawn(move || {
+                    let mut buf = [0u8; 512];
+                    while !stop.load(Ordering::Relaxed) {
+                        match p.read(&mut buf) {
+                            Ok(0) => {}
+                            Ok(n) => {
+                                if tx.send(buf[..n].to_vec()).is_err() {
+                                    return;
+                                }
+                            }
+                            Err(e)
+                                if e.kind() == std::io::ErrorKind::TimedOut
+                                    || e.kind() == std::io::ErrorKind::WouldBlock => {}
+                            Err(_) => return,
+                        }
+                    }
+                })
+        }
+        NmeaSource::Udp { port } => {
+            let sock = std::net::UdpSocket::bind(("0.0.0.0", port))
+                .map_err(|e| format!("UDP {port}: {e}"))?;
+            sock.set_read_timeout(Some(Duration::from_millis(200)))
+                .map_err(|e| e.to_string())?;
+            std::thread::Builder::new()
+                .name("mp:nmea-udp".into())
+                .spawn(move || {
+                    let mut buf = [0u8; 2048];
+                    while !stop.load(Ordering::Relaxed) {
+                        if let Ok((n, _)) = sock.recv_from(&mut buf) {
                             if tx.send(buf[..n].to_vec()).is_err() {
                                 return;
                             }
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::TimedOut || e.kind() == std::io::ErrorKind::WouldBlock => {}
-                        Err(_) => return,
                     }
-                }
-            })
-        }
-        NmeaSource::Udp { port } => {
-            let sock = std::net::UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!("UDP {port}: {e}"))?;
-            sock.set_read_timeout(Some(Duration::from_millis(200))).map_err(|e| e.to_string())?;
-            std::thread::Builder::new().name("mp:nmea-udp".into()).spawn(move || {
-                let mut buf = [0u8; 2048];
-                while !stop.load(Ordering::Relaxed) {
-                    if let Ok((n, _)) = sock.recv_from(&mut buf) {
-                        if tx.send(buf[..n].to_vec()).is_err() {
-                            return;
-                        }
-                    }
-                }
-            })
+                })
         }
     };
     spawned.map(|_| rx).map_err(|e| e.to_string())
@@ -687,7 +939,10 @@ impl BackendHook for ToolsHook {
                 self.swarm.leader = Some(s);
                 self.slot_targets.clear();
             }
-            C::SwarmSetFormation { formation, spacing_m } => {
+            C::SwarmSetFormation {
+                formation,
+                spacing_m,
+            } => {
                 self.swarm.formation = formation;
                 self.swarm.spacing_m = spacing_m;
                 self.slot_targets.clear();
@@ -700,7 +955,10 @@ impl BackendHook for ToolsHook {
                 if on {
                     // followers fly guided targets
                     let leader = self.swarm.leader;
-                    for v in vehicles.iter().filter(|v| v.target().map(|t| t.sysid) != leader) {
+                    for v in vehicles
+                        .iter()
+                        .filter(|v| v.target().map(|t| t.sysid) != leader)
+                    {
                         drop(v.commands().set_mode("Guided"));
                     }
                 }
@@ -709,33 +967,48 @@ impl BackendHook for ToolsHook {
             }
             C::SwarmArmAll(arm) => {
                 let what = if arm { "Arm all" } else { "Disarm all" };
-                self.swarm_job(what, &vehicles, ctx, move |s| if arm { s.arm_all(false, Duration::from_secs(5)) } else { s.disarm_all(false, Duration::from_secs(5)) });
+                self.swarm_job(what, &vehicles, ctx, move |s| {
+                    if arm {
+                        s.arm_all(false, Duration::from_secs(5))
+                    } else {
+                        s.disarm_all(false, Duration::from_secs(5))
+                    }
+                });
             }
             C::SwarmSetModeAll(mode) => {
-                let vt = vehicles.first().map(|v| crate::convert::app_vehicle_type(v.state().vehicle_type)).unwrap_or_default();
+                let vt = vehicles
+                    .first()
+                    .map(|v| crate::convert::app_vehicle_type(v.state().vehicle_type))
+                    .unwrap_or_default();
                 let Some(n) = crate::convert::mode_number(vt, &mode) else {
                     ctx.result("Set mode all", false, format!("unknown mode {mode}"));
                     return;
                 };
-                self.swarm_job("Set mode all", &vehicles, ctx, move |s| s.set_mode_all(n, Duration::from_secs(5)));
+                self.swarm_job("Set mode all", &vehicles, ctx, move |s| {
+                    s.set_mode_all(n, Duration::from_secs(5))
+                });
             }
             C::SwarmTakeoffAll(alt) => {
                 if !(alt.is_finite() && alt > 0.0) {
                     ctx.result("Takeoff all", false, "invalid altitude");
                     return;
                 }
-                self.swarm_job("Takeoff all", &vehicles, ctx, move |s| s.takeoff_all(alt, Duration::from_secs(5)));
+                self.swarm_job("Takeoff all", &vehicles, ctx, move |s| {
+                    s.takeoff_all(alt, Duration::from_secs(5))
+                });
             }
             C::GeotagLoad { log, folder } => self.geotag_load(log, folder, ctx),
-            C::GeotagEstimateOffset => match geotag::estimate_offset(&self.geo_data.photos, &self.geo_data.cams) {
-                Some(o) => {
-                    self.geotag.estimated_offset_s = Some(o);
-                    self.geotag.offset_s = o;
-                    self.geotag_recompute();
-                    ctx.result("Geotag offset", true, format!("{o:.1} s"));
+            C::GeotagEstimateOffset => {
+                match geotag::estimate_offset(&self.geo_data.photos, &self.geo_data.cams) {
+                    Some(o) => {
+                        self.geotag.estimated_offset_s = Some(o);
+                        self.geotag.offset_s = o;
+                        self.geotag_recompute();
+                        ctx.result("Geotag offset", true, format!("{o:.1} s"));
+                    }
+                    None => ctx.result("Geotag offset", false, "need photos and CAM events"),
                 }
-                None => ctx.result("Geotag offset", false, "need photos and CAM events"),
-            },
+            }
             C::GeotagSetOffset(o) => {
                 if o.is_finite() {
                     self.geotag.offset_s = o;
@@ -752,10 +1025,19 @@ impl BackendHook for ToolsHook {
                 match spawn_nmea_writer(&target) {
                     Ok(run) => {
                         self.nmea_out = Some(run);
-                        ctx.result("NMEA output", true, format!("sending to {}", target.describe()));
+                        ctx.result(
+                            "NMEA output",
+                            true,
+                            format!("sending to {}", target.describe()),
+                        );
                     }
                     Err(e) => {
-                        self.nmea_out_last = NmeaOutStatus { active: false, target: Some(target), sentences_sent: 0, error: Some(e.clone()) };
+                        self.nmea_out_last = NmeaOutStatus {
+                            active: false,
+                            target: Some(target),
+                            sentences_sent: 0,
+                            error: Some(e.clone()),
+                        };
                         ctx.result("NMEA output", false, e);
                     }
                 }
@@ -805,7 +1087,10 @@ mod tests {
     #[test]
     fn exif_parsing() {
         assert_eq!(parse_exif_stamp("1970:01:01 00:00:10"), Some(10.0));
-        assert_eq!(parse_exif_stamp("2024:03:01 12:00:00"), Some(1_709_294_400.0));
+        assert_eq!(
+            parse_exif_stamp("2024:03:01 12:00:00"),
+            Some(1_709_294_400.0)
+        );
         assert_eq!(parse_exif_stamp("garbage"), None);
         assert_eq!(parse_exif_stamp("2024:13:01 00:00:00"), None);
         // minimal JPEG: SOI, APP1 Exif with IFD0 → ExifIFD → DateTimeOriginal (little-endian)
@@ -847,17 +1132,49 @@ mod tests {
         for f in Formation::ALL {
             let _ = formation_shape(f);
         }
-        let photos = vec![Photo { name: "b.jpg".into(), time: 20.0 }, Photo { name: "a.jpg".into(), time: 10.0 }];
-        let tags = vec![GeoTag { photo: "a.jpg".into(), lat: 1.0, lon: 2.0, alt_msl: 3.0, alt_rel: None, roll: 0.0, pitch: 0.0, yaw: 90.0, cam_index: Some(0), time_error: 0.0 }];
+        let photos = vec![
+            Photo {
+                name: "b.jpg".into(),
+                time: 20.0,
+            },
+            Photo {
+                name: "a.jpg".into(),
+                time: 10.0,
+            },
+        ];
+        let tags = vec![GeoTag {
+            photo: "a.jpg".into(),
+            lat: 1.0,
+            lon: 2.0,
+            alt_msl: 3.0,
+            alt_rel: None,
+            roll: 0.0,
+            pitch: 0.0,
+            yaw: 90.0,
+            cam_index: Some(0),
+            time_error: 0.0,
+        }];
         let rows = geotag_rows(&photos, &tags);
         assert_eq!(rows[0].file, "a.jpg");
         assert!(rows[0].matched && !rows[1].matched);
         assert_eq!(rows[0].yaw_deg, 90.0);
     }
 
-    fn run(h: &mut ToolsHook, ev: &mut Vec<mp_app::backend::BackendEvent>, f: impl FnOnce(&mut ToolsHook, &mut HookContext<'_>)) {
+    fn run(
+        h: &mut ToolsHook,
+        ev: &mut Vec<mp_app::backend::BackendEvent>,
+        f: impl FnOnce(&mut ToolsHook, &mut HookContext<'_>),
+    ) {
         let (mut at, mut dc) = (None, false);
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         f(h, &mut ctx);
     }
 
@@ -876,11 +1193,31 @@ mod tests {
             assert!(h.handles(&c));
             run(&mut h, &mut ev, |h, ctx| h.handle(c.clone(), ctx));
         }
-        assert_eq!(ev.iter().filter(|e| matches!(e, mp_app::backend::BackendEvent::CommandResult { ok: false, .. })).count(), 6);
+        assert_eq!(
+            ev.iter()
+                .filter(|e| matches!(
+                    e,
+                    mp_app::backend::BackendEvent::CommandResult { ok: false, .. }
+                ))
+                .count(),
+            6
+        );
         assert!(!h.handles(&Command::Land));
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::SwarmSetFormation { formation: Formation::Vee, spacing_m: 7.0 }, ctx));
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::SwarmSetLeader(1), ctx));
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::FollowMeStop, ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::SwarmSetFormation {
+                    formation: Formation::Vee,
+                    spacing_m: 7.0,
+                },
+                ctx,
+            )
+        });
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::SwarmSetLeader(1), ctx)
+        });
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::FollowMeStop, ctx)
+        });
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
         assert_eq!(snap.swarm.formation, Formation::Vee);
@@ -889,32 +1226,72 @@ mod tests {
 
         // geotag: in-memory data, sequential + by-time matching and export
         h.geo_data = GeotagData {
-            cams: (0..3).map(|i| CamEvent { time: 1000.0 + f64::from(i) * 5.0, lat: 10.0 + f64::from(i), lon: 20.0, alt_msl: 100.0, alt_rel: None, roll: 0.0, pitch: 0.0, yaw: 0.0 }).collect(),
+            cams: (0..3)
+                .map(|i| CamEvent {
+                    time: 1000.0 + f64::from(i) * 5.0,
+                    lat: 10.0 + f64::from(i),
+                    lon: 20.0,
+                    alt_msl: 100.0,
+                    alt_rel: None,
+                    roll: 0.0,
+                    pitch: 0.0,
+                    yaw: 0.0,
+                })
+                .collect(),
             track: Vec::new(),
-            photos: (0..3).map(|i| Photo { name: format!("p{i}.jpg"), time: 900.0 + f64::from(i) * 5.0 }).collect(),
+            photos: (0..3)
+                .map(|i| Photo {
+                    name: format!("p{i}.jpg"),
+                    time: 900.0 + f64::from(i) * 5.0,
+                })
+                .collect(),
         };
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagEstimateOffset, ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::GeotagEstimateOffset, ctx)
+        });
         assert_eq!(h.geotag.offset_s, 100.0);
         assert_eq!(h.geotag.rows.iter().filter(|r| r.matched).count(), 3);
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagSetMode(GeotagMatch::ByTime), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::GeotagSetMode(GeotagMatch::ByTime), ctx)
+        });
         assert_eq!(h.geotag.rows.iter().filter(|r| r.matched).count(), 3);
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagSetOffset(0.0), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::GeotagSetOffset(0.0), ctx)
+        });
         assert_eq!(h.geotag.rows.iter().filter(|r| r.matched).count(), 0);
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagSetOffset(100.0), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::GeotagSetOffset(100.0), ctx)
+        });
         let dir = std::env::temp_dir().join(format!("mp-geotag-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagExport(dir.to_string_lossy().to_string()), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::GeotagExport(dir.to_string_lossy().to_string()),
+                ctx,
+            )
+        });
         let txt = std::fs::read_to_string(dir.join("location.txt")).unwrap();
         assert_eq!(txt.lines().count(), 4, "{txt}");
         // loading a missing log fails cleanly on the loader thread
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::GeotagLoad { log: "/nonexistent.bin".into(), folder: dir.to_string_lossy().to_string() }, ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::GeotagLoad {
+                    log: "/nonexistent.bin".into(),
+                    folder: dir.to_string_lossy().to_string(),
+                },
+                ctx,
+            )
+        });
         let t0 = Instant::now();
         while h.geo_rx.is_some() && t0.elapsed() < Duration::from_secs(10) {
             run(&mut h, &mut ev, |h, ctx| h.tick(ctx));
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(!h.geotag.busy);
-        assert!(matches!(ev.last(), Some(mp_app::backend::BackendEvent::CommandResult { ok: false, .. })));
+        assert!(matches!(
+            ev.last(),
+            Some(mp_app::backend::BackendEvent::CommandResult { ok: false, .. })
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(photos_in(Path::new("/nonexistent-dir")).is_err());
     }

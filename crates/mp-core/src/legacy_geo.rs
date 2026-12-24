@@ -13,14 +13,17 @@ use std::time::Duration;
 
 use crossbeam_channel::Receiver;
 use mavlink::dialects::ardupilotmega::{
-    FENCE_FETCH_POINT_DATA, FENCE_POINT_DATA, MavMessage, MavProtocolCapability, RALLY_FETCH_POINT_DATA, RALLY_POINT_DATA, RallyFlags,
+    FENCE_FETCH_POINT_DATA, FENCE_POINT_DATA, MavMessage, MavProtocolCapability,
+    RALLY_FETCH_POINT_DATA, RALLY_POINT_DATA, RallyFlags,
 };
 use mp_mavlink::Frame;
 use serde::{Deserialize, Serialize};
 
 use crate::conn::{Conn, Target, wait_for};
 use crate::error::{CoreError, Result};
-use crate::fence::{FenceShape, RallyPoint, fence_to_items, items_to_fence, items_to_rally, rally_to_items};
+use crate::fence::{
+    FenceShape, RallyPoint, fence_to_items, items_to_fence, items_to_rally, rally_to_items,
+};
 use crate::mission::{MissionManager, MissionType};
 use crate::params::{ParamManager, ParamValue};
 use crate::state::AutopilotVersionInfo;
@@ -39,7 +42,9 @@ pub enum GeoProtocol {
 /// `MAV_PROTOCOL_CAPABILITY_MISSION_FENCE` / `_RALLY` bit decides; when the vehicle reports no capabilities
 /// at all, firmware ≥ 4.0 means mission items. No AUTOPILOT_VERSION ⇒ legacy (as MP with zero capabilities).
 pub fn select_geo_protocol(info: Option<&AutopilotVersionInfo>, kind: MissionType) -> GeoProtocol {
-    let Some(info) = info else { return GeoProtocol::Legacy };
+    let Some(info) = info else {
+        return GeoProtocol::Legacy;
+    };
     let bit = match kind {
         MissionType::Rally => MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_RALLY.bits(),
         _ => MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_FENCE.bits(),
@@ -64,7 +69,11 @@ pub struct LegacyGeoConfig {
 
 impl Default for LegacyGeoConfig {
     fn default() -> Self {
-        LegacyGeoConfig { timeout: Duration::from_millis(700), retries: 3, verify_tolerance_m: 5.0 }
+        LegacyGeoConfig {
+            timeout: Duration::from_millis(700),
+            retries: 3,
+            verify_tolerance_m: 5.0,
+        }
     }
 }
 
@@ -102,41 +111,81 @@ impl LegacyGeo {
     }
 
     fn set_param(&self, ctx: &TaskCtx, cur: ParamValue, name: &str, v: f64) -> Result<()> {
-        self.params.set_blocking(ctx, name, cur.with_value(v)).map(|_| ())
+        self.params
+            .set_blocking(ctx, name, cur.with_value(v))
+            .map(|_| ())
     }
 
     fn for_us(&self, f: &Frame, t: Target) -> bool {
         f.header.system_id == t.sysid as u32
     }
 
-    fn fetch_fence(&self, ctx: &TaskCtx, rx: &Receiver<Frame>, t: Target, idx: u8) -> Result<(f32, f32, u8)> {
+    fn fetch_fence(
+        &self,
+        ctx: &TaskCtx,
+        rx: &Receiver<Frame>,
+        t: Target,
+        idx: u8,
+    ) -> Result<(f32, f32, u8)> {
         let gcs = self.conn.gcs_sysid();
         for _ in 0..=self.cfg.retries {
-            self.conn.send(&MavMessage::FENCE_FETCH_POINT(FENCE_FETCH_POINT_DATA { target_system: t.sysid, target_component: t.compid, idx }))?;
+            self.conn
+                .send(&MavMessage::FENCE_FETCH_POINT(FENCE_FETCH_POINT_DATA {
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    idx,
+                }))?;
             let r = wait_for(rx, ctx, self.cfg.timeout, |f| match &f.msg {
-                MavMessage::FENCE_POINT(d) if self.for_us(f, t) && d.idx == idx && (d.target_system == gcs || d.target_system == 0) => Some((d.lat, d.lng, d.count)),
+                MavMessage::FENCE_POINT(d)
+                    if self.for_us(f, t)
+                        && d.idx == idx
+                        && (d.target_system == gcs || d.target_system == 0) =>
+                {
+                    Some((d.lat, d.lng, d.count))
+                }
                 _ => None,
             })?;
             if let Some(r) = r {
                 return Ok(r);
             }
         }
-        Err(CoreError::Timeout(format!("Timeout on read - getFencePoint {idx}")))
+        Err(CoreError::Timeout(format!(
+            "Timeout on read - getFencePoint {idx}"
+        )))
     }
 
-    fn fetch_rally(&self, ctx: &TaskCtx, rx: &Receiver<Frame>, t: Target, idx: u8) -> Result<RALLY_POINT_DATA> {
+    fn fetch_rally(
+        &self,
+        ctx: &TaskCtx,
+        rx: &Receiver<Frame>,
+        t: Target,
+        idx: u8,
+    ) -> Result<RALLY_POINT_DATA> {
         let gcs = self.conn.gcs_sysid();
         for _ in 0..=self.cfg.retries {
-            self.conn.send(&MavMessage::RALLY_FETCH_POINT(RALLY_FETCH_POINT_DATA { target_system: t.sysid, target_component: t.compid, idx }))?;
+            self.conn
+                .send(&MavMessage::RALLY_FETCH_POINT(RALLY_FETCH_POINT_DATA {
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    idx,
+                }))?;
             let r = wait_for(rx, ctx, self.cfg.timeout, |f| match &f.msg {
-                MavMessage::RALLY_POINT(d) if self.for_us(f, t) && d.idx == idx && (d.target_system == gcs || d.target_system == 0) => Some(d.clone()),
+                MavMessage::RALLY_POINT(d)
+                    if self.for_us(f, t)
+                        && d.idx == idx
+                        && (d.target_system == gcs || d.target_system == 0) =>
+                {
+                    Some(d.clone())
+                }
                 _ => None,
             })?;
             if let Some(r) = r {
                 return Ok(r);
             }
         }
-        Err(CoreError::Timeout(format!("Timeout on read - getRallyPoint {idx}")))
+        Err(CoreError::Timeout(format!(
+            "Timeout on read - getRallyPoint {idx}"
+        )))
     }
 
     /// Raw fence points `(lat, lng)` 0..FENCE_TOTAL (blocking).
@@ -160,7 +209,12 @@ impl LegacyGeo {
     }
 
     /// Upload a return point + polygon (≥ 3 vertices) (blocking).
-    pub fn upload_fence_blocking(&self, ctx: &TaskCtx, ret: (f64, f64), polygon: &[(f64, f64)]) -> Result<()> {
+    pub fn upload_fence_blocking(
+        &self,
+        ctx: &TaskCtx,
+        ret: (f64, f64),
+        polygon: &[(f64, f64)],
+    ) -> Result<()> {
         let pts = shapes_to_points(ret, polygon)?;
         let t = self.conn.require_target()?;
         let (action_v, action) = self.total(ctx, "FENCE_ACTION")?;
@@ -171,18 +225,39 @@ impl LegacyGeo {
             let rx = self.conn.subscribe();
             let count = pts.len() as u8;
             for (i, (lat, lng)) in pts.iter().enumerate() {
-                let msg = MavMessage::FENCE_POINT(FENCE_POINT_DATA { lat: *lat as f32, lng: *lng as f32, target_system: t.sysid, target_component: t.compid, idx: i as u8, count });
+                let msg = MavMessage::FENCE_POINT(FENCE_POINT_DATA {
+                    lat: *lat as f32,
+                    lng: *lng as f32,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    idx: i as u8,
+                    count,
+                });
                 let mut ok = false;
                 for _ in 0..3 {
                     self.conn.send(&msg)?;
                     let (rl, rn, _) = self.fetch_fence(ctx, &rx, t, i as u8)?;
-                    if mp_geo::geodesy::haversine_distance(mp_geo::Lla { lat: *lat, lon: *lng, alt: 0.0 }, mp_geo::Lla { lat: rl as f64, lon: rn as f64, alt: 0.0 }) < self.cfg.verify_tolerance_m {
+                    if mp_geo::geodesy::haversine_distance(
+                        mp_geo::Lla {
+                            lat: *lat,
+                            lon: *lng,
+                            alt: 0.0,
+                        },
+                        mp_geo::Lla {
+                            lat: rl as f64,
+                            lon: rn as f64,
+                            alt: 0.0,
+                        },
+                    ) < self.cfg.verify_tolerance_m
+                    {
                         ok = true;
                         break;
                     }
                 }
                 if !ok {
-                    return Err(CoreError::Protocol("Could not verify GeoFence Point".into()));
+                    return Err(CoreError::Protocol(
+                        "Could not verify GeoFence Point".into(),
+                    ));
                 }
                 ctx.progress(i as u64 + 1, pts.len() as u64, format!("Fence point {i}"));
             }
@@ -200,8 +275,15 @@ impl LegacyGeo {
         for s in shapes {
             match s {
                 FenceShape::ReturnPoint { lat, lon, .. } => ret = Some((*lat, *lon)),
-                FenceShape::Polygon { inclusion: true, points } if poly.is_none() => poly = Some(points.clone()),
-                other => return Err(CoreError::InvalidArgument(format!("legacy fence cannot store {other:?}"))),
+                FenceShape::Polygon {
+                    inclusion: true,
+                    points,
+                } if poly.is_none() => poly = Some(points.clone()),
+                other => {
+                    return Err(CoreError::InvalidArgument(format!(
+                        "legacy fence cannot store {other:?}"
+                    )));
+                }
             }
         }
         let ret = ret.ok_or_else(|| CoreError::InvalidArgument("No return location set".into()))?;
@@ -218,14 +300,23 @@ impl LegacyGeo {
         let mut out = Vec::with_capacity(total);
         for i in 0..total {
             let p = self.fetch_rally(ctx, &rx, t, i as u8)?;
-            out.push(RallyPoint { lat: p.lat as f64 / 1e7, lon: p.lng as f64 / 1e7, alt: p.alt as f32 });
+            out.push(RallyPoint {
+                lat: p.lat as f64 / 1e7,
+                lon: p.lng as f64 / 1e7,
+                alt: p.alt as f32,
+            });
             ctx.progress(i as u64 + 1, total as u64, format!("Rally point {i}"));
         }
         Ok(out)
     }
 
     /// Upload rally points (sets RALLY_TOTAL, writes each point and reads it back) (blocking).
-    pub fn upload_rally_blocking(&self, ctx: &TaskCtx, points: &[RallyPoint], extra: RallyExtra) -> Result<()> {
+    pub fn upload_rally_blocking(
+        &self,
+        ctx: &TaskCtx,
+        points: &[RallyPoint],
+        extra: RallyExtra,
+    ) -> Result<()> {
         if points.len() > 255 {
             return Err(CoreError::InvalidArgument("too many rally points".into()));
         }
@@ -257,9 +348,15 @@ impl LegacyGeo {
                 }
             }
             if !ok {
-                return Err(CoreError::Protocol(format!("Could not verify rally point {i}")));
+                return Err(CoreError::Protocol(format!(
+                    "Could not verify rally point {i}"
+                )));
             }
-            ctx.progress(i as u64 + 1, points.len() as u64, format!("Rally point {i}"));
+            ctx.progress(
+                i as u64 + 1,
+                points.len() as u64,
+                format!("Rally point {i}"),
+            );
         }
         Ok(())
     }
@@ -267,25 +364,33 @@ impl LegacyGeo {
     /// Task wrapper.
     pub fn download_fence(&self) -> Task<Vec<FenceShape>> {
         let me = self.clone();
-        Task::spawn("legacy-fence-download", move |ctx| me.download_fence_blocking(ctx))
+        Task::spawn("legacy-fence-download", move |ctx| {
+            me.download_fence_blocking(ctx)
+        })
     }
 
     /// Task wrapper.
     pub fn upload_fence(&self, shapes: Vec<FenceShape>) -> Task<()> {
         let me = self.clone();
-        Task::spawn("legacy-fence-upload", move |ctx| me.upload_fence_shapes_blocking(ctx, &shapes))
+        Task::spawn("legacy-fence-upload", move |ctx| {
+            me.upload_fence_shapes_blocking(ctx, &shapes)
+        })
     }
 
     /// Task wrapper.
     pub fn download_rally(&self) -> Task<Vec<RallyPoint>> {
         let me = self.clone();
-        Task::spawn("legacy-rally-download", move |ctx| me.download_rally_blocking(ctx))
+        Task::spawn("legacy-rally-download", move |ctx| {
+            me.download_rally_blocking(ctx)
+        })
     }
 
     /// Task wrapper.
     pub fn upload_rally(&self, points: Vec<RallyPoint>, extra: RallyExtra) -> Task<()> {
         let me = self.clone();
-        Task::spawn("legacy-rally-upload", move |ctx| me.upload_rally_blocking(ctx, &points, extra))
+        Task::spawn("legacy-rally-upload", move |ctx| {
+            me.upload_rally_blocking(ctx, &points, extra)
+        })
     }
 }
 
@@ -303,14 +408,23 @@ fn rally_flags(f: u8) -> RallyFlags {
 /// Legacy fence point list → shapes (index 0 return point, closing point dropped).
 pub fn points_to_shapes(pts: &[(f64, f64)]) -> Vec<FenceShape> {
     let mut out = Vec::new();
-    let Some(&(rlat, rlon)) = pts.first() else { return out };
-    out.push(FenceShape::ReturnPoint { lat: rlat, lon: rlon, alt: 0.0 });
+    let Some(&(rlat, rlon)) = pts.first() else {
+        return out;
+    };
+    out.push(FenceShape::ReturnPoint {
+        lat: rlat,
+        lon: rlon,
+        alt: 0.0,
+    });
     let mut poly: Vec<(f64, f64)> = pts.iter().skip(1).copied().collect();
     if poly.len() > 1 && poly.first() == poly.last() {
         poly.pop();
     }
     if poly.len() >= 3 {
-        out.push(FenceShape::Polygon { inclusion: true, points: poly });
+        out.push(FenceShape::Polygon {
+            inclusion: true,
+            points: poly,
+        });
     }
     out
 }
@@ -322,7 +436,9 @@ pub fn shapes_to_points(ret: (f64, f64), polygon: &[(f64, f64)]) -> Result<Vec<(
         poly.pop();
     }
     if poly.len() < 3 {
-        return Err(CoreError::InvalidArgument("fence polygon needs at least 3 points".into()));
+        return Err(CoreError::InvalidArgument(
+            "fence polygon needs at least 3 points".into(),
+        ));
     }
     if poly.len() + 2 > 255 {
         return Err(CoreError::InvalidArgument("too many fence points".into()));
@@ -347,34 +463,65 @@ impl GeoTransfer {
     }
 
     /// Download the fence with `proto`.
-    pub fn download_fence_blocking(&self, ctx: &TaskCtx, proto: GeoProtocol) -> Result<Vec<FenceShape>> {
+    pub fn download_fence_blocking(
+        &self,
+        ctx: &TaskCtx,
+        proto: GeoProtocol,
+    ) -> Result<Vec<FenceShape>> {
         match proto {
-            GeoProtocol::MissionItems => items_to_fence(&self.mission.download_blocking(ctx, MissionType::Fence)?),
+            GeoProtocol::MissionItems => {
+                items_to_fence(&self.mission.download_blocking(ctx, MissionType::Fence)?)
+            }
             GeoProtocol::Legacy => self.legacy.download_fence_blocking(ctx),
         }
     }
 
     /// Upload the fence with `proto`.
-    pub fn upload_fence_blocking(&self, ctx: &TaskCtx, proto: GeoProtocol, shapes: &[FenceShape]) -> Result<()> {
+    pub fn upload_fence_blocking(
+        &self,
+        ctx: &TaskCtx,
+        proto: GeoProtocol,
+        shapes: &[FenceShape],
+    ) -> Result<()> {
         match proto {
-            GeoProtocol::MissionItems => self.mission.upload_blocking(ctx, MissionType::Fence, fence_to_items(shapes)?),
+            GeoProtocol::MissionItems => {
+                self.mission
+                    .upload_blocking(ctx, MissionType::Fence, fence_to_items(shapes)?)
+            }
             GeoProtocol::Legacy => self.legacy.upload_fence_shapes_blocking(ctx, shapes),
         }
     }
 
     /// Download rally points with `proto`.
-    pub fn download_rally_blocking(&self, ctx: &TaskCtx, proto: GeoProtocol) -> Result<Vec<RallyPoint>> {
+    pub fn download_rally_blocking(
+        &self,
+        ctx: &TaskCtx,
+        proto: GeoProtocol,
+    ) -> Result<Vec<RallyPoint>> {
         match proto {
-            GeoProtocol::MissionItems => Ok(items_to_rally(&self.mission.download_blocking(ctx, MissionType::Rally)?)),
+            GeoProtocol::MissionItems => Ok(items_to_rally(
+                &self.mission.download_blocking(ctx, MissionType::Rally)?,
+            )),
             GeoProtocol::Legacy => self.legacy.download_rally_blocking(ctx),
         }
     }
 
     /// Upload rally points with `proto`.
-    pub fn upload_rally_blocking(&self, ctx: &TaskCtx, proto: GeoProtocol, points: &[RallyPoint]) -> Result<()> {
+    pub fn upload_rally_blocking(
+        &self,
+        ctx: &TaskCtx,
+        proto: GeoProtocol,
+        points: &[RallyPoint],
+    ) -> Result<()> {
         match proto {
-            GeoProtocol::MissionItems => self.mission.upload_blocking(ctx, MissionType::Rally, rally_to_items(points)),
-            GeoProtocol::Legacy => self.legacy.upload_rally_blocking(ctx, points, RallyExtra::default()),
+            GeoProtocol::MissionItems => {
+                self.mission
+                    .upload_blocking(ctx, MissionType::Rally, rally_to_items(points))
+            }
+            GeoProtocol::Legacy => {
+                self.legacy
+                    .upload_rally_blocking(ctx, points, RallyExtra::default())
+            }
         }
     }
 }
@@ -388,25 +535,52 @@ mod tests {
 
     fn fast_params(conn: &Conn) -> ParamManager {
         let p = ParamManager::new(conn.clone());
-        p.set_config(crate::params::ParamConfig { ack_timeout: Duration::from_millis(200), retries: 10, ..Default::default() });
+        p.set_config(crate::params::ParamConfig {
+            ack_timeout: Duration::from_millis(200),
+            retries: 10,
+            ..Default::default()
+        });
         p
     }
 
     fn legacy(conn: &Conn) -> LegacyGeo {
-        LegacyGeo::with_config(conn.clone(), fast_params(conn), LegacyGeoConfig { timeout: Duration::from_millis(150), retries: 10, verify_tolerance_m: 5.0 })
+        LegacyGeo::with_config(
+            conn.clone(),
+            fast_params(conn),
+            LegacyGeoConfig {
+                timeout: Duration::from_millis(150),
+                retries: 10,
+                verify_tolerance_m: 5.0,
+            },
+        )
     }
 
     #[test]
     fn protocol_selection() {
         let mut info = AutopilotVersionInfo::default();
-        assert_eq!(select_geo_protocol(None, MissionType::Fence), GeoProtocol::Legacy);
+        assert_eq!(
+            select_geo_protocol(None, MissionType::Fence),
+            GeoProtocol::Legacy
+        );
         info.flight_sw_version = 3 << 24 | 6 << 16;
-        assert_eq!(select_geo_protocol(Some(&info), MissionType::Fence), GeoProtocol::Legacy);
+        assert_eq!(
+            select_geo_protocol(Some(&info), MissionType::Fence),
+            GeoProtocol::Legacy
+        );
         info.flight_sw_version = 4 << 24;
-        assert_eq!(select_geo_protocol(Some(&info), MissionType::Rally), GeoProtocol::MissionItems);
+        assert_eq!(
+            select_geo_protocol(Some(&info), MissionType::Rally),
+            GeoProtocol::MissionItems
+        );
         info.capabilities = MavProtocolCapability::MAV_PROTOCOL_CAPABILITY_MISSION_FENCE.bits();
-        assert_eq!(select_geo_protocol(Some(&info), MissionType::Fence), GeoProtocol::MissionItems);
-        assert_eq!(select_geo_protocol(Some(&info), MissionType::Rally), GeoProtocol::Legacy);
+        assert_eq!(
+            select_geo_protocol(Some(&info), MissionType::Fence),
+            GeoProtocol::MissionItems
+        );
+        assert_eq!(
+            select_geo_protocol(Some(&info), MissionType::Rally),
+            GeoProtocol::Legacy
+        );
     }
 
     #[test]
@@ -416,7 +590,13 @@ mod tests {
         assert_eq!(pts.len(), 5);
         assert_eq!(pts[4], pts[1]);
         let shapes = points_to_shapes(&pts);
-        assert_eq!(shapes[1], FenceShape::Polygon { inclusion: true, points: poly.clone() });
+        assert_eq!(
+            shapes[1],
+            FenceShape::Polygon {
+                inclusion: true,
+                points: poly.clone()
+            }
+        );
         assert!(shapes_to_points((0.0, 0.0), &poly[..2]).is_err());
         assert!(points_to_shapes(&[]).is_empty());
         assert_eq!(points_to_shapes(&[(1.0, 1.0)]).len(), 1);
@@ -424,29 +604,101 @@ mod tests {
 
     #[test]
     fn legacy_fence_roundtrip_lossy() {
-        let (conn, fake) = conn_pair(FakeConfig { legacy_geo: true, faults: Faults { drop: 0.1, duplicate: 0.1, seed: 5, ..Default::default() }, ..Default::default() });
+        let (conn, fake) = conn_pair(FakeConfig {
+            legacy_geo: true,
+            faults: Faults {
+                drop: 0.1,
+                duplicate: 0.1,
+                seed: 5,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
         let l = legacy(&conn);
-        let poly = vec![(-35.36, 149.16), (-35.36, 149.17), (-35.37, 149.17), (-35.37, 149.16)];
-        let shapes = vec![FenceShape::ReturnPoint { lat: -35.365, lon: 149.165, alt: 0.0 }, FenceShape::Polygon { inclusion: true, points: poly.clone() }];
+        let poly = vec![
+            (-35.36, 149.16),
+            (-35.36, 149.17),
+            (-35.37, 149.17),
+            (-35.37, 149.16),
+        ];
+        let shapes = vec![
+            FenceShape::ReturnPoint {
+                lat: -35.365,
+                lon: 149.165,
+                alt: 0.0,
+            },
+            FenceShape::Polygon {
+                inclusion: true,
+                points: poly.clone(),
+            },
+        ];
         l.upload_fence(shapes).wait_timeout(T).unwrap().unwrap();
         let st = fake.state();
         assert_eq!(st.legacy_fence.len(), 6);
         // fence action restored
-        assert!(st.params.iter().any(|(n, v)| n == "FENCE_ACTION" && v.as_f64() == 1.0));
+        assert!(
+            st.params
+                .iter()
+                .any(|(n, v)| n == "FENCE_ACTION" && v.as_f64() == 1.0)
+        );
         let back = l.download_fence().wait_timeout(T).unwrap().unwrap();
-        let FenceShape::Polygon { points, .. } = &back[1] else { panic!() };
+        let FenceShape::Polygon { points, .. } = &back[1] else {
+            panic!()
+        };
         assert_eq!(points.len(), 4);
         assert!((points[2].0 - -35.37).abs() < 1e-5);
-        assert!(l.upload_fence(vec![FenceShape::Circle { inclusion: true, lat: 0.0, lon: 0.0, radius: 5.0 }]).wait_timeout(T).unwrap().is_err());
-        assert!(l.upload_fence(vec![FenceShape::Polygon { inclusion: true, points: poly }]).wait_timeout(T).unwrap().is_err());
+        assert!(
+            l.upload_fence(vec![FenceShape::Circle {
+                inclusion: true,
+                lat: 0.0,
+                lon: 0.0,
+                radius: 5.0
+            }])
+            .wait_timeout(T)
+            .unwrap()
+            .is_err()
+        );
+        assert!(
+            l.upload_fence(vec![FenceShape::Polygon {
+                inclusion: true,
+                points: poly
+            }])
+            .wait_timeout(T)
+            .unwrap()
+            .is_err()
+        );
     }
 
     #[test]
     fn legacy_rally_roundtrip() {
-        let (conn, fake) = conn_pair(FakeConfig { legacy_geo: true, ..Default::default() });
+        let (conn, fake) = conn_pair(FakeConfig {
+            legacy_geo: true,
+            ..Default::default()
+        });
         let l = legacy(&conn);
-        let pts = vec![RallyPoint { lat: -35.1, lon: 149.1, alt: 50.0 }, RallyPoint { lat: -35.2, lon: 149.2, alt: 60.0 }];
-        l.upload_rally(pts.clone(), RallyExtra { break_alt: 40, land_dir_cd: 9000, flags: 0 }).wait_timeout(T).unwrap().unwrap();
+        let pts = vec![
+            RallyPoint {
+                lat: -35.1,
+                lon: 149.1,
+                alt: 50.0,
+            },
+            RallyPoint {
+                lat: -35.2,
+                lon: 149.2,
+                alt: 60.0,
+            },
+        ];
+        l.upload_rally(
+            pts.clone(),
+            RallyExtra {
+                break_alt: 40,
+                land_dir_cd: 9000,
+                flags: 0,
+            },
+        )
+        .wait_timeout(T)
+        .unwrap()
+        .unwrap();
         assert_eq!(fake.state().legacy_rally.len(), 2);
         assert_eq!(fake.state().legacy_rally[1].break_alt, 40);
         let back = l.download_rally().wait_timeout(T).unwrap().unwrap();
@@ -456,16 +708,36 @@ mod tests {
 
     #[test]
     fn auto_transfer_both_protocols() {
-        let (conn, _fake) = conn_pair(FakeConfig { legacy_geo: true, ..Default::default() });
+        let (conn, _fake) = conn_pair(FakeConfig {
+            legacy_geo: true,
+            ..Default::default()
+        });
         let mm = MissionManager::new(conn.clone());
-        mm.set_config(crate::mission::MissionConfig { item_timeout: Duration::from_millis(200), retries: 10 });
+        mm.set_config(crate::mission::MissionConfig {
+            item_timeout: Duration::from_millis(200),
+            retries: 10,
+        });
         let g = GeoTransfer::new(mm, legacy(&conn));
         let ctx = TaskCtx::detached();
-        let pts = vec![RallyPoint { lat: -35.1, lon: 149.1, alt: 50.0 }];
+        let pts = vec![RallyPoint {
+            lat: -35.1,
+            lon: 149.1,
+            alt: 50.0,
+        }];
         for proto in [GeoProtocol::Legacy, GeoProtocol::MissionItems] {
             g.upload_rally_blocking(&ctx, proto, &pts).unwrap();
             assert_eq!(g.download_rally_blocking(&ctx, proto).unwrap().len(), 1);
-            let shapes = vec![FenceShape::ReturnPoint { lat: -35.0, lon: 149.0, alt: 0.0 }, FenceShape::Polygon { inclusion: true, points: vec![(-35.0, 149.0), (-35.0, 149.1), (-35.1, 149.1)] }];
+            let shapes = vec![
+                FenceShape::ReturnPoint {
+                    lat: -35.0,
+                    lon: 149.0,
+                    alt: 0.0,
+                },
+                FenceShape::Polygon {
+                    inclusion: true,
+                    points: vec![(-35.0, 149.0), (-35.0, 149.1), (-35.1, 149.1)],
+                },
+            ];
             g.upload_fence_blocking(&ctx, proto, &shapes).unwrap();
             assert_eq!(g.download_fence_blocking(&ctx, proto).unwrap().len(), 2);
         }

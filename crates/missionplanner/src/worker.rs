@@ -12,14 +12,19 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, TryRecvError};
 use mavlink::MavHeader;
 use mp_app::backend::{
-    self as app, AccelCal, BackendEvent, BackendSnapshot, CalibrationProgress, Command, LinkState, LinkStatus, MissionKind, ParamSet, TelemetryLogStatus,
-    TlogPlayback, ToastLevel,
+    self as app, AccelCal, BackendEvent, BackendSnapshot, CalibrationProgress, Command, LinkState,
+    LinkStatus, MissionKind, ParamSet, TelemetryLogStatus, TlogPlayback, ToastLevel,
 };
-use mp_core::calibration::{AccelCalEvent, AccelCalibration, MagCalibration, RadioCalibration, run_simple_calibration, start_esc_calibration};
+use mp_core::calibration::{
+    AccelCalEvent, AccelCalibration, MagCalibration, RadioCalibration, run_simple_calibration,
+    start_esc_calibration,
+};
 use mp_core::commands::{MotorTestThrottle, PreflightCalibration, SpeedKind};
 use mp_core::logs::LogEntry;
 use mp_core::params::{ParamMetadata, SetManyReport};
-use mp_core::{CommandOutcome, MavTransport, MissionItem, ParamValue, Task, Vehicle, VehicleManager};
+use mp_core::{
+    CommandOutcome, MavTransport, MissionItem, ParamValue, Task, Vehicle, VehicleManager,
+};
 use mp_mavlink::{ConnectionSpec, HeartbeatEmitter, Link, LinkManager, LinkRole};
 
 use crate::convert::{self, SessionExtras};
@@ -28,16 +33,42 @@ use crate::live::{LiveConfig, Msg, Shared};
 
 /// Background work whose result becomes an event.
 enum Job {
-    Cmd { what: String, task: Task<CommandOutcome> },
-    Unit { what: String, task: Task<()> },
+    Cmd {
+        what: String,
+        task: Task<CommandOutcome>,
+    },
+    Unit {
+        what: String,
+        task: Task<()>,
+    },
     ParamFetch(Task<usize>),
-    ParamSet { name: String, task: Task<ParamValue> },
-    SetMany { what: String, task: Task<SetManyReport> },
-    MissionDown { kind: MissionKind, task: Task<Vec<MissionItem>> },
-    MissionUp { kind: MissionKind, count: usize, task: Task<()> },
+    ParamSet {
+        name: String,
+        task: Task<ParamValue>,
+    },
+    SetMany {
+        what: String,
+        task: Task<SetManyReport>,
+    },
+    MissionDown {
+        kind: MissionKind,
+        task: Task<Vec<MissionItem>>,
+    },
+    MissionUp {
+        kind: MissionKind,
+        count: usize,
+        task: Task<()>,
+    },
     LogList(Task<Vec<LogEntry>>),
-    LogDownload { id: u16, path: PathBuf, task: Task<u64> },
-    OpenLog { path: String, rx: Receiver<Result<app::LogData, String>> },
+    LogDownload {
+        id: u16,
+        path: PathBuf,
+        task: Task<u64>,
+    },
+    OpenLog {
+        path: String,
+        rx: Receiver<Result<app::LogData, String>>,
+    },
     Scripts(Task<Vec<app::ScriptInfo>>),
 }
 
@@ -162,14 +193,21 @@ const TICK: Duration = Duration::from_millis(10);
 const MAX_PENDING_EVENTS: usize = 2000;
 
 impl Worker {
-    pub(crate) fn new(cfg: LiveConfig, rx: Receiver<Msg>, shared: Arc<Shared>, terrain: &crate::terrain::TerrainService) -> Worker {
+    pub(crate) fn new(
+        cfg: LiveConfig,
+        rx: Receiver<Msg>,
+        shared: Arc<Shared>,
+        terrain: &crate::terrain::TerrainService,
+    ) -> Worker {
         let now = Instant::now();
         let srtm = terrain.cache();
         let paths = cfg.metadata_paths.clone();
         let (mtx, mrx) = crossbeam_channel::bounded(1);
-        let spawned = std::thread::Builder::new().name("mp:param-metadata".into()).spawn(move || {
-            let _ = mtx.send(crate::files::load_metadata(&paths).map(|(_, m)| m));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:param-metadata".into())
+            .spawn(move || {
+                let _ = mtx.send(crate::files::load_metadata(&paths).map(|(_, m)| m));
+            });
         let metadata_rx = spawned.ok().map(|_| mrx);
         Worker {
             cfg,
@@ -255,11 +293,18 @@ impl Worker {
     // events
 
     fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
-        self.events.push(BackendEvent::Toast { level, text: text.into() });
+        self.events.push(BackendEvent::Toast {
+            level,
+            text: text.into(),
+        });
     }
 
     fn result(&mut self, what: impl Into<String>, ok: bool, text: impl Into<String>) {
-        self.events.push(BackendEvent::CommandResult { what: what.into(), ok, text: text.into() });
+        self.events.push(BackendEvent::CommandResult {
+            what: what.into(),
+            ok,
+            text: text.into(),
+        });
     }
 
     fn flush_events(&mut self) {
@@ -288,15 +333,28 @@ impl Worker {
         });
     }
 
-    fn open_async(&mut self, desc: String, target: Option<u8>, playback: bool, f: impl FnOnce() -> Result<Link, String> + Send + 'static) {
+    fn open_async(
+        &mut self,
+        desc: String,
+        target: Option<u8>,
+        playback: bool,
+        f: impl FnOnce() -> Result<Link, String> + Send + 'static,
+    ) {
         let (tx, rx) = crossbeam_channel::bounded(1);
-        let spawned = std::thread::Builder::new().name("mp:connect".into()).spawn(move || {
-            let _ = tx.send(f());
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:connect".into())
+            .spawn(move || {
+                let _ = tx.send(f());
+            });
         match spawned {
             Ok(_) => {
                 self.link_error = None;
-                self.connecting = Some(Connecting { rx, desc, target, playback });
+                self.connecting = Some(Connecting {
+                    rx,
+                    desc,
+                    target,
+                    playback,
+                });
             }
             Err(e) => self.link_error = Some(format!("cannot start connection thread: {e}")),
         }
@@ -309,7 +367,9 @@ impl Worker {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err("connection thread ended".to_string()),
         };
-        let Some(c) = self.connecting.take() else { return };
+        let Some(c) = self.connecting.take() else {
+            return;
+        };
         match r {
             Ok(link) => {
                 let link = Arc::new(link);
@@ -324,7 +384,14 @@ impl Worker {
         }
     }
 
-    fn attach(&mut self, transport: Arc<dyn MavTransport>, link: Option<Arc<Link>>, desc: String, target: Option<u8>, playback: bool) {
+    fn attach(
+        &mut self,
+        transport: Arc<dyn MavTransport>,
+        link: Option<Arc<Link>>,
+        desc: String,
+        target: Option<u8>,
+        playback: bool,
+    ) {
         let manager = Arc::new(LinkManager::new());
         let added = match &link {
             Some(l) => manager.add_link(l.clone(), LinkRole::Vehicle),
@@ -340,10 +407,21 @@ impl Worker {
         };
         let transport: Arc<dyn MavTransport> = manager.clone();
         let frames = transport.subscribe();
-        let vehicles = VehicleManager::new(transport.clone(), self.cfg.gcs_sysid, self.cfg.gcs_compid, self.cfg.vehicle.clone());
+        let vehicles = VehicleManager::new(
+            transport.clone(),
+            self.cfg.gcs_sysid,
+            self.cfg.gcs_compid,
+            self.cfg.vehicle.clone(),
+        );
         let heartbeat = if self.cfg.gcs_heartbeat && !playback {
-            let header = MavHeader { system_id: u32::from(self.cfg.gcs_sysid), component_id: self.cfg.gcs_compid, sequence: 0 };
-            HeartbeatEmitter::start(manager.clone(), header, Duration::from_secs(1)).map_err(|e| log::warn!("gcs heartbeat: {e}")).ok()
+            let header = MavHeader {
+                system_id: u32::from(self.cfg.gcs_sysid),
+                component_id: self.cfg.gcs_compid,
+                sequence: 0,
+            };
+            HeartbeatEmitter::start(manager.clone(), header, Duration::from_secs(1))
+                .map_err(|e| log::warn!("gcs heartbeat: {e}"))
+                .ok()
         } else {
             None
         };
@@ -416,7 +494,9 @@ impl Worker {
     }
 
     fn app_vt(&self) -> app::VehicleType {
-        self.vehicle().map(|v| convert::app_vehicle_type(v.state().vehicle_type)).unwrap_or_default()
+        self.vehicle()
+            .map(|v| convert::app_vehicle_type(v.state().vehicle_type))
+            .unwrap_or_default()
     }
 
     // ------------------------------------------------------------------------------------------
@@ -444,7 +524,9 @@ impl Worker {
             }
             C::SetMode(name) => {
                 let what = format!("Mode {name}");
-                let Some(v) = self.need_vehicle(&what) else { return };
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
                 match convert::mode_number(self.app_vt(), &name) {
                     Some(n) => self.cmd_job(what, v.commands().set_mode_number(n)),
                     None => self.result(what, false, format!("unknown mode '{name}'")),
@@ -452,20 +534,32 @@ impl Worker {
             }
             C::Arm { arm, force } => {
                 let what = if arm { "Arm" } else { "Disarm" };
-                let Some(v) = self.need_vehicle(what) else { return };
-                let t = if arm { v.commands().arm(force) } else { v.commands().disarm(force) };
+                let Some(v) = self.need_vehicle(what) else {
+                    return;
+                };
+                let t = if arm {
+                    v.commands().arm(force)
+                } else {
+                    v.commands().disarm(force)
+                };
                 self.cmd_job(what, t);
             }
             C::Takeoff { alt } => self.vehicle_cmd("Takeoff", |v| v.commands().takeoff(alt)),
             C::ReturnToLaunch => self.vehicle_cmd("RTL", |v| v.commands().rtl()),
             C::Land => self.vehicle_cmd("Land", |v| v.commands().land()),
             C::FlyTo { lat, lon, alt } => {
-                let Some(v) = self.need_vehicle("Fly to here") else { return };
+                let Some(v) = self.need_vehicle("Fly to here") else {
+                    return;
+                };
                 let guided = convert::mode_number(self.app_vt(), "Guided");
                 let in_guided = guided.is_some_and(|g| v.state().mode.number == g);
                 let cmds = v.commands().clone();
                 let task = Task::spawn("fly-to", move |_ctx| {
-                    let mut outcome = CommandOutcome { result: mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED, result_param2: 0, progress: None };
+                    let mut outcome = CommandOutcome {
+                        result: mp_core::dialect::MavResult::MAV_RESULT_ACCEPTED,
+                        result_param2: 0,
+                        progress: None,
+                    };
                     if let (Some(g), false) = (guided, in_guided) {
                         outcome = cmds.set_mode_number(g).wait()?;
                     }
@@ -474,17 +568,31 @@ impl Worker {
                 });
                 self.cmd_job("Fly to here", task);
             }
-            C::SetHome { lat, lon, alt } => self.vehicle_cmd("Set home", |v| v.commands().set_home(lat, lon, alt as f32)),
+            C::SetHome { lat, lon, alt } => {
+                self.vehicle_cmd("Set home", |v| v.commands().set_home(lat, lon, alt as f32))
+            }
             C::SetHomeHere => self.vehicle_cmd("Set home", |v| v.commands().set_home_current()),
             C::SetCurrentWaypoint(seq) => {
-                let Some(v) = self.need_vehicle("Set waypoint") else { return };
-                self.jobs.push(Job::Unit { what: format!("Set waypoint {seq}"), task: v.mission().set_current(seq) });
+                let Some(v) = self.need_vehicle("Set waypoint") else {
+                    return;
+                };
+                self.jobs.push(Job::Unit {
+                    what: format!("Set waypoint {seq}"),
+                    task: v.mission().set_current(seq),
+                });
             }
             C::RestartMission => {
-                let Some(v) = self.need_vehicle("Restart mission") else { return };
-                self.jobs.push(Job::Unit { what: "Restart mission".into(), task: v.mission().set_current(1) });
+                let Some(v) = self.need_vehicle("Restart mission") else {
+                    return;
+                };
+                self.jobs.push(Job::Unit {
+                    what: "Restart mission".into(),
+                    task: v.mission().set_current(1),
+                });
             }
-            C::ChangeAltitude(a) => self.vehicle_cmd("Change altitude", |v| v.commands().change_altitude(a)),
+            C::ChangeAltitude(a) => {
+                self.vehicle_cmd("Change altitude", |v| v.commands().change_altitude(a))
+            }
             C::ChangeSpeed(s) => {
                 let kind = match self.app_vt() {
                     app::VehicleType::Plane | app::VehicleType::QuadPlane => SpeedKind::Airspeed,
@@ -492,34 +600,61 @@ impl Worker {
                 };
                 self.vehicle_cmd("Change speed", |v| v.commands().change_speed(kind, s));
             }
-            C::SetServo { channel, pwm } => self.vehicle_cmd(&format!("Servo {channel}"), |v| v.commands().set_servo(channel, pwm)),
-            C::SetRelay { relay, on } => self.vehicle_cmd(&format!("Relay {relay}"), |v| v.commands().set_relay(relay, on)),
+            C::SetServo { channel, pwm } => self.vehicle_cmd(&format!("Servo {channel}"), |v| {
+                v.commands().set_servo(channel, pwm)
+            }),
+            C::SetRelay { relay, on } => self.vehicle_cmd(&format!("Relay {relay}"), |v| {
+                v.commands().set_relay(relay, on)
+            }),
             C::Reboot => self.vehicle_cmd("Reboot", |v| v.commands().reboot()),
             C::ReadMission(kind) => {
-                let Some(v) = self.need_vehicle("Read mission") else { return };
-                self.jobs.push(Job::MissionDown { kind, task: v.mission().download(convert::mission_type(kind)) });
+                let Some(v) = self.need_vehicle("Read mission") else {
+                    return;
+                };
+                self.jobs.push(Job::MissionDown {
+                    kind,
+                    task: v.mission().download(convert::mission_type(kind)),
+                });
             }
             C::WriteMission { kind, rows } => {
                 let what = format!("Write {}", kind.label());
-                let Some(v) = self.need_vehicle(&what) else { return };
-                let home = v.state().home.map(|h| app::GeoPoint { lat: h.lat, lon: h.lon, alt: f64::from(h.alt_msl) });
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
+                let home = v.state().home.map(|h| app::GeoPoint {
+                    lat: h.lat,
+                    lon: h.lon,
+                    alt: f64::from(h.alt_msl),
+                });
                 match convert::items_for_upload(kind, &rows, home) {
-                    Ok(items) => self.jobs.push(Job::MissionUp { kind, count: rows.len(), task: v.mission().upload(convert::mission_type(kind), items) }),
+                    Ok(items) => self.jobs.push(Job::MissionUp {
+                        kind,
+                        count: rows.len(),
+                        task: v.mission().upload(convert::mission_type(kind), items),
+                    }),
                     Err(e) => self.result(what, false, e),
                 }
             }
             C::RefreshParams => {
-                let Some(v) = self.need_vehicle("Refresh parameters") else { return };
+                let Some(v) = self.need_vehicle("Refresh parameters") else {
+                    return;
+                };
                 self.start_param_fetch(&v);
             }
             C::SetParam { name, value } => {
-                let Some(v) = self.need_vehicle(&format!("Set {name}")) else { return };
+                let Some(v) = self.need_vehicle(&format!("Set {name}")) else {
+                    return;
+                };
                 let task = v.params().set(&name, value);
                 self.jobs.push(Job::ParamSet { name, task });
             }
-            C::ResetParamsToDefault => self.vehicle_cmd("Reset parameters", |v| v.params().reset_to_defaults()),
+            C::ResetParamsToDefault => {
+                self.vehicle_cmd("Reset parameters", |v| v.params().reset_to_defaults())
+            }
             C::AccelCalStart => {
-                let Some(v) = self.need_vehicle("Accel calibration") else { return };
+                let Some(v) = self.need_vehicle("Accel calibration") else {
+                    return;
+                };
                 if let Some(c) = self.cal.accel.take() {
                     c.cancel();
                 }
@@ -541,12 +676,19 @@ impl Worker {
                 self.cmd_job("Accel position", t);
             }
             C::AccelCalLevelOnly => {
-                let Some(v) = self.need_vehicle("Level calibration") else { return };
+                let Some(v) = self.need_vehicle("Level calibration") else {
+                    return;
+                };
                 self.cal.level_message = "Calibrating level…".into();
-                self.cmd_job("Level calibration", run_simple_calibration(v.conn(), PreflightCalibration::Level));
+                self.cmd_job(
+                    "Level calibration",
+                    run_simple_calibration(v.conn(), PreflightCalibration::Level),
+                );
             }
             C::CompassCalStart => {
-                let Some(v) = self.need_vehicle("Compass calibration") else { return };
+                let Some(v) = self.need_vehicle("Compass calibration") else {
+                    return;
+                };
                 if let Some(m) = self.cal.mag.take() {
                     let _ = m.cancel();
                 }
@@ -566,7 +708,9 @@ impl Worker {
                 }
             }
             C::RadioCalStart => {
-                let Some(v) = self.need_vehicle("Radio calibration") else { return };
+                let Some(v) = self.need_vehicle("Radio calibration") else {
+                    return;
+                };
                 self.cal.radio = Some(v.radio_calibration());
             }
             C::RadioCalFinish => {
@@ -575,48 +719,89 @@ impl Worker {
                     return;
                 };
                 let cals = r.finish();
-                let Some(v) = self.need_vehicle("Radio calibration") else { return };
+                let Some(v) = self.need_vehicle("Radio calibration") else {
+                    return;
+                };
                 if cals.is_empty() {
                     self.result("Radio calibration", false, "no RC input seen");
                     return;
                 }
-                self.jobs.push(Job::SetMany { what: "Radio calibration".into(), task: RadioCalibration::write(&cals, v.params()) });
+                self.jobs.push(Job::SetMany {
+                    what: "Radio calibration".into(),
+                    task: RadioCalibration::write(&cals, v.params()),
+                });
             }
             C::EscCalStart => {
-                let Some(v) = self.need_vehicle("ESC calibration") else { return };
-                self.cal.esc_message = mp_core::calibration::ESC_CALIBRATION_INSTRUCTIONS.to_string();
-                self.jobs.push(Job::ParamSet { name: "ESC_CALIBRATION".into(), task: start_esc_calibration(v.params()) });
+                let Some(v) = self.need_vehicle("ESC calibration") else {
+                    return;
+                };
+                self.cal.esc_message =
+                    mp_core::calibration::ESC_CALIBRATION_INSTRUCTIONS.to_string();
+                self.jobs.push(Job::ParamSet {
+                    name: "ESC_CALIBRATION".into(),
+                    task: start_esc_calibration(v.params()),
+                });
             }
-            C::MotorTest { motor, throttle_pct, duration_s, count } => {
-                self.cal.motor_test_message = format!("Motor {motor} at {throttle_pct:.0}% for {duration_s:.1} s");
-                self.vehicle_cmd(&format!("Motor test {motor}"), |v| v.commands().motor_test(motor, MotorTestThrottle::Percent, throttle_pct, duration_s, count));
+            C::MotorTest {
+                motor,
+                throttle_pct,
+                duration_s,
+                count,
+            } => {
+                self.cal.motor_test_message =
+                    format!("Motor {motor} at {throttle_pct:.0}% for {duration_s:.1} s");
+                self.vehicle_cmd(&format!("Motor test {motor}"), |v| {
+                    v.commands().motor_test(
+                        motor,
+                        MotorTestThrottle::Percent,
+                        throttle_pct,
+                        duration_s,
+                        count,
+                    )
+                });
             }
             C::MotorTestStopAll => {
-                let Some(v) = self.need_vehicle("Stop motors") else { return };
+                let Some(v) = self.need_vehicle("Stop motors") else {
+                    return;
+                };
                 let cmds = v.commands().clone();
                 self.cal.motor_test_message = "All motors stopped".into();
                 let task = Task::spawn("motor-stop", move |_ctx| {
                     let mut last = Err(mp_core::CoreError::TaskLost);
                     for m in 1..=8u8 {
-                        last = cmds.motor_test(m, MotorTestThrottle::Percent, 0.0, 0.0, 0).wait();
+                        last = cmds
+                            .motor_test(m, MotorTestThrottle::Percent, 0.0, 0.0, 0)
+                            .wait();
                     }
                     last
                 });
                 self.cmd_job("Stop motors", task);
             }
-            C::SetSourceSet(set) => self.vehicle_cmd(&format!("EKF source set {set}"), |v| v.commands().set_ekf_source_set(set)),
+            C::SetSourceSet(set) => self.vehicle_cmd(&format!("EKF source set {set}"), |v| {
+                v.commands().set_ekf_source_set(set)
+            }),
             C::GuidedLocalTargets(targets) => {
-                let Some(v) = self.need_vehicle("Guided target") else { return };
+                let Some(v) = self.need_vehicle("Guided target") else {
+                    return;
+                };
                 match targets.first() {
                     Some([n, e, d]) => {
                         let r = v.commands().guided_goto_local_ned(*n, *e, *d, None);
-                        self.result("Guided target", r.is_ok(), r.err().map(|e| e.to_string()).unwrap_or_else(|| "sent".into()));
+                        self.result(
+                            "Guided target",
+                            r.is_ok(),
+                            r.err()
+                                .map(|e| e.to_string())
+                                .unwrap_or_else(|| "sent".into()),
+                        );
                     }
                     None => self.result("Guided target", false, "no targets"),
                 }
             }
             C::ListLogs => {
-                let Some(v) = self.need_vehicle("List logs") else { return };
+                let Some(v) = self.need_vehicle("List logs") else {
+                    return;
+                };
                 self.jobs.push(Job::LogList(v.logs().list()));
             }
             C::DownloadLog { id, dest } => self.download_log(id, &dest),
@@ -626,50 +811,84 @@ impl Worker {
                 let link = self.session.as_ref().and_then(|s| s.link.clone());
                 if let (Some(l), Some(p)) = (link, self.tlog_recording.take()) {
                     let n = l.stop_tlog().unwrap_or(0);
-                    self.toast(ToastLevel::Success, format!("Telemetry log saved: {} ({n} packets)", p.display()));
+                    self.toast(
+                        ToastLevel::Success,
+                        format!("Telemetry log saved: {} ({n} packets)", p.display()),
+                    );
                 }
             }
             C::PlayTlog { path, speed } => {
                 self.disconnect(false);
                 let desc = format!("Playback {path}");
                 let cfg = self.cfg.link.clone();
-                let spec = ConnectionSpec::TlogPlayback { path: PathBuf::from(&path), speed: if speed > 0.0 { speed } else { 1.0 } };
-                self.open_async(desc, None, true, move || Link::open(spec, cfg).map_err(|e| e.to_string()));
+                let spec = ConnectionSpec::TlogPlayback {
+                    path: PathBuf::from(&path),
+                    speed: if speed > 0.0 { speed } else { 1.0 },
+                };
+                self.open_async(desc, None, true, move || {
+                    Link::open(spec, cfg).map_err(|e| e.to_string())
+                });
             }
             C::PauseTlog(pause) => {
-                if let Some(pb) = self.session.as_ref().and_then(|s| s.link.as_ref()).and_then(|l| l.playback()) {
+                if let Some(pb) = self
+                    .session
+                    .as_ref()
+                    .and_then(|s| s.link.as_ref())
+                    .and_then(|l| l.playback())
+                {
                     if pause { pb.pause() } else { pb.resume() }
                 }
             }
             C::StopTlog => {
-                if self.session.as_ref().is_some_and(|s| s.playback) || self.connecting.as_ref().is_some_and(|c| c.playback) {
+                if self.session.as_ref().is_some_and(|s| s.playback)
+                    || self.connecting.as_ref().is_some_and(|c| c.playback)
+                {
                     self.disconnect(true);
                 }
             }
             C::RefreshScripts => {
-                let Some(v) = self.need_vehicle("Scripts") else { return };
-                let enabled = v.params().get("SCR_ENABLE").map(|p| p.as_f64() > 0.0).unwrap_or(false);
+                let Some(v) = self.need_vehicle("Scripts") else {
+                    return;
+                };
+                let enabled = v
+                    .params()
+                    .get("SCR_ENABLE")
+                    .map(|p| p.as_f64() > 0.0)
+                    .unwrap_or(false);
                 let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
                 let task = Task::spawn("scripts-list", move |ctx| {
                     let list = mgr.list_blocking(ctx)?;
                     Ok(list
                         .into_iter()
                         .filter(|e| matches!(e.kind, mp_core::ftp::EntryKind::File))
-                        .map(|e| app::ScriptInfo { description: format!("{} bytes in {}", e.size, mgr.dir()), name: e.name, running: enabled })
+                        .map(|e| app::ScriptInfo {
+                            description: format!("{} bytes in {}", e.size, mgr.dir()),
+                            name: e.name,
+                            running: enabled,
+                        })
                         .collect())
                 });
                 self.jobs.push(Job::Scripts(task));
             }
             C::RunScript(name) => {
                 let what = format!("Run script {name}");
-                let Some(v) = self.need_vehicle(&what) else { return };
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
                 let backup = self.cfg.script_backup_dir.clone();
                 let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
                 let cmds = v.commands().clone();
                 let task = Task::spawn("script-run", move |ctx| {
                     let local = PathBuf::from(&name);
-                    let base = local.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| name.clone());
-                    let source = if local.is_file() { Some(local) } else { backup.map(|d| d.join(&base)).filter(|p| p.is_file()) };
+                    let base = local
+                        .file_name()
+                        .map(|f| f.to_string_lossy().to_string())
+                        .unwrap_or_else(|| name.clone());
+                    let source = if local.is_file() {
+                        Some(local)
+                    } else {
+                        backup.map(|d| d.join(&base)).filter(|p| p.is_file())
+                    };
                     if let Some(src) = source {
                         let bytes = std::fs::read(&src)?;
                         mgr.upload_blocking(ctx, &base, &bytes)?;
@@ -681,7 +900,9 @@ impl Worker {
             }
             C::StopScript(name) => {
                 let what = format!("Stop script {name}");
-                let Some(v) = self.need_vehicle(&what) else { return };
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
                 let Some(backup) = self.cfg.script_backup_dir.clone() else {
                     self.result(what, false, "no backup directory for removed scripts");
                     return;
@@ -714,11 +935,16 @@ impl Worker {
             }
             C::UploadScript(path) => {
                 let what = format!("Upload script {path}");
-                let Some(v) = self.need_vehicle(&what) else { return };
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
                 let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
                 let task = Task::spawn("script-upload", move |ctx| {
                     let local = PathBuf::from(&path);
-                    let base = local.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                    let base = local
+                        .file_name()
+                        .map(|f| f.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.clone());
                     let bytes = std::fs::read(&local)?;
                     mgr.upload_blocking(ctx, &base, &bytes)?;
                     Ok(())
@@ -727,45 +953,88 @@ impl Worker {
             }
             C::DeleteScript(name) => {
                 let what = format!("Delete script {name}");
-                let Some(v) = self.need_vehicle(&what) else { return };
+                let Some(v) = self.need_vehicle(&what) else {
+                    return;
+                };
                 let mgr = mp_core::scripts::ScriptManager::new(v.ftp().clone());
                 let task = Task::spawn("script-delete", move |ctx| mgr.delete_blocking(ctx, &name));
                 self.jobs.push(Job::Unit { what, task });
             }
             C::RestartScripting => {
-                let Some(v) = self.need_vehicle("Restart scripting") else { return };
+                let Some(v) = self.need_vehicle("Restart scripting") else {
+                    return;
+                };
                 let cmds = v.commands().clone();
-                let task = Task::spawn("script-restart", move |_ctx| mp_core::scripts::restart_scripting(&cmds).wait().map(|_| ()));
-                self.jobs.push(Job::Unit { what: "Restart scripting".into(), task });
+                let task = Task::spawn("script-restart", move |_ctx| {
+                    mp_core::scripts::restart_scripting(&cmds)
+                        .wait()
+                        .map(|_| ())
+                });
+                self.jobs.push(Job::Unit {
+                    what: "Restart scripting".into(),
+                    task,
+                });
             }
             other => {
                 let what = owner_of(&other).unwrap_or("this feature");
                 let text = format!("The {what} is not available in this build");
                 self.toast(ToastLevel::Warning, text.clone());
                 let name = format!("{other:?}");
-                let name = name.split([' ', '(', '{']).next().unwrap_or("Command").to_string();
+                let name = name
+                    .split([' ', '(', '{'])
+                    .next()
+                    .unwrap_or("Command")
+                    .to_string();
                 self.result(name, false, text);
             }
         }
     }
 
     #[allow(clippy::type_complexity)]
-    fn hook_ctx_parts(&self) -> (Option<Arc<Vehicle>>, Vec<Arc<Vehicle>>, Option<Arc<dyn MavTransport>>, f64) {
-        let all = self.session.as_ref().map(|s| s.vehicles.vehicles()).unwrap_or_default();
-        (self.vehicle(), all, self.session.as_ref().map(|s| s.transport.clone()), self.time_s())
+    fn hook_ctx_parts(
+        &self,
+    ) -> (
+        Option<Arc<Vehicle>>,
+        Vec<Arc<Vehicle>>,
+        Option<Arc<dyn MavTransport>>,
+        f64,
+    ) {
+        let all = self
+            .session
+            .as_ref()
+            .map(|s| s.vehicles.vehicles())
+            .unwrap_or_default();
+        (
+            self.vehicle(),
+            all,
+            self.session.as_ref().map(|s| s.transport.clone()),
+            self.time_s(),
+        )
     }
 
     fn run_hook(&mut self, i: usize, cmd: Command) {
         let (vehicle, vehicles, transport, time_s) = self.hook_ctx_parts();
         let (mut attach, mut disconnect) = (None, false);
         if let Some(h) = self.cfg.hooks.iter_mut().nth(i) {
-            let mut ctx = HookContext { vehicle, vehicles, transport, time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
+            let mut ctx = HookContext {
+                vehicle,
+                vehicles,
+                transport,
+                time_s,
+                events: &mut self.events,
+                attach: &mut attach,
+                disconnect: &mut disconnect,
+            };
             h.handle(cmd, &mut ctx);
         }
         self.apply_hook_requests(attach, disconnect);
     }
 
-    fn apply_hook_requests(&mut self, attach: Option<(Arc<dyn MavTransport>, String)>, disconnect: bool) {
+    fn apply_hook_requests(
+        &mut self,
+        attach: Option<(Arc<dyn MavTransport>, String)>,
+        disconnect: bool,
+    ) {
         if disconnect {
             self.disconnect(true);
         }
@@ -776,13 +1045,18 @@ impl Worker {
     }
 
     fn vehicle_cmd(&mut self, what: &str, f: impl FnOnce(&Vehicle) -> Task<CommandOutcome>) {
-        let Some(v) = self.need_vehicle(what) else { return };
+        let Some(v) = self.need_vehicle(what) else {
+            return;
+        };
         let t = f(&v);
         self.cmd_job(what, t);
     }
 
     fn cmd_job(&mut self, what: impl Into<String>, task: Task<CommandOutcome>) {
-        self.jobs.push(Job::Cmd { what: what.into(), task });
+        self.jobs.push(Job::Cmd {
+            what: what.into(),
+            task,
+        });
     }
 
     fn start_param_fetch(&mut self, v: &Vehicle) {
@@ -794,8 +1068,19 @@ impl Worker {
 
     fn download_log(&mut self, id: u16, dest: &str) {
         let what = format!("Download log {id}");
-        let Some(v) = self.need_vehicle(&what) else { return };
-        let entry = self.log_entries.iter().find(|e| e.id == id).cloned().unwrap_or(LogEntry { id, size: 0, time_utc: 0 });
+        let Some(v) = self.need_vehicle(&what) else {
+            return;
+        };
+        let entry = self
+            .log_entries
+            .iter()
+            .find(|e| e.id == id)
+            .cloned()
+            .unwrap_or(LogEntry {
+                id,
+                size: 0,
+                time_utc: 0,
+            });
         let path = resolve_log_dest(dest, &entry, self.cfg.log_dir.as_deref());
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             if let Err(e) = std::fs::create_dir_all(parent) {
@@ -811,10 +1096,14 @@ impl Worker {
     fn open_log(&mut self, path: String) {
         let (tx, rx) = crossbeam_channel::bounded(1);
         let p2 = path.clone();
-        let spawned = std::thread::Builder::new().name("mp:open-log".into()).spawn(move || {
-            let r = mp_logs::load(&p2).map(|d| convert::log_data(&p2, &d)).map_err(|e| e.to_string());
-            let _ = tx.send(r);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:open-log".into())
+            .spawn(move || {
+                let r = mp_logs::load(&p2)
+                    .map(|d| convert::log_data(&p2, &d))
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(r);
+            });
         match spawned {
             Ok(_) => self.jobs.push(Job::OpenLog { path, rx }),
             Err(e) => self.result("Open log", false, e.to_string()),
@@ -856,9 +1145,16 @@ impl Worker {
         self.poll_calibration();
         self.tick_hooks();
         let now = Instant::now();
-        if self.cfg.list_serial_ports && self.last_ports.is_none_or(|t| now.saturating_duration_since(t) >= self.cfg.port_refresh) {
+        if self.cfg.list_serial_ports
+            && self
+                .last_ports
+                .is_none_or(|t| now.saturating_duration_since(t) >= self.cfg.port_refresh)
+        {
             self.last_ports = Some(now);
-            self.serial_ports = mp_mavlink::list_serial_ports().iter().map(convert::serial_port).collect();
+            self.serial_ports = mp_mavlink::list_serial_ports()
+                .iter()
+                .map(convert::serial_port)
+                .collect();
         }
         if now.saturating_duration_since(self.last_params) >= Duration::from_millis(200) {
             self.last_params = now;
@@ -895,7 +1191,12 @@ impl Worker {
                 self.metadata = md.map(Arc::new);
                 self.metadata_rx = None;
                 // force a rebuild so the new docs show up
-                self.params = Arc::new(ParamSet { generation: self.params.generation, expected: self.params.expected, fetching: self.params.fetching, entries: Vec::new() });
+                self.params = Arc::new(ParamSet {
+                    generation: self.params.generation,
+                    expected: self.params.expected,
+                    fetching: self.params.fetching,
+                    entries: Vec::new(),
+                });
             }
             Err(TryRecvError::Disconnected) => self.metadata_rx = None,
             Err(TryRecvError::Empty) => {}
@@ -932,7 +1233,11 @@ impl Worker {
 
     fn start_terrain_server(&mut self, v: &Arc<Vehicle>) {
         let terrain: Arc<dyn mp_geo::srtm::Terrain + Send + Sync> = self.srtm.clone();
-        let server = mp_core::terrain::TerrainServer::start(v.conn().clone(), terrain, mp_core::terrain::TerrainConfig::default());
+        let server = mp_core::terrain::TerrainServer::start(
+            v.conn().clone(),
+            terrain,
+            mp_core::terrain::TerrainConfig::default(),
+        );
         if let Some(s) = &mut self.session {
             if let Some(mut old) = s.terrain.replace(server) {
                 old.stop();
@@ -941,7 +1246,12 @@ impl Worker {
     }
 
     fn terrain_status(&self) -> app::TerrainServerStatus {
-        let mut t = app::TerrainServerStatus { enabled: self.terrain_enabled, source: self.terrain_source.clone(), tiles_cached: (self.terrain_tiles)(), ..Default::default() };
+        let mut t = app::TerrainServerStatus {
+            enabled: self.terrain_enabled,
+            source: self.terrain_source.clone(),
+            tiles_cached: (self.terrain_tiles)(),
+            ..Default::default()
+        };
         if let Some(srv) = self.session.as_ref().and_then(|s| s.terrain.as_ref()) {
             let st = srv.stats();
             t.requests_served = st.requests;
@@ -949,7 +1259,11 @@ impl Worker {
             t.requests_dropped = st.ignored_busy + st.blocks_missing;
             if let Some(r) = srv.last_report() {
                 t.checks = 1;
-                t.last_request = Some(app::GeoPoint { lat: r.lat, lon: r.lon, alt: f64::from(r.terrain_height) });
+                t.last_request = Some(app::GeoPoint {
+                    lat: r.lat,
+                    lon: r.lon,
+                    alt: f64::from(r.terrain_height),
+                });
             }
         }
         t
@@ -985,8 +1299,20 @@ impl Worker {
             Job::Unit { what, task } => match task.poll() {
                 None => return Some(Job::Unit { what, task }),
                 Some(r) => {
-                    let text = r.as_ref().err().map(convert::err_text).unwrap_or_else(|| "done".into());
-                    let refresh = ["Run script", "Stop script", "Upload script", "Delete script", "Restart scripting"].iter().any(|p| what.starts_with(p));
+                    let text = r
+                        .as_ref()
+                        .err()
+                        .map(convert::err_text)
+                        .unwrap_or_else(|| "done".into());
+                    let refresh = [
+                        "Run script",
+                        "Stop script",
+                        "Upload script",
+                        "Delete script",
+                        "Restart scripting",
+                    ]
+                    .iter()
+                    .any(|p| what.starts_with(p));
                     self.result(what, r.is_ok(), text);
                     if refresh {
                         self.command(Command::RefreshScripts);
@@ -1017,7 +1343,10 @@ impl Worker {
                     if !ok {
                         self.toast(ToastLevel::Error, format!("Failed to set {name}: {text}"));
                     }
-                    self.events.push(BackendEvent::ParamWritten { name: name.clone(), ok });
+                    self.events.push(BackendEvent::ParamWritten {
+                        name: name.clone(),
+                        ok,
+                    });
                     self.result(format!("Set {name}"), ok, text);
                     self.rebuild_params();
                 }
@@ -1027,12 +1356,22 @@ impl Worker {
                 Some(Ok(rep)) => {
                     let ok = rep.failed.is_empty();
                     for (n, _) in &rep.ok {
-                        self.events.push(BackendEvent::ParamWritten { name: n.clone(), ok: true });
+                        self.events.push(BackendEvent::ParamWritten {
+                            name: n.clone(),
+                            ok: true,
+                        });
                     }
                     let text = if ok {
                         format!("{} parameters written", rep.ok.len())
                     } else {
-                        format!("failed: {}", rep.failed.iter().map(|(n, e)| format!("{n} ({e})")).collect::<Vec<_>>().join(", "))
+                        format!(
+                            "failed: {}",
+                            rep.failed
+                                .iter()
+                                .map(|(n, e)| format!("{n} ({e})"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )
                     };
                     self.result(what, ok, text);
                 }
@@ -1045,13 +1384,28 @@ impl Worker {
                     if kind == MissionKind::Mission {
                         self.mission_count = u16::try_from(rows.len()).unwrap_or(u16::MAX);
                     }
-                    self.toast(ToastLevel::Success, format!("Read {} {} items", rows.len(), kind.label().to_lowercase()));
-                    self.result(format!("Read {}", kind.label()), true, format!("{} items", rows.len()));
-                    self.events.push(BackendEvent::MissionDownloaded { kind, rows, home });
+                    self.toast(
+                        ToastLevel::Success,
+                        format!("Read {} {} items", rows.len(), kind.label().to_lowercase()),
+                    );
+                    self.result(
+                        format!("Read {}", kind.label()),
+                        true,
+                        format!("{} items", rows.len()),
+                    );
+                    self.events
+                        .push(BackendEvent::MissionDownloaded { kind, rows, home });
                 }
                 Some(Err(e)) => {
-                    self.toast(ToastLevel::Error, format!("Read {} failed: {e}", kind.label().to_lowercase()));
-                    self.result(format!("Read {}", kind.label()), false, convert::err_text(&e));
+                    self.toast(
+                        ToastLevel::Error,
+                        format!("Read {} failed: {e}", kind.label().to_lowercase()),
+                    );
+                    self.result(
+                        format!("Read {}", kind.label()),
+                        false,
+                        convert::err_text(&e),
+                    );
                 }
             },
             Job::MissionUp { kind, count, task } => match task.poll() {
@@ -1060,13 +1414,28 @@ impl Worker {
                     if kind == MissionKind::Mission {
                         self.mission_count = u16::try_from(count).unwrap_or(u16::MAX);
                     }
-                    self.toast(ToastLevel::Success, format!("Wrote {count} {} items", kind.label().to_lowercase()));
-                    self.result(format!("Write {}", kind.label()), true, format!("{count} items"));
-                    self.events.push(BackendEvent::MissionUploaded { kind, count });
+                    self.toast(
+                        ToastLevel::Success,
+                        format!("Wrote {count} {} items", kind.label().to_lowercase()),
+                    );
+                    self.result(
+                        format!("Write {}", kind.label()),
+                        true,
+                        format!("{count} items"),
+                    );
+                    self.events
+                        .push(BackendEvent::MissionUploaded { kind, count });
                 }
                 Some(Err(e)) => {
-                    self.toast(ToastLevel::Error, format!("Write {} failed: {e}", kind.label().to_lowercase()));
-                    self.result(format!("Write {}", kind.label()), false, convert::err_text(&e));
+                    self.toast(
+                        ToastLevel::Error,
+                        format!("Write {} failed: {e}", kind.label().to_lowercase()),
+                    );
+                    self.result(
+                        format!("Write {}", kind.label()),
+                        false,
+                        convert::err_text(&e),
+                    );
                 }
             },
             Job::LogList(task) => match task.poll() {
@@ -1092,9 +1461,12 @@ impl Worker {
                             let p = path.display().to_string();
                             self.toast(ToastLevel::Success, format!("Log {id} saved ({n} bytes)"));
                             self.result(format!("Download log {id}"), true, p.clone());
-                            self.events.push(BackendEvent::LogDownloaded { id, path: p });
+                            self.events
+                                .push(BackendEvent::LogDownloaded { id, path: p });
                         }
-                        Err(e) => self.result(format!("Download log {id}"), false, convert::err_text(&e)),
+                        Err(e) => {
+                            self.result(format!("Download log {id}"), false, convert::err_text(&e))
+                        }
                     }
                 }
             },
@@ -1108,7 +1480,9 @@ impl Worker {
             },
             Job::OpenLog { path, rx } => match rx.try_recv() {
                 Err(TryRecvError::Empty) => return Some(Job::OpenLog { path, rx }),
-                Err(TryRecvError::Disconnected) => self.result("Open log", false, "log loader crashed"),
+                Err(TryRecvError::Disconnected) => {
+                    self.result("Open log", false, "log loader crashed")
+                }
                 Ok(Ok(d)) => {
                     self.result("Open log", true, path);
                     self.events.push(BackendEvent::LogOpened(Arc::new(d)));
@@ -1124,7 +1498,13 @@ impl Worker {
 
     fn after_cmd(&mut self, what: &str, ok: bool) {
         match what {
-            "Level calibration" => self.cal.level_message = if ok { "Level calibration complete".into() } else { "Level calibration failed".into() },
+            "Level calibration" => {
+                self.cal.level_message = if ok {
+                    "Level calibration complete".into()
+                } else {
+                    "Level calibration failed".into()
+                }
+            }
             "Compass calibration accept" if ok => self.cal.mag = None,
             _ => {}
         }
@@ -1161,7 +1541,12 @@ impl Worker {
             let msg = self.cal.accel_message.clone();
             self.result("Accel calibration", ok, msg);
         }
-        let failed = self.cal.mag.as_ref().and_then(|m| m.start_result()).and_then(|r| r.err());
+        let failed = self
+            .cal
+            .mag
+            .as_ref()
+            .and_then(|m| m.start_result())
+            .and_then(|r| r.err());
         if let Some(e) = failed {
             self.cal.mag = None;
             self.result("Compass calibration", false, e);
@@ -1175,7 +1560,15 @@ impl Worker {
         let (vehicle, vehicles, transport, time_s) = self.hook_ctx_parts();
         let (mut attach, mut disconnect) = (None, false);
         for h in self.cfg.hooks.iter_mut() {
-            let mut ctx = HookContext { vehicle: vehicle.clone(), vehicles: vehicles.clone(), transport: transport.clone(), time_s, events: &mut self.events, attach: &mut attach, disconnect: &mut disconnect };
+            let mut ctx = HookContext {
+                vehicle: vehicle.clone(),
+                vehicles: vehicles.clone(),
+                transport: transport.clone(),
+                time_s,
+                events: &mut self.events,
+                attach: &mut attach,
+                disconnect: &mut disconnect,
+            };
             h.tick(&mut ctx);
         }
         self.apply_hook_requests(attach, disconnect);
@@ -1193,13 +1586,21 @@ impl Worker {
         let fw = v.state().firmware;
         let entries = convert::param_entries(&table, self.metadata.as_deref(), fw);
         let expected = usize::from(table.total).max(entries.len());
-        if !convert::same_values(&entries, &self.params.entries) || fetching != self.params.fetching || expected != self.params.expected {
+        if !convert::same_values(&entries, &self.params.entries)
+            || fetching != self.params.fetching
+            || expected != self.params.expected
+        {
             self.publish_params(entries, expected, fetching);
         }
     }
 
     fn publish_params(&mut self, entries: Vec<app::ParamEntry>, expected: usize, fetching: bool) {
-        let p = Arc::new(ParamSet { generation: self.params.generation.wrapping_add(1), entries, expected, fetching });
+        let p = Arc::new(ParamSet {
+            generation: self.params.generation.wrapping_add(1),
+            entries,
+            expected,
+            fetching,
+        });
         self.params = p.clone();
         *self.shared.params.write() = p;
     }
@@ -1207,13 +1608,20 @@ impl Worker {
     fn link_status(&self, now: Instant, vehicle: Option<&mp_core::VehicleState>) -> LinkStatus {
         let Some(s) = &self.session else {
             if let Some(c) = &self.connecting {
-                return LinkStatus { state: LinkState::Connecting, description: c.desc.clone(), ..Default::default() };
+                return LinkStatus {
+                    state: LinkState::Connecting,
+                    description: c.desc.clone(),
+                    ..Default::default()
+                };
             }
             let state = match &self.link_error {
                 Some(e) => LinkState::Error(e.clone()),
                 None => LinkState::Disconnected,
             };
-            return LinkStatus { state, ..Default::default() };
+            return LinkStatus {
+                state,
+                ..Default::default()
+            };
         };
         let mut l = match s.manager.stats(s.link_id) {
             Some(st) => convert::link_status(&st, now),
@@ -1224,14 +1632,20 @@ impl Worker {
         }
         if let Some(st) = vehicle {
             if l.since_heartbeat_s.is_none() {
-                l.since_heartbeat_s = st.last_heartbeat.map(|t| now.saturating_duration_since(t).as_secs_f32());
+                l.since_heartbeat_s = st
+                    .last_heartbeat
+                    .map(|t| now.saturating_duration_since(t).as_secs_f32());
             }
             if l.packets_rx == 0 {
                 l.packets_rx = st.messages_received;
             }
         }
         l.description = s.desc.clone();
-        l.state = if vehicle.is_some() { LinkState::Connected } else { LinkState::Connecting };
+        l.state = if vehicle.is_some() {
+            LinkState::Connected
+        } else {
+            LinkState::Connecting
+        };
         l
     }
 
@@ -1239,27 +1653,52 @@ impl Worker {
         let now = Instant::now();
         let vehicle = self.vehicle();
         let state = vehicle.as_ref().map(|v| v.state());
-        let mut snap = BackendSnapshot { time_s: self.time_s(), serial_ports: self.serial_ports.clone(), ..Default::default() };
+        let mut snap = BackendSnapshot {
+            time_s: self.time_s(),
+            serial_ports: self.serial_ports.clone(),
+            ..Default::default()
+        };
         snap.link = self.link_status(now, state.as_ref());
         if let (Some(st), Some(sess)) = (&state, &self.session) {
             let q = self.quick.update(st, now);
             *self.shared.quick.lock() = q;
-            let extras = SessionExtras { time_in_air_s: q.time_in_air_s as f32, uptime_s: sess.started.elapsed().as_secs_f64(), mission_count: self.mission_count };
+            let extras = SessionExtras {
+                time_in_air_s: q.time_in_air_s as f32,
+                uptime_s: sess.started.elapsed().as_secs_f64(),
+                mission_count: self.mission_count,
+            };
             snap.vehicle = convert::vehicle_snapshot(st, extras, self.epoch);
             if let Some(d) = q.dist_to_home_m {
                 snap.vehicle.dist_to_home = d as f32;
             }
-            snap.messages = st.status_text.iter().map(|t| convert::status_message(t, self.epoch)).collect();
+            snap.messages = st
+                .status_text
+                .iter()
+                .map(|t| convert::status_message(t, self.epoch))
+                .collect();
         }
         snap.calibration = self.calibration_progress();
         snap.tlog = self.tlog_status();
         snap.log_list = self.log_list.clone();
         snap.scripts = self.scripts.clone();
         snap.log_download = self.log_download;
-        let own = state.as_ref().and_then(|s| s.position.as_ref()).map(|p| (p.lat, p.lon, f64::from(p.alt_msl)));
+        let own = state
+            .as_ref()
+            .and_then(|s| s.position.as_ref())
+            .map(|p| (p.lat, p.lon, f64::from(p.alt_msl)));
         snap.adsb = self.adsb.list(now, own);
         snap.terrain = self.terrain_status();
-        snap.inspector = app::InspectorStatus { entries: self.shared.inspector.lock().rows(now).into_iter().map(convert::inspector_entry).collect(), paused: self.inspector_paused };
+        snap.inspector = app::InspectorStatus {
+            entries: self
+                .shared
+                .inspector
+                .lock()
+                .rows(now)
+                .into_iter()
+                .map(convert::inspector_entry)
+                .collect(),
+            paused: self.inspector_paused,
+        };
         if state.is_some() {
             snap.quick = convert::quick_derived(&self.shared.quick.lock());
         }
@@ -1272,7 +1711,12 @@ impl Worker {
     fn calibration_progress(&self) -> CalibrationProgress {
         let c = &self.cal;
         let mut p = CalibrationProgress {
-            accel: AccelCal { active: c.accel_active, waiting_for: c.accel_waiting, completed: c.accel_completed.clone(), message: c.accel_message.clone() },
+            accel: AccelCal {
+                active: c.accel_active,
+                waiting_for: c.accel_waiting,
+                completed: c.accel_completed.clone(),
+                message: c.accel_message.clone(),
+            },
             esc_message: c.esc_message.clone(),
             level_message: c.level_message.clone(),
             motor_test_message: c.motor_test_message.clone(),
@@ -1289,17 +1733,32 @@ impl Worker {
     }
 
     fn tlog_status(&self) -> TelemetryLogStatus {
-        let playback = self.session.as_ref().and_then(|s| s.link.as_ref()).and_then(|l| l.playback()).map(|pb| {
-            let (start, end) = pb.time_range();
-            TlogPlayback {
-                path: self.session.as_ref().map(|s| s.desc.trim_start_matches("Playback ").to_string()).unwrap_or_default(),
-                position_s: pb.position_time_us().saturating_sub(start) as f64 / 1e6,
-                length_s: end.saturating_sub(start) as f64 / 1e6,
-                speed: pb.speed(),
-                paused: pb.is_paused(),
-            }
-        });
-        TelemetryLogStatus { recording: self.tlog_recording.as_ref().map(|p| p.display().to_string()), playback }
+        let playback = self
+            .session
+            .as_ref()
+            .and_then(|s| s.link.as_ref())
+            .and_then(|l| l.playback())
+            .map(|pb| {
+                let (start, end) = pb.time_range();
+                TlogPlayback {
+                    path: self
+                        .session
+                        .as_ref()
+                        .map(|s| s.desc.trim_start_matches("Playback ").to_string())
+                        .unwrap_or_default(),
+                    position_s: pb.position_time_us().saturating_sub(start) as f64 / 1e6,
+                    length_s: end.saturating_sub(start) as f64 / 1e6,
+                    speed: pb.speed(),
+                    paused: pb.is_paused(),
+                }
+            });
+        TelemetryLogStatus {
+            recording: self
+                .tlog_recording
+                .as_ref()
+                .map(|p| p.display().to_string()),
+            playback,
+        }
     }
 }
 
@@ -1309,10 +1768,16 @@ pub fn resolve_log_dest(dest: &str, entry: &LogEntry, default_dir: Option<&Path>
     let name = entry.default_file_name();
     let dest = dest.trim();
     if dest.is_empty() {
-        return default_dir.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name));
+        return default_dir
+            .map(|d| d.join(&name))
+            .unwrap_or_else(|| PathBuf::from(&name));
     }
     let p = PathBuf::from(dest);
-    if p.is_dir() || dest.ends_with('/') || dest.ends_with('\\') { p.join(name) } else { p }
+    if p.is_dir() || dest.ends_with('/') || dest.ends_with('\\') {
+        p.join(name)
+    } else {
+        p
+    }
 }
 
 #[cfg(test)]
@@ -1321,13 +1786,29 @@ mod tests {
 
     #[test]
     fn log_destination() {
-        let e = LogEntry { id: 7, size: 10, time_utc: 0 };
+        let e = LogEntry {
+            id: 7,
+            size: 10,
+            time_utc: 0,
+        };
         let name = e.default_file_name();
-        assert_eq!(resolve_log_dest("", &e, Some(Path::new("/logs"))), Path::new("/logs").join(&name));
+        assert_eq!(
+            resolve_log_dest("", &e, Some(Path::new("/logs"))),
+            Path::new("/logs").join(&name)
+        );
         assert_eq!(resolve_log_dest("", &e, None), PathBuf::from(&name));
-        assert_eq!(resolve_log_dest("/tmp/x.bin", &e, None), PathBuf::from("/tmp/x.bin"));
+        assert_eq!(
+            resolve_log_dest("/tmp/x.bin", &e, None),
+            PathBuf::from("/tmp/x.bin")
+        );
         let dir = std::env::temp_dir();
-        assert_eq!(resolve_log_dest(dir.to_str().unwrap(), &e, None), dir.join(&name));
-        assert_eq!(resolve_log_dest("some/dir/", &e, None), PathBuf::from("some/dir/").join(&name));
+        assert_eq!(
+            resolve_log_dest(dir.to_str().unwrap(), &e, None),
+            dir.join(&name)
+        );
+        assert_eq!(
+            resolve_log_dest("some/dir/", &e, None),
+            PathBuf::from("some/dir/").join(&name)
+        );
     }
 }

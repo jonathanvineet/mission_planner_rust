@@ -99,7 +99,10 @@ impl Default for FakeConfig {
                 ("CAM_WBMODE".into(), ParamExtValue::U32(0)),
                 ("CAM_ISO".into(), ParamExtValue::U32(100)),
                 ("CAM_SHUTTERSPD".into(), ParamExtValue::F32(0.004)),
-                ("CAM_NAME".into(), ParamExtValue::Custom(b"FakeCam".to_vec())),
+                (
+                    "CAM_NAME".into(),
+                    ParamExtValue::Custom(b"FakeCam".to_vec()),
+                ),
             ],
             faults: Faults::default(),
         }
@@ -198,10 +201,19 @@ impl FakeAutopilot {
 
     /// Run a fake vehicle on `link`.
     pub fn spawn(link: Arc<dyn MavTransport>, cfg: FakeConfig) -> FakeAutopilot {
-        let mut st = FakeState { custom_mode: cfg.custom_mode, params: cfg.params.clone(), ext_params: cfg.ext_params.clone(), ..Default::default() };
+        let mut st = FakeState {
+            custom_mode: cfg.custom_mode,
+            params: cfg.params.clone(),
+            ext_params: cfg.ext_params.clone(),
+            ..Default::default()
+        };
         st.missions.insert(MissionType::Mission, vec![home_item()]);
         if cfg.legacy_geo {
-            for (n, v) in [("FENCE_TOTAL", ParamValue::I8(0)), ("FENCE_ACTION", ParamValue::I8(1)), ("RALLY_TOTAL", ParamValue::I8(0))] {
+            for (n, v) in [
+                ("FENCE_TOTAL", ParamValue::I8(0)),
+                ("FENCE_ACTION", ParamValue::I8(1)),
+                ("RALLY_TOTAL", ParamValue::I8(0)),
+            ] {
                 st.params.push((n.to_string(), v));
             }
         }
@@ -227,27 +239,42 @@ impl FakeAutopilot {
             log_stream: None,
             accel_pos: None,
             magcal: None,
-            gcs: MavHeader { system_id: 255, component_id: 190, sequence: 0 },
+            gcs: MavHeader {
+                system_id: 255,
+                component_id: 190,
+                sequence: 0,
+            },
         };
         let s2 = stop.clone();
-        let spawned = std::thread::Builder::new().name("mp-core:fake-autopilot".into()).spawn(move || {
-            let mut last_hb: Option<Instant> = None;
-            while !s2.load(Ordering::SeqCst) {
-                if let Ok(f) = rx.recv_timeout(Duration::from_millis(5)) {
-                    inner.handle(&f);
+        let spawned = std::thread::Builder::new()
+            .name("mp-core:fake-autopilot".into())
+            .spawn(move || {
+                let mut last_hb: Option<Instant> = None;
+                while !s2.load(Ordering::SeqCst) {
+                    if let Ok(f) = rx.recv_timeout(Duration::from_millis(5)) {
+                        inner.handle(&f);
+                    }
+                    let now = Instant::now();
+                    if last_hb.is_none_or(|t| {
+                        now.saturating_duration_since(t) >= inner.cfg.heartbeat_interval
+                    }) {
+                        last_hb = Some(now);
+                        inner.periodic();
+                    }
+                    inner.pump();
                 }
-                let now = Instant::now();
-                if last_hb.is_none_or(|t| now.saturating_duration_since(t) >= inner.cfg.heartbeat_interval) {
-                    last_hb = Some(now);
-                    inner.periodic();
-                }
-                inner.pump();
-            }
-        });
+            });
         if let Err(e) = spawned {
             log::error!("fake autopilot thread: {e}");
         }
-        FakeAutopilot { state, silent, stop, faults, link, cfg }
+        FakeAutopilot {
+            state,
+            silent,
+            stop,
+            faults,
+            link,
+            cfg,
+        }
     }
 
     /// Snapshot of the fake's state.
@@ -277,7 +304,14 @@ impl FakeAutopilot {
 
     /// Send an arbitrary message from the fake vehicle.
     pub fn inject(&self, msg: &MavMsg) {
-        let _ = self.link.send(MavHeader { system_id: self.cfg.sysid as u32, component_id: self.cfg.compid, sequence: 0 }, msg);
+        let _ = self.link.send(
+            MavHeader {
+                system_id: self.cfg.sysid as u32,
+                component_id: self.cfg.compid,
+                sequence: 0,
+            },
+            msg,
+        );
     }
 
     /// Configured system id.
@@ -293,7 +327,14 @@ impl Drop for FakeAutopilot {
 }
 
 fn home_item() -> MissionItem {
-    MissionItem { seq: 0, frame: MavFrame::MAV_FRAME_GLOBAL, x: -353_632_621, y: 1_491_652_374, z: 584.0, ..Default::default() }
+    MissionItem {
+        seq: 0,
+        frame: MavFrame::MAV_FRAME_GLOBAL,
+        x: -353_632_621,
+        y: 1_491_652_374,
+        z: 584.0,
+        ..Default::default()
+    }
 }
 
 struct Inner {
@@ -320,7 +361,11 @@ impl Inner {
     }
 
     fn raw_send_as(&self, compid: u8, msg: &MavMsg) {
-        let h = MavHeader { system_id: self.cfg.sysid as u32, component_id: compid, sequence: 0 };
+        let h = MavHeader {
+            system_id: self.cfg.sysid as u32,
+            component_id: compid,
+            sequence: 0,
+        };
         let _ = self.link.send(h, msg);
     }
 
@@ -372,11 +417,20 @@ impl Inner {
             mavtype: self.cfg.mav_type,
             autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
             base_mode: base,
-            system_status: if armed { MavState::MAV_STATE_ACTIVE } else { MavState::MAV_STATE_STANDBY },
+            system_status: if armed {
+                MavState::MAV_STATE_ACTIVE
+            } else {
+                MavState::MAV_STATE_STANDBY
+            },
             mavlink_version: 3,
         }));
         if self.cfg.telemetry {
-            self.raw_send(&MavMessage::ATTITUDE(ATTITUDE_DATA { roll: 0.01, pitch: -0.02, yaw: 1.0, ..Default::default() }));
+            self.raw_send(&MavMessage::ATTITUDE(ATTITUDE_DATA {
+                roll: 0.01,
+                pitch: -0.02,
+                yaw: 1.0,
+                ..Default::default()
+            }));
             self.raw_send(&MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {
                 lat: -353_632_621,
                 lon: 1_491_652_374,
@@ -385,17 +439,46 @@ impl Inner {
                 hdg: 9000,
                 ..Default::default()
             }));
-            self.raw_send(&MavMessage::SYS_STATUS(SYS_STATUS_DATA { voltage_battery: 12_600, current_battery: 1_000, battery_remaining: 80, ..Default::default() }));
-            self.raw_send(&MavMessage::RC_CHANNELS(RC_CHANNELS_DATA { chan1_raw: 1500, chan2_raw: 1500, chan3_raw: 1000, chan4_raw: 1500, chancount: 8, rssi: 200, ..Default::default() }));
+            self.raw_send(&MavMessage::SYS_STATUS(SYS_STATUS_DATA {
+                voltage_battery: 12_600,
+                current_battery: 1_000,
+                battery_remaining: 80,
+                ..Default::default()
+            }));
+            self.raw_send(&MavMessage::RC_CHANNELS(RC_CHANNELS_DATA {
+                chan1_raw: 1500,
+                chan2_raw: 1500,
+                chan3_raw: 1000,
+                chan4_raw: 1500,
+                chancount: 8,
+                rssi: 200,
+                ..Default::default()
+            }));
         }
         // magnetometer calibration simulation
         if let Some((started, mask)) = self.magcal {
             let pct = (started.elapsed().as_millis() / 5).min(100) as u8;
             if pct < 100 {
-                self.send(MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA { compass_id: 0, cal_mask: mask, cal_status: MagCalStatus::MAG_CAL_RUNNING_STEP_TWO, attempt: 1, completion_pct: pct, ..Default::default() }));
+                self.send(MavMessage::MAG_CAL_PROGRESS(MAG_CAL_PROGRESS_DATA {
+                    compass_id: 0,
+                    cal_mask: mask,
+                    cal_status: MagCalStatus::MAG_CAL_RUNNING_STEP_TWO,
+                    attempt: 1,
+                    completion_pct: pct,
+                    ..Default::default()
+                }));
             } else {
                 self.magcal = None;
-                self.raw_send(&MavMessage::MAG_CAL_REPORT(MAG_CAL_REPORT_DATA { compass_id: 0, cal_mask: mask, cal_status: MagCalStatus::MAG_CAL_SUCCESS, fitness: 4.2, ofs_x: 10.0, ofs_y: -20.0, ofs_z: 30.0, ..Default::default() }));
+                self.raw_send(&MavMessage::MAG_CAL_REPORT(MAG_CAL_REPORT_DATA {
+                    compass_id: 0,
+                    cal_mask: mask,
+                    cal_status: MagCalStatus::MAG_CAL_SUCCESS,
+                    fitness: 4.2,
+                    ofs_x: 10.0,
+                    ofs_y: -20.0,
+                    ofs_z: 30.0,
+                    ..Default::default()
+                }));
             }
         }
         // mission upload: vehicle re-requests on timeout
@@ -415,7 +498,9 @@ impl Inner {
 
     /// Stream pending log data.
     fn pump(&mut self) {
-        let Some(ls) = self.log_stream.as_mut() else { return };
+        let Some(ls) = self.log_stream.as_mut() else {
+            return;
+        };
         let mut batch = Vec::new();
         for _ in 0..20 {
             if ls.ofs >= ls.end {
@@ -428,11 +513,24 @@ impl Inner {
             self.log_stream = None;
         }
         for (id, ofs) in batch {
-            let data = self.cfg.logs.get((id as usize).wrapping_sub(1)).cloned().unwrap_or_default();
-            let chunk = data.get(ofs as usize..(ofs as usize + 90).min(data.len())).unwrap_or(&[]).to_vec();
+            let data = self
+                .cfg
+                .logs
+                .get((id as usize).wrapping_sub(1))
+                .cloned()
+                .unwrap_or_default();
+            let chunk = data
+                .get(ofs as usize..(ofs as usize + 90).min(data.len()))
+                .unwrap_or(&[])
+                .to_vec();
             let mut buf = [0u8; 90];
             buf[..chunk.len()].copy_from_slice(&chunk);
-            self.send(MavMessage::LOG_DATA(LOG_DATA_DATA { ofs, id, count: chunk.len() as u8, data: buf }));
+            self.send(MavMessage::LOG_DATA(LOG_DATA_DATA {
+                ofs,
+                id,
+                count: chunk.len() as u8,
+                data: buf,
+            }));
         }
     }
 
@@ -447,7 +545,12 @@ impl Inner {
         if f.header.system_id != self.cfg.sysid as u32 {
             self.gcs = f.header;
         }
-        *self.state.lock().received.entry(mavlink::Message::message_name(&f.msg)).or_default() += 1;
+        *self
+            .state
+            .lock()
+            .received
+            .entry(mavlink::Message::message_name(&f.msg))
+            .or_default() += 1;
         let me = (self.cfg.sysid, self.cfg.compid);
         let to_me = |s: u8, c: u8| s == me.0 && (c == me.1 || c == 0);
         match &f.msg {
@@ -462,10 +565,16 @@ impl Inner {
                 let params = self.state.lock().params.clone();
                 let n = params.len() as u16;
                 let found = if d.param_index >= 0 {
-                    params.get(d.param_index as usize).map(|p| (d.param_index as u16, p.clone()))
+                    params
+                        .get(d.param_index as usize)
+                        .map(|p| (d.param_index as u16, p.clone()))
                 } else {
                     let want = chars_to_string(&d.param_id);
-                    params.iter().enumerate().find(|(_, p)| p.0 == want).map(|(i, p)| (i as u16, p.clone()))
+                    params
+                        .iter()
+                        .enumerate()
+                        .find(|(_, p)| p.0 == want)
+                        .map(|(i, p)| (i as u16, p.clone()))
                 };
                 if let Some((i, (name, v))) = found {
                     self.send_param(&name, v, i, n);
@@ -480,10 +589,14 @@ impl Inner {
                 let updated = {
                     let mut s = self.state.lock();
                     let n = s.params.len() as u16;
-                    s.params.iter_mut().enumerate().find(|(_, p)| p.0 == name).map(|(i, p)| {
-                        p.1 = p.1.with_value(val);
-                        (i as u16, p.1, n)
-                    })
+                    s.params
+                        .iter_mut()
+                        .enumerate()
+                        .find(|(_, p)| p.0 == name)
+                        .map(|(i, p)| {
+                            p.1 = p.1.with_value(val);
+                            (i as u16, p.1, n)
+                        })
                 };
                 if let Some((i, v, n)) = updated {
                     let _ = i;
@@ -491,23 +604,39 @@ impl Inner {
                     self.send_param(&name, v, u16::MAX, n);
                 }
             }
-            MavMessage::PARAM_EXT_REQUEST_LIST(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+            MavMessage::PARAM_EXT_REQUEST_LIST(d)
+                if d.target_system == me.0 && d.target_component == self.cfg.ext_compid =>
+            {
                 let params = self.state.lock().ext_params.clone();
                 let n = params.len() as u16;
                 for (i, (name, v)) in params.iter().enumerate() {
                     self.send_ext_value(name, v, i as u16, n);
                 }
             }
-            MavMessage::PARAM_EXT_REQUEST_READ(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+            MavMessage::PARAM_EXT_REQUEST_READ(d)
+                if d.target_system == me.0 && d.target_component == self.cfg.ext_compid =>
+            {
                 let params = self.state.lock().ext_params.clone();
                 let n = params.len() as u16;
                 let want = chars_to_string(&d.param_id);
-                let found = if d.param_index >= 0 { params.get(d.param_index as usize).map(|p| (d.param_index as u16, p)) } else { params.iter().enumerate().find(|(_, p)| p.0 == want).map(|(i, p)| (i as u16, p)) };
+                let found = if d.param_index >= 0 {
+                    params
+                        .get(d.param_index as usize)
+                        .map(|p| (d.param_index as u16, p))
+                } else {
+                    params
+                        .iter()
+                        .enumerate()
+                        .find(|(_, p)| p.0 == want)
+                        .map(|(i, p)| (i as u16, p))
+                };
                 if let Some((i, (name, v))) = found {
                     self.send_ext_value(name, v, i, n);
                 }
             }
-            MavMessage::PARAM_EXT_SET(d) if d.target_system == me.0 && d.target_component == self.cfg.ext_compid => {
+            MavMessage::PARAM_EXT_SET(d)
+                if d.target_system == me.0 && d.target_component == self.cfg.ext_compid =>
+            {
                 let name = chars_to_string(&d.param_id);
                 let v = ParamExtValue::from_wire(&d.param_value, d.param_type);
                 let ok = {
@@ -520,7 +649,14 @@ impl Inner {
                         _ => false,
                     }
                 };
-                let ack = |r: ParamAck| MavMessage::PARAM_EXT_ACK(PARAM_EXT_ACK_DATA { param_id: d.param_id, param_value: d.param_value, param_type: d.param_type, param_result: r });
+                let ack = |r: ParamAck| {
+                    MavMessage::PARAM_EXT_ACK(PARAM_EXT_ACK_DATA {
+                        param_id: d.param_id,
+                        param_value: d.param_value,
+                        param_type: d.param_type,
+                        param_result: r,
+                    })
+                };
                 let ext = self.cfg.ext_compid;
                 if !ok {
                     self.send_as(ext, ack(ParamAck::PARAM_ACK_FAILED));
@@ -533,7 +669,15 @@ impl Inner {
             }
             MavMessage::TERRAIN_DATA(d) => self.state.lock().terrain_data.push(d.clone()),
             MavMessage::TERRAIN_CHECK(d) => {
-                self.send(MavMessage::TERRAIN_REPORT(TERRAIN_REPORT_DATA { lat: d.lat, lon: d.lon, terrain_height: 584.0, current_height: 0.0, spacing: 100, pending: 0, loaded: 56 }));
+                self.send(MavMessage::TERRAIN_REPORT(TERRAIN_REPORT_DATA {
+                    lat: d.lat,
+                    lon: d.lon,
+                    terrain_height: 584.0,
+                    current_height: 0.0,
+                    spacing: 100,
+                    pending: 0,
+                    loaded: 56,
+                }));
             }
             MavMessage::FENCE_POINT(d) if to_me(d.target_system, d.target_component) => {
                 let total = self.param_f64("FENCE_TOTAL") as usize;
@@ -546,9 +690,22 @@ impl Inner {
             MavMessage::FENCE_FETCH_POINT(d) if to_me(d.target_system, d.target_component) => {
                 let total = self.param_f64("FENCE_TOTAL") as usize;
                 if (d.idx as usize) < total {
-                    let (lat, lng) = self.state.lock().legacy_fence.get(d.idx as usize).copied().unwrap_or((0.0, 0.0));
+                    let (lat, lng) = self
+                        .state
+                        .lock()
+                        .legacy_fence
+                        .get(d.idx as usize)
+                        .copied()
+                        .unwrap_or((0.0, 0.0));
                     let (ts, tc) = (self.gcs.system_id as u8, self.gcs.component_id);
-                    self.send(MavMessage::FENCE_POINT(FENCE_POINT_DATA { lat, lng, target_system: ts, target_component: tc, idx: d.idx, count: total as u8 }));
+                    self.send(MavMessage::FENCE_POINT(FENCE_POINT_DATA {
+                        lat,
+                        lng,
+                        target_system: ts,
+                        target_component: tc,
+                        idx: d.idx,
+                        count: total as u8,
+                    }));
                 }
             }
             MavMessage::RALLY_POINT(d) if to_me(d.target_system, d.target_component) => {
@@ -562,7 +719,13 @@ impl Inner {
             MavMessage::RALLY_FETCH_POINT(d) if to_me(d.target_system, d.target_component) => {
                 let total = self.param_f64("RALLY_TOTAL") as usize;
                 if (d.idx as usize) < total {
-                    let mut p = self.state.lock().legacy_rally.get(d.idx as usize).cloned().unwrap_or_default();
+                    let mut p = self
+                        .state
+                        .lock()
+                        .legacy_rally
+                        .get(d.idx as usize)
+                        .cloned()
+                        .unwrap_or_default();
                     p.idx = d.idx;
                     p.count = total as u8;
                     p.target_system = self.gcs.system_id as u8;
@@ -571,9 +734,23 @@ impl Inner {
                 }
             }
             MavMessage::MISSION_REQUEST_LIST(d) if to_me(d.target_system, d.target_component) => {
-                let Some(mt) = MissionType::from_mav(d.mission_type) else { return };
-                let count = self.state.lock().missions.get(&mt).map(|m| m.len()).unwrap_or(0) as u16;
-                self.send(MavMessage::MISSION_COUNT(MISSION_COUNT_DATA { count, target_system: (self.gcs.system_id as u8), target_component: self.gcs.component_id, mission_type: d.mission_type, opaque_id: 0 }));
+                let Some(mt) = MissionType::from_mav(d.mission_type) else {
+                    return;
+                };
+                let count = self
+                    .state
+                    .lock()
+                    .missions
+                    .get(&mt)
+                    .map(|m| m.len())
+                    .unwrap_or(0) as u16;
+                self.send(MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+                    count,
+                    target_system: (self.gcs.system_id as u8),
+                    target_component: self.gcs.component_id,
+                    mission_type: d.mission_type,
+                    opaque_id: 0,
+                }));
             }
             MavMessage::MISSION_REQUEST_INT(d) if to_me(d.target_system, d.target_component) => {
                 if self.cfg.legacy_mission_only {
@@ -585,28 +762,64 @@ impl Inner {
                 self.send_mission_item(d.mission_type, d.seq, false);
             }
             MavMessage::MISSION_COUNT(d) if to_me(d.target_system, d.target_component) => {
-                let Some(mt) = MissionType::from_mav(d.mission_type) else { return };
+                let Some(mt) = MissionType::from_mav(d.mission_type) else {
+                    return;
+                };
                 if d.count == 0 {
                     self.state.lock().missions.insert(mt, Vec::new());
                     self.mission_ack(mt, MavMissionResult::MAV_MISSION_ACCEPTED);
                     return;
                 }
-                if self.upload.as_ref().is_some_and(|u| u.mt == mt && !u.partial && u.items.len() == d.count as usize && u.next == 0) {
+                if self.upload.as_ref().is_some_and(|u| {
+                    u.mt == mt && !u.partial && u.items.len() == d.count as usize && u.next == 0
+                }) {
                     // duplicate COUNT: just re-request
                 } else {
-                    self.upload = Some(Upload { mt, next: 0, end: d.count - 1, partial: false, items: vec![MissionItem::default(); d.count as usize], last_req: Instant::now(), retries: 0 });
+                    self.upload = Some(Upload {
+                        mt,
+                        next: 0,
+                        end: d.count - 1,
+                        partial: false,
+                        items: vec![MissionItem::default(); d.count as usize],
+                        last_req: Instant::now(),
+                        retries: 0,
+                    });
                 }
                 self.request_item(mt, 0);
             }
-            MavMessage::MISSION_WRITE_PARTIAL_LIST(d) if to_me(d.target_system, d.target_component) => {
-                let Some(mt) = MissionType::from_mav(d.mission_type) else { return };
-                let len = self.state.lock().missions.get(&mt).map(|m| m.len()).unwrap_or(0);
+            MavMessage::MISSION_WRITE_PARTIAL_LIST(d)
+                if to_me(d.target_system, d.target_component) =>
+            {
+                let Some(mt) = MissionType::from_mav(d.mission_type) else {
+                    return;
+                };
+                let len = self
+                    .state
+                    .lock()
+                    .missions
+                    .get(&mt)
+                    .map(|m| m.len())
+                    .unwrap_or(0);
                 if d.start_index < 0 || d.end_index < d.start_index || d.end_index as usize >= len {
                     self.mission_ack(mt, MavMissionResult::MAV_MISSION_ERROR);
                     return;
                 }
-                let items = self.state.lock().missions.get(&mt).cloned().unwrap_or_default();
-                self.upload = Some(Upload { mt, next: d.start_index as u16, end: d.end_index as u16, partial: true, items, last_req: Instant::now(), retries: 0 });
+                let items = self
+                    .state
+                    .lock()
+                    .missions
+                    .get(&mt)
+                    .cloned()
+                    .unwrap_or_default();
+                self.upload = Some(Upload {
+                    mt,
+                    next: d.start_index as u16,
+                    end: d.end_index as u16,
+                    partial: true,
+                    items,
+                    last_req: Instant::now(),
+                    retries: 0,
+                });
                 self.request_item(mt, d.start_index as u16);
             }
             MavMessage::MISSION_ITEM_INT(d) if to_me(d.target_system, d.target_component) => {
@@ -617,45 +830,78 @@ impl Inner {
             }
             MavMessage::MISSION_CLEAR_ALL(d) if to_me(d.target_system, d.target_component) => {
                 if let Some(mt) = MissionType::from_mav(d.mission_type) {
-                    let v = if mt == MissionType::Mission { vec![home_item()] } else { Vec::new() };
+                    let v = if mt == MissionType::Mission {
+                        vec![home_item()]
+                    } else {
+                        Vec::new()
+                    };
                     self.state.lock().missions.insert(mt, v);
                     self.mission_ack(mt, MavMissionResult::MAV_MISSION_ACCEPTED);
                 }
             }
             MavMessage::MISSION_SET_CURRENT(d) if to_me(d.target_system, d.target_component) => {
-                let total = self.state.lock().missions.get(&MissionType::Mission).map(|m| m.len()).unwrap_or(0) as u16;
+                let total = self
+                    .state
+                    .lock()
+                    .missions
+                    .get(&MissionType::Mission)
+                    .map(|m| m.len())
+                    .unwrap_or(0) as u16;
                 if d.seq < total {
                     self.state.lock().current_seq = d.seq;
                 }
                 let seq = self.state.lock().current_seq;
-                self.send(MavMessage::MISSION_CURRENT(MISSION_CURRENT_DATA { seq, total, ..Default::default() }));
+                self.send(MavMessage::MISSION_CURRENT(MISSION_CURRENT_DATA {
+                    seq,
+                    total,
+                    ..Default::default()
+                }));
             }
             MavMessage::COMMAND_LONG(d) if to_me(d.target_system, d.target_component) => {
                 self.state.lock().commands.push(d.clone());
-                let p = [d.param1, d.param2, d.param3, d.param4, d.param5, d.param6, d.param7];
+                let p = [
+                    d.param1, d.param2, d.param3, d.param4, d.param5, d.param6, d.param7,
+                ];
                 self.command(d.command, p);
             }
             MavMessage::COMMAND_INT(d) if to_me(d.target_system, d.target_component) => {
                 self.state.lock().commands_int.push(d.clone());
-                self.command(d.command, [d.param1, d.param2, d.param3, d.param4, d.x as f32, d.y as f32, d.z]);
+                self.command(
+                    d.command,
+                    [
+                        d.param1, d.param2, d.param3, d.param4, d.x as f32, d.y as f32, d.z,
+                    ],
+                );
             }
             MavMessage::SET_MODE(d) if d.target_system == me.0 => {
                 self.state.lock().custom_mode = d.custom_mode;
             }
-            MavMessage::SET_POSITION_TARGET_GLOBAL_INT(d) if to_me(d.target_system, d.target_component) => {
+            MavMessage::SET_POSITION_TARGET_GLOBAL_INT(d)
+                if to_me(d.target_system, d.target_component) =>
+            {
                 let mut st = self.state.lock();
                 st.position_targets += 1;
                 st.last_global_target = Some(d.clone());
             }
-            MavMessage::SET_POSITION_TARGET_LOCAL_NED(d) if to_me(d.target_system, d.target_component) => {
+            MavMessage::SET_POSITION_TARGET_LOCAL_NED(d)
+                if to_me(d.target_system, d.target_component) =>
+            {
                 self.state.lock().position_targets += 1;
             }
             MavMessage::SET_GPS_GLOBAL_ORIGIN(d) if d.target_system == me.0 => {
                 self.state.lock().gps_origin = Some((d.latitude, d.longitude, d.altitude));
-                self.send(MavMessage::GPS_GLOBAL_ORIGIN(GPS_GLOBAL_ORIGIN_DATA { latitude: d.latitude, longitude: d.longitude, altitude: d.altitude, time_usec: 0 }));
+                self.send(MavMessage::GPS_GLOBAL_ORIGIN(GPS_GLOBAL_ORIGIN_DATA {
+                    latitude: d.latitude,
+                    longitude: d.longitude,
+                    altitude: d.altitude,
+                    time_usec: 0,
+                }));
             }
             MavMessage::REQUEST_DATA_STREAM(d) if to_me(d.target_system, d.target_component) => {
-                self.state.lock().streams_requested.push((d.req_stream_id as u8, d.req_message_rate));
+                self.state
+                    .lock()
+                    .streams_requested
+                    .push((d.req_stream_id as u8, d.req_message_rate));
             }
             MavMessage::FILE_TRANSFER_PROTOCOL(d) if to_me(d.target_system, d.target_component) => {
                 if let Some(p) = FtpPayload::decode(&d.payload) {
@@ -665,19 +911,42 @@ impl Inner {
             MavMessage::LOG_REQUEST_LIST(d) if to_me(d.target_system, d.target_component) => {
                 let n = self.cfg.logs.len() as u16;
                 if n == 0 {
-                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA { num_logs: 0, ..Default::default() }));
+                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA {
+                        num_logs: 0,
+                        ..Default::default()
+                    }));
                     return;
                 }
                 let (start, end) = (d.start.max(1), d.end.min(n));
                 for id in start..=end {
-                    let size = self.cfg.logs.get(id as usize - 1).map(|l| l.len()).unwrap_or(0) as u32;
-                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA { time_utc: 1_704_164_645, size, id, num_logs: n, last_log_num: n }));
+                    let size = self
+                        .cfg
+                        .logs
+                        .get(id as usize - 1)
+                        .map(|l| l.len())
+                        .unwrap_or(0) as u32;
+                    self.send(MavMessage::LOG_ENTRY(LOG_ENTRY_DATA {
+                        time_utc: 1_704_164_645,
+                        size,
+                        id,
+                        num_logs: n,
+                        last_log_num: n,
+                    }));
                 }
             }
             MavMessage::LOG_REQUEST_DATA(d) if to_me(d.target_system, d.target_component) => {
-                let size = self.cfg.logs.get((d.id as usize).wrapping_sub(1)).map(|l| l.len()).unwrap_or(0) as u32;
+                let size = self
+                    .cfg
+                    .logs
+                    .get((d.id as usize).wrapping_sub(1))
+                    .map(|l| l.len())
+                    .unwrap_or(0) as u32;
                 let end = d.ofs.saturating_add(d.count).min(size);
-                self.log_stream = Some(LogStream { id: d.id, ofs: d.ofs, end });
+                self.log_stream = Some(LogStream {
+                    id: d.id,
+                    ofs: d.ofs,
+                    end,
+                });
             }
             MavMessage::LOG_REQUEST_END(_) => self.log_stream = None,
             MavMessage::LOG_ERASE(_) => self.cfg.logs.clear(),
@@ -687,26 +956,63 @@ impl Inner {
 
     fn send_param(&mut self, name: &str, v: ParamValue, index: u16, count: u16) {
         let (w, t) = v.to_wire(crate::params::ParamEncoding::Cast);
-        self.send(MavMessage::PARAM_VALUE(PARAM_VALUE_DATA { param_value: w, param_count: count, param_index: index, param_id: string_to_chars(name), param_type: t }));
+        self.send(MavMessage::PARAM_VALUE(PARAM_VALUE_DATA {
+            param_value: w,
+            param_count: count,
+            param_index: index,
+            param_id: string_to_chars(name),
+            param_type: t,
+        }));
     }
 
     fn param_f64(&self, name: &str) -> f64 {
-        self.state.lock().params.iter().find(|p| p.0 == name).map(|p| p.1.as_f64()).unwrap_or(0.0)
+        self.state
+            .lock()
+            .params
+            .iter()
+            .find(|p| p.0 == name)
+            .map(|p| p.1.as_f64())
+            .unwrap_or(0.0)
     }
 
     fn send_ext_value(&mut self, name: &str, v: &ParamExtValue, index: u16, count: u16) {
         let ext = self.cfg.ext_compid;
-        self.send_as(ext, MavMessage::PARAM_EXT_VALUE(PARAM_EXT_VALUE_DATA { param_count: count, param_index: index, param_id: string_to_chars(name), param_value: mavlink::types::CharArray::new(v.to_wire()), param_type: v.ext_type() }));
+        self.send_as(
+            ext,
+            MavMessage::PARAM_EXT_VALUE(PARAM_EXT_VALUE_DATA {
+                param_count: count,
+                param_index: index,
+                param_id: string_to_chars(name),
+                param_value: mavlink::types::CharArray::new(v.to_wire()),
+                param_type: v.ext_type(),
+            }),
+        );
     }
 
     fn mission_ack(&mut self, mt: MissionType, r: MavMissionResult) {
-        self.send(MavMessage::MISSION_ACK(MISSION_ACK_DATA { target_system: (self.gcs.system_id as u8), target_component: self.gcs.component_id, mavtype: r, mission_type: mt.to_mav(), opaque_id: 0 }));
+        self.send(MavMessage::MISSION_ACK(MISSION_ACK_DATA {
+            target_system: (self.gcs.system_id as u8),
+            target_component: self.gcs.component_id,
+            mavtype: r,
+            mission_type: mt.to_mav(),
+            opaque_id: 0,
+        }));
     }
 
     fn send_mission_item(&mut self, mt: MavMissionType, seq: u16, int: bool) {
-        let Some(t) = MissionType::from_mav(mt) else { return };
-        let item = self.state.lock().missions.get(&t).and_then(|m| m.get(seq as usize).copied());
-        let target = crate::conn::Target { sysid: (self.gcs.system_id as u8), compid: self.gcs.component_id };
+        let Some(t) = MissionType::from_mav(mt) else {
+            return;
+        };
+        let item = self
+            .state
+            .lock()
+            .missions
+            .get(&t)
+            .and_then(|m| m.get(seq as usize).copied());
+        let target = crate::conn::Target {
+            sysid: (self.gcs.system_id as u8),
+            compid: self.gcs.component_id,
+        };
         match item {
             Some(mut it) => {
                 it.seq = seq;
@@ -724,9 +1030,19 @@ impl Inner {
     fn request_item(&mut self, mt: MissionType, seq: u16) {
         let (s, c) = ((self.gcs.system_id as u8), self.gcs.component_id);
         if self.cfg.legacy_mission_only {
-            self.send(MavMessage::MISSION_REQUEST(MISSION_REQUEST_DATA { seq, target_system: s, target_component: c, mission_type: mt.to_mav() }));
+            self.send(MavMessage::MISSION_REQUEST(MISSION_REQUEST_DATA {
+                seq,
+                target_system: s,
+                target_component: c,
+                mission_type: mt.to_mav(),
+            }));
         } else {
-            self.send(MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA { seq, target_system: s, target_component: c, mission_type: mt.to_mav() }));
+            self.send(MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {
+                seq,
+                target_system: s,
+                target_component: c,
+                mission_type: mt.to_mav(),
+            }));
         }
     }
 
@@ -736,7 +1052,9 @@ impl Inner {
             self.mission_ack(it.mission_type, MavMissionResult::MAV_MISSION_ACCEPTED);
             return;
         }
-        let Some(u) = self.upload.as_mut() else { return };
+        let Some(u) = self.upload.as_mut() else {
+            return;
+        };
         if it.mission_type != u.mt || it.seq != u.next {
             return; // duplicate or out of order: ignore, our timer re-requests
         }
@@ -759,7 +1077,14 @@ impl Inner {
     }
 
     fn ack(&mut self, cmd: MavCmd, result: MavResult, progress: u8) {
-        self.send(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA { command: cmd, result, progress, result_param2: 0, target_system: (self.gcs.system_id as u8), target_component: self.gcs.component_id }));
+        self.send(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+            command: cmd,
+            result,
+            progress,
+            result_param2: 0,
+            target_system: (self.gcs.system_id as u8),
+            target_component: self.gcs.component_id,
+        }));
     }
 
     fn command(&mut self, cmd: MavCmd, p: [f32; 7]) {
@@ -780,7 +1105,11 @@ impl Inner {
             MavCmd::MAV_CMD_REQUEST_MESSAGE if p[0] as u32 == 148 => {
                 self.ack(cmd, MavResult::MAV_RESULT_ACCEPTED, 0);
                 self.send(MavMessage::AUTOPILOT_VERSION(AUTOPILOT_VERSION_DATA {
-                    flight_sw_version: if self.cfg.legacy_geo { (3 << 24) | (6 << 16) | 255 } else { (4 << 24) | (6 << 16) | 255 },
+                    flight_sw_version: if self.cfg.legacy_geo {
+                        (3 << 24) | (6 << 16) | 255
+                    } else {
+                        (4 << 24) | (6 << 16) | 255
+                    },
                     capabilities: if self.cfg.legacy_geo {
                         MavProtocolCapability::empty()
                     } else {
@@ -827,8 +1156,19 @@ impl Inner {
     }
 
     fn vehicle_command(&mut self, cmd: MavCmd, p1: f32) {
-        self.send(MavMessage::COMMAND_LONG(COMMAND_LONG_DATA { param1: p1, command: cmd, target_system: (self.gcs.system_id as u8), target_component: self.gcs.component_id, ..Default::default() }));
-        self.send(MavMessage::STATUSTEXT(STATUSTEXT_DATA { severity: MavSeverity::MAV_SEVERITY_INFO, text: string_to_chars("Place vehicle and press any key."), id: 0, chunk_seq: 0 }));
+        self.send(MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
+            param1: p1,
+            command: cmd,
+            target_system: (self.gcs.system_id as u8),
+            target_component: self.gcs.component_id,
+            ..Default::default()
+        }));
+        self.send(MavMessage::STATUSTEXT(STATUSTEXT_DATA {
+            severity: MavSeverity::MAV_SEVERITY_INFO,
+            text: string_to_chars("Place vehicle and press any key."),
+            id: 0,
+            chunk_seq: 0,
+        }));
     }
 
     // ---------------- FTP ----------------
@@ -844,15 +1184,39 @@ impl Inner {
     }
 
     fn ftp_send(&mut self, p: &FtpPayload) {
-        self.send(MavMessage::FILE_TRANSFER_PROTOCOL(FILE_TRANSFER_PROTOCOL_DATA { target_network: 0, target_system: (self.gcs.system_id as u8), target_component: self.gcs.component_id, payload: p.encode() }));
+        self.send(MavMessage::FILE_TRANSFER_PROTOCOL(
+            FILE_TRANSFER_PROTOCOL_DATA {
+                target_network: 0,
+                target_system: (self.gcs.system_id as u8),
+                target_component: self.gcs.component_id,
+                payload: p.encode(),
+            },
+        ));
     }
 
     fn nak(&mut self, req: &FtpPayload, code: u8) {
-        self.ftp_reply(req, FtpPayload { opcode: ftpop::NAK, data: vec![code], offset: req.offset, ..Default::default() });
+        self.ftp_reply(
+            req,
+            FtpPayload {
+                opcode: ftpop::NAK,
+                data: vec![code],
+                offset: req.offset,
+                ..Default::default()
+            },
+        );
     }
 
     fn ack_data(&mut self, req: &FtpPayload, session: u8, offset: u32, data: Vec<u8>) {
-        self.ftp_reply(req, FtpPayload { opcode: ftpop::ACK, session, offset, data, ..Default::default() });
+        self.ftp_reply(
+            req,
+            FtpPayload {
+                opcode: ftpop::ACK,
+                session,
+                offset,
+                data,
+                ..Default::default()
+            },
+        );
     }
 
     fn file_bytes(&self, path: &str) -> Option<Vec<u8>> {
@@ -863,7 +1227,12 @@ impl Inner {
                 .params
                 .iter()
                 .map(|(n, v)| {
-                    let def = self.cfg.params.iter().find(|(m, _)| m == n).map(|(_, d)| *d);
+                    let def = self
+                        .cfg
+                        .params
+                        .iter()
+                        .find(|(m, _)| m == n)
+                        .map(|(_, d)| *d);
                     (n.clone(), *v, def)
                 })
                 .collect();
@@ -884,7 +1253,9 @@ impl Inner {
             self.nak(&req, ftperr::UNKNOWN_COMMAND);
             return;
         }
-        let path = String::from_utf8_lossy(&req.data).trim_end_matches('\0').to_string();
+        let path = String::from_utf8_lossy(&req.data)
+            .trim_end_matches('\0')
+            .to_string();
         match req.opcode {
             ftpop::NONE => self.ack_data(&req, 0, 0, Vec::new()),
             ftpop::RESET_SESSIONS => {
@@ -901,7 +1272,11 @@ impl Inner {
             }
             ftpop::LIST_DIRECTORY => {
                 let dir = path.trim_end_matches('/').to_string();
-                let prefix = if dir.is_empty() { "/".to_string() } else { format!("{dir}/") };
+                let prefix = if dir.is_empty() {
+                    "/".to_string()
+                } else {
+                    format!("{dir}/")
+                };
                 let s = self.state.lock();
                 if !s.dirs.contains(if dir.is_empty() { "/" } else { &dir }) {
                     drop(s);
@@ -909,10 +1284,18 @@ impl Inner {
                     return;
                 }
                 let mut entries: Vec<String> = Vec::new();
-                for d in s.dirs.iter().filter(|d| d.starts_with(&prefix) && d.len() > prefix.len() && !d[prefix.len()..].contains('/')) {
+                for d in s.dirs.iter().filter(|d| {
+                    d.starts_with(&prefix)
+                        && d.len() > prefix.len()
+                        && !d[prefix.len()..].contains('/')
+                }) {
                     entries.push(format!("D{}", &d[prefix.len()..]));
                 }
-                for (f, data) in s.files.iter().filter(|(f, _)| f.starts_with(&prefix) && !f[prefix.len()..].contains('/')) {
+                for (f, data) in s
+                    .files
+                    .iter()
+                    .filter(|(f, _)| f.starts_with(&prefix) && !f[prefix.len()..].contains('/'))
+                {
                     entries.push(format!("F{}\t{}", &f[prefix.len()..], data.len()));
                 }
                 drop(s);
@@ -933,32 +1316,71 @@ impl Inner {
             }
             ftpop::OPEN_FILE_RO => match self.file_bytes(&path) {
                 Some(data) => {
-                    let sid = (1..=255u8).find(|i| !self.ftp_sessions.contains_key(i)).unwrap_or(1);
+                    let sid = (1..=255u8)
+                        .find(|i| !self.ftp_sessions.contains_key(i))
+                        .unwrap_or(1);
                     let size = data.len() as u32;
-                    self.ftp_sessions.insert(sid, FtpSession { path, data, write: false });
+                    self.ftp_sessions.insert(
+                        sid,
+                        FtpSession {
+                            path,
+                            data,
+                            write: false,
+                        },
+                    );
                     self.ack_data(&req, sid, 0, size.to_le_bytes().to_vec());
                 }
                 None => self.nak(&req, ftperr::FILE_NOT_FOUND),
             },
             ftpop::CREATE_FILE => {
-                let sid = (1..=255u8).find(|i| !self.ftp_sessions.contains_key(i)).unwrap_or(1);
-                self.ftp_sessions.insert(sid, FtpSession { path, data: Vec::new(), write: true });
+                let sid = (1..=255u8)
+                    .find(|i| !self.ftp_sessions.contains_key(i))
+                    .unwrap_or(1);
+                self.ftp_sessions.insert(
+                    sid,
+                    FtpSession {
+                        path,
+                        data: Vec::new(),
+                        write: true,
+                    },
+                );
                 self.ack_data(&req, sid, 0, Vec::new());
             }
             ftpop::OPEN_FILE_WO => match self.file_bytes(&path) {
                 Some(data) => {
-                    let sid = (1..=255u8).find(|i| !self.ftp_sessions.contains_key(i)).unwrap_or(1);
-                    self.ftp_sessions.insert(sid, FtpSession { path, data, write: true });
+                    let sid = (1..=255u8)
+                        .find(|i| !self.ftp_sessions.contains_key(i))
+                        .unwrap_or(1);
+                    self.ftp_sessions.insert(
+                        sid,
+                        FtpSession {
+                            path,
+                            data,
+                            write: true,
+                        },
+                    );
                     self.ack_data(&req, sid, 0, Vec::new());
                 }
                 None => self.nak(&req, ftperr::FILE_NOT_FOUND),
             },
             ftpop::TRUNCATE_FILE => {
-                let done = self.state.lock().files.get_mut(&path).map(|d| d.resize(req.offset as usize, 0)).is_some();
-                if done { self.ack_data(&req, 0, 0, Vec::new()) } else { self.nak(&req, ftperr::FILE_NOT_FOUND) }
+                let done = self
+                    .state
+                    .lock()
+                    .files
+                    .get_mut(&path)
+                    .map(|d| d.resize(req.offset as usize, 0))
+                    .is_some();
+                if done {
+                    self.ack_data(&req, 0, 0, Vec::new())
+                } else {
+                    self.nak(&req, ftperr::FILE_NOT_FOUND)
+                }
             }
             ftpop::READ_FILE => {
-                let Some(s) = self.ftp_sessions.get(&req.session) else { return self.nak(&req, ftperr::INVALID_SESSION) };
+                let Some(s) = self.ftp_sessions.get(&req.session) else {
+                    return self.nak(&req, ftperr::INVALID_SESSION);
+                };
                 let want = req.data.first().copied().unwrap_or(FTP_DATA_LEN as u8) as usize;
                 let off = req.offset as usize;
                 if off >= s.data.len() {
@@ -968,31 +1390,59 @@ impl Inner {
                 self.ack_data(&req, req.session, req.offset, chunk);
             }
             ftpop::BURST_READ_FILE => {
-                let Some(s) = self.ftp_sessions.get(&req.session) else { return self.nak(&req, ftperr::INVALID_SESSION) };
+                let Some(s) = self.ftp_sessions.get(&req.session) else {
+                    return self.nak(&req, ftperr::INVALID_SESSION);
+                };
                 let data = s.data.clone();
                 let mut off = req.offset as usize;
                 let mut seq = req.seq;
                 for i in 0..self.cfg.burst_len {
                     seq = seq.wrapping_add(1);
                     if off >= data.len() {
-                        let p = FtpPayload { seq, session: req.session, opcode: ftpop::NAK, req_opcode: ftpop::BURST_READ_FILE, offset: data.len() as u32, data: vec![ftperr::EOF], ..Default::default() };
+                        let p = FtpPayload {
+                            seq,
+                            session: req.session,
+                            opcode: ftpop::NAK,
+                            req_opcode: ftpop::BURST_READ_FILE,
+                            offset: data.len() as u32,
+                            data: vec![ftperr::EOF],
+                            ..Default::default()
+                        };
                         self.ftp_send(&p);
                         return;
                     }
                     let end = (off + FTP_DATA_LEN).min(data.len());
                     let last = i + 1 == self.cfg.burst_len || end >= data.len();
-                    let p = FtpPayload { seq, session: req.session, opcode: ftpop::ACK, req_opcode: ftpop::BURST_READ_FILE, burst_complete: last && end < data.len(), offset: off as u32, data: data[off..end].to_vec() };
+                    let p = FtpPayload {
+                        seq,
+                        session: req.session,
+                        opcode: ftpop::ACK,
+                        req_opcode: ftpop::BURST_READ_FILE,
+                        burst_complete: last && end < data.len(),
+                        offset: off as u32,
+                        data: data[off..end].to_vec(),
+                    };
                     self.ftp_send(&p);
                     off = end;
                     if last && end >= data.len() {
-                        let p = FtpPayload { seq: seq.wrapping_add(1), session: req.session, opcode: ftpop::NAK, req_opcode: ftpop::BURST_READ_FILE, offset: data.len() as u32, data: vec![ftperr::EOF], ..Default::default() };
+                        let p = FtpPayload {
+                            seq: seq.wrapping_add(1),
+                            session: req.session,
+                            opcode: ftpop::NAK,
+                            req_opcode: ftpop::BURST_READ_FILE,
+                            offset: data.len() as u32,
+                            data: vec![ftperr::EOF],
+                            ..Default::default()
+                        };
                         self.ftp_send(&p);
                         return;
                     }
                 }
             }
             ftpop::WRITE_FILE => {
-                let Some(s) = self.ftp_sessions.get_mut(&req.session) else { return self.nak(&req, ftperr::INVALID_SESSION) };
+                let Some(s) = self.ftp_sessions.get_mut(&req.session) else {
+                    return self.nak(&req, ftperr::INVALID_SESSION);
+                };
                 let off = req.offset as usize;
                 if s.data.len() < off + req.data.len() {
                     s.data.resize(off + req.data.len(), 0);
@@ -1008,7 +1458,12 @@ impl Inner {
                 }
             }
             ftpop::CREATE_DIRECTORY => {
-                if self.state.lock().dirs.insert(path.trim_end_matches('/').to_string()) {
+                if self
+                    .state
+                    .lock()
+                    .dirs
+                    .insert(path.trim_end_matches('/').to_string())
+                {
                     self.ack_data(&req, 0, 0, Vec::new());
                 } else {
                     self.nak(&req, ftperr::FILE_EXISTS);
@@ -1022,13 +1477,26 @@ impl Inner {
                 }
             }
             ftpop::RENAME => {
-                let parts: Vec<String> = req.data.split(|b| *b == 0).map(|p| String::from_utf8_lossy(p).to_string()).collect();
-                let (Some(a), Some(b)) = (parts.first(), parts.get(1)) else { return self.nak(&req, ftperr::FAIL) };
+                let parts: Vec<String> = req
+                    .data
+                    .split(|b| *b == 0)
+                    .map(|p| String::from_utf8_lossy(p).to_string())
+                    .collect();
+                let (Some(a), Some(b)) = (parts.first(), parts.get(1)) else {
+                    return self.nak(&req, ftperr::FAIL);
+                };
                 let moved = {
                     let mut s = self.state.lock();
-                    s.files.remove(a).map(|d| s.files.insert(b.clone(), d)).is_some()
+                    s.files
+                        .remove(a)
+                        .map(|d| s.files.insert(b.clone(), d))
+                        .is_some()
                 };
-                if moved { self.ack_data(&req, 0, 0, Vec::new()) } else { self.nak(&req, ftperr::FILE_NOT_FOUND) }
+                if moved {
+                    self.ack_data(&req, 0, 0, Vec::new())
+                } else {
+                    self.nak(&req, ftperr::FILE_NOT_FOUND)
+                }
             }
             ftpop::CALC_FILE_CRC32 => match self.file_bytes(&path) {
                 Some(d) => self.ack_data(&req, 0, 0, crc32_ap(0, &d).to_le_bytes().to_vec()),
@@ -1041,7 +1509,10 @@ impl Inner {
 
 /// Build a GCS-side `Conn` + fake pair, target already set (convenience for protocol tests).
 pub fn conn_pair(cfg: FakeConfig) -> (crate::conn::Conn, FakeAutopilot) {
-    let t = crate::conn::Target { sysid: cfg.sysid, compid: cfg.compid };
+    let t = crate::conn::Target {
+        sysid: cfg.sysid,
+        compid: cfg.compid,
+    };
     let (link, fake) = FakeAutopilot::spawn_pair(cfg);
     (crate::conn::Conn::new(link, 255, 190, Some(t)), fake)
 }

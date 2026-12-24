@@ -83,7 +83,10 @@ pub enum MatchMode {
 /// Extract CAM/TRIG events from decoded log messages `(name, fields)`. Fields used: `GPSTime` (ms) +
 /// `GPSWeek`, else `TimeUS` with `boot_unix` (Unix time at boot) if given; `Lat`, `Lng`, `Alt`,
 /// `RelAlt`, `Roll`, `Pitch`, `Yaw`.
-pub fn cam_events_from_log<'a>(messages: impl IntoIterator<Item = (&'a str, &'a BTreeMap<String, f64>)>, boot_unix: Option<f64>) -> Vec<CamEvent> {
+pub fn cam_events_from_log<'a>(
+    messages: impl IntoIterator<Item = (&'a str, &'a BTreeMap<String, f64>)>,
+    boot_unix: Option<f64>,
+) -> Vec<CamEvent> {
     let mut out = Vec::new();
     for (name, f) in messages {
         if name != "CAM" && name != "TRIG" {
@@ -97,7 +100,9 @@ pub fn cam_events_from_log<'a>(messages: impl IntoIterator<Item = (&'a str, &'a 
                 _ => continue,
             },
         };
-        let (Some(lat), Some(lon)) = (g("Lat"), g("Lng")) else { continue };
+        let (Some(lat), Some(lon)) = (g("Lat"), g("Lng")) else {
+            continue;
+        };
         if lat == 0.0 && lon == 0.0 {
             continue;
         }
@@ -130,7 +135,18 @@ pub fn estimate_offset(photos: &[Photo], cams: &[CamEvent]) -> Option<f64> {
 }
 
 fn tag_from_cam(photo: &Photo, i: usize, c: &CamEvent, err: f64) -> GeoTag {
-    GeoTag { photo: photo.name.clone(), lat: c.lat, lon: c.lon, alt_msl: c.alt_msl, alt_rel: c.alt_rel, roll: c.roll, pitch: c.pitch, yaw: c.yaw, cam_index: Some(i), time_error: err }
+    GeoTag {
+        photo: photo.name.clone(),
+        lat: c.lat,
+        lon: c.lon,
+        alt_msl: c.alt_msl,
+        alt_rel: c.alt_rel,
+        roll: c.roll,
+        pitch: c.pitch,
+        yaw: c.yaw,
+        cam_index: Some(i),
+        time_error: err,
+    }
 }
 
 /// Match photos to trigger events.
@@ -140,14 +156,22 @@ pub fn match_cam(photos: &[Photo], cams: &[CamEvent], mode: MatchMode) -> Vec<Ge
     match mode {
         MatchMode::Sequential => {
             let off = estimate_offset(photos, cams).unwrap_or(0.0);
-            ps.iter().zip(cams.iter().enumerate()).map(|(p, (i, c))| tag_from_cam(p, i, c, (p.time + off - c.time).abs())).collect()
+            ps.iter()
+                .zip(cams.iter().enumerate())
+                .map(|(p, (i, c))| tag_from_cam(p, i, c, (p.time + off - c.time).abs()))
+                .collect()
         }
         MatchMode::ByTime { offset, tolerance } => {
             let mut used = vec![false; cams.len()];
             let mut out = Vec::new();
             for p in ps {
                 let t = p.time + offset;
-                let best = cams.iter().enumerate().filter(|(i, _)| !used.get(*i).copied().unwrap_or(true)).map(|(i, c)| (i, (c.time - t).abs())).min_by(|a, b| a.1.total_cmp(&b.1));
+                let best = cams
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !used.get(*i).copied().unwrap_or(true))
+                    .map(|(i, c)| (i, (c.time - t).abs()))
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
                 if let Some((i, err)) = best.filter(|(_, e)| *e <= tolerance) {
                     if let (Some(u), Some(c)) = (used.get_mut(i), cams.get(i)) {
                         *u = true;
@@ -172,13 +196,20 @@ pub fn geotag_by_track(photos: &[Photo], track: &[TrackSample], offset: f64) -> 
     for p in photos {
         let t = p.time + offset;
         let idx = track.partition_point(|s| s.time < t);
-        let (a, b) = match (idx.checked_sub(1).and_then(|i| track.get(i)), track.get(idx)) {
+        let (a, b) = match (
+            idx.checked_sub(1).and_then(|i| track.get(i)),
+            track.get(idx),
+        ) {
             (Some(a), Some(b)) => (a, b),
             (None, Some(b)) if (b.time - t).abs() < 1e-9 => (b, b),
             _ => continue,
         };
         let span = b.time - a.time;
-        let f = if span > 0.0 { ((t - a.time) / span).clamp(0.0, 1.0) } else { 0.0 };
+        let f = if span > 0.0 {
+            ((t - a.time) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         out.push(GeoTag {
             photo: p.name.clone(),
             lat: a.lat + (b.lat - a.lat) * f,
@@ -197,7 +228,14 @@ pub fn geotag_by_track(photos: &[Photo], track: &[TrackSample], offset: f64) -> 
 
 /// MP-style "location.txt" export: `name lat lon alt yaw` per line.
 pub fn to_location_txt(tags: &[GeoTag]) -> String {
-    tags.iter().map(|t| format!("{} {:.8} {:.8} {:.2} {:.1}\n", t.photo, t.lat, t.lon, t.alt_msl, t.yaw)).collect()
+    tags.iter()
+        .map(|t| {
+            format!(
+                "{} {:.8} {:.8} {:.2} {:.1}\n",
+                t.photo, t.lat, t.lon, t.alt_msl, t.yaw
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -205,14 +243,35 @@ mod tests {
     use super::*;
 
     fn cam_msg(t_ms: f64, lat: f64, yaw: f64) -> BTreeMap<String, f64> {
-        [("GPSTime", t_ms), ("GPSWeek", 2300.0), ("Lat", lat), ("Lng", 149.0), ("Alt", 600.0), ("RelAlt", 50.0), ("Roll", 1.0), ("Pitch", -2.0), ("Yaw", yaw)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+        [
+            ("GPSTime", t_ms),
+            ("GPSWeek", 2300.0),
+            ("Lat", lat),
+            ("Lng", 149.0),
+            ("Alt", 600.0),
+            ("RelAlt", 50.0),
+            ("Roll", 1.0),
+            ("Pitch", -2.0),
+            ("Yaw", yaw),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect()
     }
 
     #[test]
     fn gps_time_conversion() {
         // GPS week 2300, tow 0 = 2024-02-04 00:00:00 GPS = 23:59:42 UTC Feb 3
-        assert_eq!(gps_to_unix(2300, 0.0), 315_964_800.0 + 2300.0 * 604_800.0 - 18.0);
-        assert_eq!(crate::nmea::utc_from_unix(gps_to_unix(2300, 18_000.0)).1.hour, 0);
+        assert_eq!(
+            gps_to_unix(2300, 0.0),
+            315_964_800.0 + 2300.0 * 604_800.0 - 18.0
+        );
+        assert_eq!(
+            crate::nmea::utc_from_unix(gps_to_unix(2300, 18_000.0))
+                .1
+                .hour,
+            0
+        );
     }
 
     #[test]
@@ -229,35 +288,92 @@ mod tests {
         assert_eq!(cams[0].alt_rel, Some(50.0));
         let base = gps_to_unix(2300, 0.0);
         // camera clock 100 s behind
-        let photos: Vec<Photo> = [5.0, 1.0, 3.0].iter().enumerate().map(|(i, t)| Photo { name: format!("IMG_{i}.JPG"), time: base + t - 100.0 }).collect();
+        let photos: Vec<Photo> = [5.0, 1.0, 3.0]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| Photo {
+                name: format!("IMG_{i}.JPG"),
+                time: base + t - 100.0,
+            })
+            .collect();
         assert!((estimate_offset(&photos, &cams).unwrap() - 100.0).abs() < 1e-6);
         let seq = match_cam(&photos, &cams, MatchMode::Sequential);
         assert_eq!(seq.len(), 3);
         assert_eq!(seq[0].photo, "IMG_1.JPG");
-        assert_eq!((seq[0].lat, seq[0].yaw, seq[0].roll, seq[0].pitch), (-35.1, 10.0, 1.0, -2.0));
+        assert_eq!(
+            (seq[0].lat, seq[0].yaw, seq[0].roll, seq[0].pitch),
+            (-35.1, 10.0, 1.0, -2.0)
+        );
         assert!(seq.iter().all(|t| t.time_error < 1e-6));
         // by time with one photo missing a trigger
         let mut ph = photos.clone();
-        ph.push(Photo { name: "late.jpg".into(), time: base + 60.0 });
-        let bt = match_cam(&ph, &cams, MatchMode::ByTime { offset: 100.0, tolerance: 0.5 });
+        ph.push(Photo {
+            name: "late.jpg".into(),
+            time: base + 60.0,
+        });
+        let bt = match_cam(
+            &ph,
+            &cams,
+            MatchMode::ByTime {
+                offset: 100.0,
+                tolerance: 0.5,
+            },
+        );
         assert_eq!(bt.len(), 3);
-        assert_eq!(bt.iter().find(|t| t.photo == "IMG_0.JPG").unwrap().cam_index, Some(2));
+        assert_eq!(
+            bt.iter()
+                .find(|t| t.photo == "IMG_0.JPG")
+                .unwrap()
+                .cam_index,
+            Some(2)
+        );
         assert!(estimate_offset(&[], &cams).is_none());
         let txt = to_location_txt(&seq);
         assert!(txt.starts_with("IMG_1.JPG -35.10000000 149.00000000 600.00 10.0\n"));
         // TimeUS fallback
-        let m: BTreeMap<String, f64> = [("TimeUS", 2e6), ("Lat", -35.0), ("Lng", 149.0)].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-        assert_eq!(cam_events_from_log([("CAM", &m)], Some(1000.0))[0].time, 1002.0);
+        let m: BTreeMap<String, f64> = [("TimeUS", 2e6), ("Lat", -35.0), ("Lng", 149.0)]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        assert_eq!(
+            cam_events_from_log([("CAM", &m)], Some(1000.0))[0].time,
+            1002.0
+        );
         assert!(cam_events_from_log([("CAM", &m)], None).is_empty());
     }
 
     #[test]
     fn track_interpolation() {
         let track = vec![
-            TrackSample { time: 10.0, lat: -35.0, lon: 149.0, alt_msl: 100.0, yaw: 350.0 },
-            TrackSample { time: 12.0, lat: -35.002, lon: 149.002, alt_msl: 110.0, yaw: 10.0 },
+            TrackSample {
+                time: 10.0,
+                lat: -35.0,
+                lon: 149.0,
+                alt_msl: 100.0,
+                yaw: 350.0,
+            },
+            TrackSample {
+                time: 12.0,
+                lat: -35.002,
+                lon: 149.002,
+                alt_msl: 110.0,
+                yaw: 10.0,
+            },
         ];
-        let photos = vec![Photo { name: "a".into(), time: 6.0 }, Photo { name: "b".into(), time: 1.0 }, Photo { name: "c".into(), time: 5.0 }];
+        let photos = vec![
+            Photo {
+                name: "a".into(),
+                time: 6.0,
+            },
+            Photo {
+                name: "b".into(),
+                time: 1.0,
+            },
+            Photo {
+                name: "c".into(),
+                time: 5.0,
+            },
+        ];
         let tags = geotag_by_track(&photos, &track, 5.0);
         assert_eq!(tags.len(), 2); // "b" at t=6 before the track
         let a = &tags[0];

@@ -66,12 +66,25 @@ impl Autopilot {
 pub fn vehicle_type_from_mav(t: MavType) -> VehicleType {
     use MavType::*;
     match t {
-        MAV_TYPE_QUADROTOR | MAV_TYPE_HEXAROTOR | MAV_TYPE_OCTOROTOR | MAV_TYPE_TRICOPTER | MAV_TYPE_COAXIAL
-        | MAV_TYPE_DODECAROTOR | MAV_TYPE_DECAROTOR | MAV_TYPE_GENERIC_MULTIROTOR => VehicleType::Copter,
+        MAV_TYPE_QUADROTOR
+        | MAV_TYPE_HEXAROTOR
+        | MAV_TYPE_OCTOROTOR
+        | MAV_TYPE_TRICOPTER
+        | MAV_TYPE_COAXIAL
+        | MAV_TYPE_DODECAROTOR
+        | MAV_TYPE_DECAROTOR
+        | MAV_TYPE_GENERIC_MULTIROTOR => VehicleType::Copter,
         MAV_TYPE_HELICOPTER => VehicleType::Heli,
-        MAV_TYPE_FIXED_WING | MAV_TYPE_FLAPPING_WING | MAV_TYPE_KITE | MAV_TYPE_PARAFOIL => VehicleType::Plane,
-        MAV_TYPE_VTOL_TAILSITTER_DUOROTOR | MAV_TYPE_VTOL_TAILSITTER_QUADROTOR | MAV_TYPE_VTOL_TILTROTOR
-        | MAV_TYPE_VTOL_FIXEDROTOR | MAV_TYPE_VTOL_TAILSITTER | MAV_TYPE_VTOL_TILTWING | MAV_TYPE_VTOL_RESERVED5
+        MAV_TYPE_FIXED_WING | MAV_TYPE_FLAPPING_WING | MAV_TYPE_KITE | MAV_TYPE_PARAFOIL => {
+            VehicleType::Plane
+        }
+        MAV_TYPE_VTOL_TAILSITTER_DUOROTOR
+        | MAV_TYPE_VTOL_TAILSITTER_QUADROTOR
+        | MAV_TYPE_VTOL_TILTROTOR
+        | MAV_TYPE_VTOL_FIXEDROTOR
+        | MAV_TYPE_VTOL_TAILSITTER
+        | MAV_TYPE_VTOL_TILTWING
+        | MAV_TYPE_VTOL_RESERVED5
         | MAV_TYPE_VTOL_GYRODYNE => VehicleType::QuadPlane,
         MAV_TYPE_GROUND_ROVER => VehicleType::Rover,
         MAV_TYPE_SURFACE_BOAT => VehicleType::Boat,
@@ -115,7 +128,9 @@ pub struct FlightMode {
 impl FlightMode {
     /// Resolve `custom_mode` for a vehicle type (unknown numbers are named `Mode(N)`).
     pub fn from_number(vt: VehicleType, number: u32) -> FlightMode {
-        let name = mode_name(vt, number).map(str::to_string).unwrap_or_else(|| format!("Mode({number})"));
+        let name = mode_name(vt, number)
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Mode({number})"));
         FlightMode { number, name }
     }
 }
@@ -272,7 +287,13 @@ const TRACKER: &[(u32, &str)] = &[
     (16, "INITIALISING"),
 ];
 
-const BLIMP: &[(u32, &str)] = &[(0, "MANUAL"), (1, "LAND"), (2, "VELOCITY"), (3, "LOITER"), (4, "RTL")];
+const BLIMP: &[(u32, &str)] = &[
+    (0, "MANUAL"),
+    (1, "LAND"),
+    (2, "VELOCITY"),
+    (3, "LOITER"),
+    (4, "RTL"),
+];
 
 /// All selectable modes for a vehicle type, `(custom_mode, NAME)`, in number order.
 pub fn modes_for(vt: VehicleType) -> &'static [(u32, &'static str)] {
@@ -291,12 +312,19 @@ pub fn modes_for(vt: VehicleType) -> &'static [(u32, &'static str)] {
 
 /// Name of a `custom_mode` for a vehicle type.
 pub fn mode_name(vt: VehicleType, number: u32) -> Option<&'static str> {
-    let table = if vt == VehicleType::Plane { PLANE_ALL } else { modes_for(vt) };
+    let table = if vt == VehicleType::Plane {
+        PLANE_ALL
+    } else {
+        modes_for(vt)
+    };
     table.iter().find(|(n, _)| *n == number).map(|(_, s)| *s)
 }
 
 fn normalize(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
 }
 
 /// `custom_mode` for a mode name (case-insensitive; spaces/underscores ignored, so "Alt Hold" == "ALT_HOLD";
@@ -308,8 +336,15 @@ pub fn mode_number(vt: VehicleType, name: &str) -> Option<u32> {
         "INITIALIZING" => "INITIALISING".to_string(),
         other => other.to_string(),
     };
-    let table = if vt == VehicleType::Plane { PLANE_ALL } else { modes_for(vt) };
-    table.iter().find(|(_, s)| normalize(s) == want).map(|(n, _)| *n)
+    let table = if vt == VehicleType::Plane {
+        PLANE_ALL
+    } else {
+        modes_for(vt)
+    };
+    table
+        .iter()
+        .find(|(_, s)| normalize(s) == want)
+        .map(|(n, _)| *n)
 }
 
 /// Decode ArduPilot `flight_sw_version` (AUTOPILOT_VERSION): `(major, minor, patch, type)` where type is
@@ -337,23 +372,68 @@ mod tests {
 
     #[test]
     fn classify() {
-        assert_eq!(vehicle_type_from_mav(MavType::MAV_TYPE_QUADROTOR), VehicleType::Copter);
-        assert_eq!(vehicle_type_from_mav(MavType::MAV_TYPE_HELICOPTER), VehicleType::Heli);
-        assert_eq!(vehicle_type_from_mav(MavType::MAV_TYPE_VTOL_TILTROTOR), VehicleType::QuadPlane);
-        assert_eq!(vehicle_type_from_mav(MavType::MAV_TYPE_GCS), VehicleType::Unknown);
+        assert_eq!(
+            vehicle_type_from_mav(MavType::MAV_TYPE_QUADROTOR),
+            VehicleType::Copter
+        );
+        assert_eq!(
+            vehicle_type_from_mav(MavType::MAV_TYPE_HELICOPTER),
+            VehicleType::Heli
+        );
+        assert_eq!(
+            vehicle_type_from_mav(MavType::MAV_TYPE_VTOL_TILTROTOR),
+            VehicleType::QuadPlane
+        );
+        assert_eq!(
+            vehicle_type_from_mav(MavType::MAV_TYPE_GCS),
+            VehicleType::Unknown
+        );
         assert!(is_vehicle_type(MavType::MAV_TYPE_SUBMARINE));
         assert!(!is_vehicle_type(MavType::MAV_TYPE_GIMBAL));
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::QuadPlane), Firmware::ArduPlane);
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::Boat), Firmware::ArduRover);
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::Heli), Firmware::ArduCopter);
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::Sub), Firmware::ArduSub);
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::Tracker), Firmware::AntennaTracker);
-        assert_eq!(firmware_for(Autopilot::ArduPilot, VehicleType::Blimp), Firmware::Blimp);
-        assert_eq!(firmware_for(Autopilot::Px4, VehicleType::Copter), Firmware::Px4);
-        assert_eq!(firmware_for(Autopilot::Generic, VehicleType::Copter), Firmware::Other);
-        assert_eq!(Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA), Autopilot::ArduPilot);
-        assert_eq!(Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_PX4), Autopilot::Px4);
-        assert_eq!(Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_SLUGS), Autopilot::Other(2));
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::QuadPlane),
+            Firmware::ArduPlane
+        );
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::Boat),
+            Firmware::ArduRover
+        );
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::Heli),
+            Firmware::ArduCopter
+        );
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::Sub),
+            Firmware::ArduSub
+        );
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::Tracker),
+            Firmware::AntennaTracker
+        );
+        assert_eq!(
+            firmware_for(Autopilot::ArduPilot, VehicleType::Blimp),
+            Firmware::Blimp
+        );
+        assert_eq!(
+            firmware_for(Autopilot::Px4, VehicleType::Copter),
+            Firmware::Px4
+        );
+        assert_eq!(
+            firmware_for(Autopilot::Generic, VehicleType::Copter),
+            Firmware::Other
+        );
+        assert_eq!(
+            Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA),
+            Autopilot::ArduPilot
+        );
+        assert_eq!(
+            Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_PX4),
+            Autopilot::Px4
+        );
+        assert_eq!(
+            Autopilot::from_mav(MavAutopilot::MAV_AUTOPILOT_SLUGS),
+            Autopilot::Other(2)
+        );
     }
 
     #[test]
@@ -374,14 +454,23 @@ mod tests {
         assert_eq!(mode_number(VehicleType::Tracker, "initializing"), Some(16));
         assert_eq!(mode_number(VehicleType::Blimp, "velocity"), Some(2));
         assert!(modes_for(VehicleType::Unknown).is_empty());
-        for vt in [VehicleType::Copter, VehicleType::Heli, VehicleType::QuadPlane, VehicleType::Rover, VehicleType::Sub] {
+        for vt in [
+            VehicleType::Copter,
+            VehicleType::Heli,
+            VehicleType::QuadPlane,
+            VehicleType::Rover,
+            VehicleType::Sub,
+        ] {
             for (n, name) in modes_for(vt) {
                 assert_eq!(mode_number(vt, name), Some(*n), "{vt:?} {name}");
             }
         }
         let m = FlightMode::from_number(VehicleType::Copter, 6);
         assert_eq!(m.to_string(), "RTL");
-        assert_eq!(FlightMode::from_number(VehicleType::Copter, 99).name, "Mode(99)");
+        assert_eq!(
+            FlightMode::from_number(VehicleType::Copter, 99).name,
+            "Mode(99)"
+        );
     }
 
     #[test]

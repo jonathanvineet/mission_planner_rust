@@ -68,14 +68,38 @@ impl QuickTracker {
         self.last_current = Some(now);
 
         let gs = s.vfr.groundspeed;
-        let due = self.last_second.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1));
+        let due = self
+            .last_second
+            .is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1));
         if due {
-            let secs = self.last_second.map(|t| now.saturating_duration_since(t).as_secs_f64().round().max(1.0)).unwrap_or(0.0);
+            let secs = self
+                .last_second
+                .map(|t| {
+                    now.saturating_duration_since(t)
+                        .as_secs_f64()
+                        .round()
+                        .max(1.0)
+                })
+                .unwrap_or(0.0);
             self.last_second = Some(now);
-            let pos = s.position.map(|p| (p.lat, p.lon)).filter(|p| p.0 != 0.0 && p.1 != 0.0);
+            let pos = s
+                .position
+                .map(|p| (p.lat, p.lon))
+                .filter(|p| p.0 != 0.0 && p.1 != 0.0);
             if let (Some(a), Some(b)) = (self.last_pos, pos) {
                 if s.armed && s.has_3d_fix() {
-                    self.distance_traveled_m += mp_geo::geodesy::haversine_distance(mp_geo::Lla { lat: a.0, lon: a.1, alt: 0.0 }, mp_geo::Lla { lat: b.0, lon: b.1, alt: 0.0 });
+                    self.distance_traveled_m += mp_geo::geodesy::haversine_distance(
+                        mp_geo::Lla {
+                            lat: a.0,
+                            lon: a.1,
+                            alt: 0.0,
+                        },
+                        mp_geo::Lla {
+                            lat: b.0,
+                            lon: b.1,
+                            alt: 0.0,
+                        },
+                    );
                 }
             }
             self.last_pos = pos;
@@ -84,20 +108,33 @@ impl QuickTracker {
             }
         }
 
-        let used = bat.and_then(|b| b.consumed_mah).map(|m| m as f64).unwrap_or(self.integrated_mah);
-        let remaining = bat.and_then(|b| b.remaining).or(s.sys_status.battery_remaining.and_then(|r| u8::try_from(r).ok()));
-        let eff = (self.distance_traveled_m > 0.0).then(|| used / (self.distance_traveled_m / 1000.0));
+        let used = bat
+            .and_then(|b| b.consumed_mah)
+            .map(|m| m as f64)
+            .unwrap_or(self.integrated_mah);
+        let remaining = bat.and_then(|b| b.remaining).or(s
+            .sys_status
+            .battery_remaining
+            .and_then(|r| u8::try_from(r).ok()));
+        let eff =
+            (self.distance_traveled_m > 0.0).then(|| used / (self.distance_traveled_m / 1000.0));
         let km_left = match (eff, remaining) {
-            (Some(e), Some(r)) if e > 0.0 && r < 100 => Some((100.0 / (100.0 - r as f64) * used - used) / e),
-            _ => None,
-        };
-        let time_left = bat.and_then(|b| b.time_remaining).filter(|t| *t > 0).map(|t| t as f64).or_else(|| match (remaining, current) {
-            (Some(r), Some(a)) if r < 100 && a > 0.1 && used > 0.0 => {
-                let left_mah = 100.0 / (100.0 - r as f64) * used - used;
-                Some(left_mah / (a as f64 * 1000.0) * 3600.0)
+            (Some(e), Some(r)) if e > 0.0 && r < 100 => {
+                Some((100.0 / (100.0 - r as f64) * used - used) / e)
             }
             _ => None,
-        });
+        };
+        let time_left = bat
+            .and_then(|b| b.time_remaining)
+            .filter(|t| *t > 0)
+            .map(|t| t as f64)
+            .or_else(|| match (remaining, current) {
+                (Some(r), Some(a)) if r < 100 && a > 0.1 && used > 0.0 => {
+                    let left_mah = 100.0 / (100.0 - r as f64) * used - used;
+                    Some(left_mah / (a as f64 * 1000.0) * 3600.0)
+                }
+                _ => None,
+            });
         QuickValues {
             dist_to_home_m: s.distance_to_home(),
             dist_to_wp_m: s.nav_controller.wp_dist,
@@ -127,13 +164,28 @@ mod tests {
         let mut s = VehicleState::new(1, 1);
         s.armed = armed;
         s.gps[0].fix_type = 3;
-        s.position = Some(GlobalPosition { lat, lon: 149.0, alt_rel: 10.0, ..Default::default() });
-        s.home = Some(GlobalPosition { lat: -35.0, lon: 149.0, ..Default::default() });
+        s.position = Some(GlobalPosition {
+            lat,
+            lon: 149.0,
+            alt_rel: 10.0,
+            ..Default::default()
+        });
+        s.home = Some(GlobalPosition {
+            lat: -35.0,
+            lon: 149.0,
+            ..Default::default()
+        });
         s.vfr.groundspeed = 5.0;
         s.vfr.airspeed = 6.0;
         s.vfr.climb = 1.5;
         s.nav_controller.wp_dist = 42.0;
-        s.battery = vec![BatteryInfo { voltage: 12.0, current: Some(10.0), consumed_mah: Some(500.0), remaining: Some(75), ..Default::default() }];
+        s.battery = vec![BatteryInfo {
+            voltage: 12.0,
+            current: Some(10.0),
+            consumed_mah: Some(500.0),
+            remaining: Some(75),
+            ..Default::default()
+        }];
         s
     }
 
@@ -144,12 +196,22 @@ mod tests {
         let step = 0.0001; // ~11.1 m per second
         let mut v = QuickValues::default();
         for i in 0..11 {
-            v = q.update(&state(-35.0 - step * i as f64, true), t0 + Duration::from_secs(i));
+            v = q.update(
+                &state(-35.0 - step * i as f64, true),
+                t0 + Duration::from_secs(i),
+            );
         }
         assert_eq!(v.time_in_air_s, 10.0);
-        assert!((v.distance_traveled_m - 111.2).abs() < 1.0, "{}", v.distance_traveled_m);
+        assert!(
+            (v.distance_traveled_m - 111.2).abs() < 1.0,
+            "{}",
+            v.distance_traveled_m
+        );
         assert!((v.dist_to_home_m.unwrap() - 111.2).abs() < 1.0);
-        assert_eq!((v.dist_to_wp_m, v.ground_speed, v.air_speed, v.climb_rate), (42.0, 5.0, 6.0, 1.5));
+        assert_eq!(
+            (v.dist_to_wp_m, v.ground_speed, v.air_speed, v.climb_rate),
+            (42.0, 5.0, 6.0, 1.5)
+        );
         assert_eq!(v.alt_rel_m, Some(10.0));
         let eff = v.efficiency_mah_per_km.unwrap();
         assert!((eff - 500.0 / 0.1112).abs() < 50.0);
@@ -177,7 +239,11 @@ mod tests {
         assert!((v.battery_used_mah - 100.0).abs() < 1e-6);
         assert!(v.efficiency_mah_per_km.is_none());
         s.battery[0].time_remaining = Some(900);
-        assert_eq!(q.update(&s, t0 + Duration::from_secs(37)).battery_time_remaining_s, Some(900.0));
+        assert_eq!(
+            q.update(&s, t0 + Duration::from_secs(37))
+                .battery_time_remaining_s,
+            Some(900.0)
+        );
         let empty = QuickTracker::new().update(&VehicleState::new(1, 1), t0);
         assert!(empty.dist_to_home_m.is_none() && empty.battery_time_remaining_s.is_none());
     }

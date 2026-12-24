@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mavlink::dialects::ardupilotmega::{
-    MISSION_ACK_DATA, MISSION_CLEAR_ALL_DATA, MISSION_COUNT_DATA, MISSION_ITEM_DATA, MISSION_ITEM_INT_DATA,
-    MISSION_REQUEST_DATA, MISSION_REQUEST_INT_DATA, MISSION_REQUEST_LIST_DATA, MISSION_SET_CURRENT_DATA,
-    MISSION_WRITE_PARTIAL_LIST_DATA, MavCmd, MavFrame, MavMessage, MavMissionResult, MavMissionType,
+    MISSION_ACK_DATA, MISSION_CLEAR_ALL_DATA, MISSION_COUNT_DATA, MISSION_ITEM_DATA,
+    MISSION_ITEM_INT_DATA, MISSION_REQUEST_DATA, MISSION_REQUEST_INT_DATA,
+    MISSION_REQUEST_LIST_DATA, MISSION_SET_CURRENT_DATA, MISSION_WRITE_PARTIAL_LIST_DATA, MavCmd,
+    MavFrame, MavMessage, MavMissionResult, MavMissionType,
 };
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
@@ -109,7 +110,13 @@ fn xy_scale(f: MavFrame) -> f64 {
 impl MissionItem {
     /// A global waypoint at `lat, lon` (degrees), `alt` metres relative to home.
     pub fn waypoint(seq: u16, lat: f64, lon: f64, alt: f32) -> MissionItem {
-        MissionItem { seq, x: deg_to_e7(lat), y: deg_to_e7(lon), z: alt, ..Default::default() }
+        MissionItem {
+            seq,
+            x: deg_to_e7(lat),
+            y: deg_to_e7(lon),
+            z: alt,
+            ..Default::default()
+        }
     }
 
     /// Latitude/x in degrees (or metres for local frames).
@@ -142,12 +149,18 @@ impl MissionItem {
 
     /// Convert from a plain row (fails on unknown command/frame numbers).
     pub fn from_wp_row(r: &WpRow, mission_type: MissionType) -> Result<MissionItem> {
-        let frame = crate::util::mav_frame_from_u8(r.frame).ok_or_else(|| CoreError::InvalidArgument(format!("unknown frame {}", r.frame)))?;
-        let command = crate::util::mav_cmd_from_u16(r.command).ok_or_else(|| CoreError::InvalidArgument(format!("unknown command {}", r.command)))?;
+        let frame = crate::util::mav_frame_from_u8(r.frame)
+            .ok_or_else(|| CoreError::InvalidArgument(format!("unknown frame {}", r.frame)))?;
+        let command = crate::util::mav_cmd_from_u16(r.command)
+            .ok_or_else(|| CoreError::InvalidArgument(format!("unknown command {}", r.command)))?;
         let sc = xy_scale(frame);
         let conv = |v: f64| -> i32 {
             let s = (v * sc).round();
-            if s.is_nan() { 0 } else { s.clamp(i32::MIN as f64, i32::MAX as f64) as i32 }
+            if s.is_nan() {
+                0
+            } else {
+                s.clamp(i32::MIN as f64, i32::MAX as f64) as i32
+            }
         };
         Ok(MissionItem {
             seq: r.seq,
@@ -232,7 +245,11 @@ impl MissionItem {
         let sc = xy_scale(d.frame);
         let conv = |v: f32| -> i32 {
             let s = (v as f64 * sc).round();
-            if s.is_nan() { 0 } else { s.clamp(i32::MIN as f64, i32::MAX as f64) as i32 }
+            if s.is_nan() {
+                0
+            } else {
+                s.clamp(i32::MIN as f64, i32::MAX as f64) as i32
+            }
         };
         MissionItem {
             seq: d.seq,
@@ -256,10 +273,12 @@ impl MissionItem {
 pub fn items_from_rows(rows: &[WpRow], mission_type: MissionType) -> Result<Vec<MissionItem>> {
     rows.iter()
         .enumerate()
-        .map(|(i, r)| MissionItem::from_wp_row(r, mission_type).map(|mut m| {
-            m.seq = i as u16;
-            m
-        }))
+        .map(|(i, r)| {
+            MissionItem::from_wp_row(r, mission_type).map(|mut m| {
+                m.seq = i as u16;
+                m
+            })
+        })
         .collect()
 }
 
@@ -277,7 +296,10 @@ pub struct MissionConfig {
 
 impl Default for MissionConfig {
     fn default() -> Self {
-        MissionConfig { item_timeout: Duration::from_millis(1500), retries: 5 }
+        MissionConfig {
+            item_timeout: Duration::from_millis(1500),
+            retries: 5,
+        }
     }
 }
 
@@ -304,19 +326,37 @@ fn classify(f: &mp_mavlink::Frame, t: Target, mt: MissionType, gcs: u8) -> Optio
     let ok_type = |m: MavMissionType| m == mt.to_mav();
     let for_us = |ts: u8| ts == gcs || ts == 0;
     match &f.msg {
-        MavMessage::MISSION_ITEM_INT(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Item(MissionItem::from_item_int(d), true)),
-        MavMessage::MISSION_ITEM(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Item(MissionItem::from_item_float(d), false)),
-        MavMessage::MISSION_ACK(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Ack(d.mavtype)),
-        MavMessage::MISSION_COUNT(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Count(d.count)),
-        MavMessage::MISSION_REQUEST_INT(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Request(d.seq, true)),
-        MavMessage::MISSION_REQUEST(d) if ok_type(d.mission_type) && for_us(d.target_system) => Some(Incoming::Request(d.seq, false)),
+        MavMessage::MISSION_ITEM_INT(d) if ok_type(d.mission_type) && for_us(d.target_system) => {
+            Some(Incoming::Item(MissionItem::from_item_int(d), true))
+        }
+        MavMessage::MISSION_ITEM(d) if ok_type(d.mission_type) && for_us(d.target_system) => {
+            Some(Incoming::Item(MissionItem::from_item_float(d), false))
+        }
+        MavMessage::MISSION_ACK(d) if ok_type(d.mission_type) && for_us(d.target_system) => {
+            Some(Incoming::Ack(d.mavtype))
+        }
+        MavMessage::MISSION_COUNT(d) if ok_type(d.mission_type) && for_us(d.target_system) => {
+            Some(Incoming::Count(d.count))
+        }
+        MavMessage::MISSION_REQUEST_INT(d)
+            if ok_type(d.mission_type) && for_us(d.target_system) =>
+        {
+            Some(Incoming::Request(d.seq, true))
+        }
+        MavMessage::MISSION_REQUEST(d) if ok_type(d.mission_type) && for_us(d.target_system) => {
+            Some(Incoming::Request(d.seq, false))
+        }
         _ => None,
     }
 }
 
 impl MissionManager {
     pub fn new(conn: Conn) -> Self {
-        MissionManager { conn, cfg: Arc::new(RwLock::new(MissionConfig::default())), cache: Arc::default() }
+        MissionManager {
+            conn,
+            cfg: Arc::new(RwLock::new(MissionConfig::default())),
+            cache: Arc::default(),
+        }
     }
 
     /// Current configuration.
@@ -346,14 +386,33 @@ impl MissionManager {
 
     fn request_item(&self, t: Target, mt: MissionType, seq: u16, legacy: bool) -> Result<()> {
         if legacy {
-            self.conn.send(&MavMessage::MISSION_REQUEST(MISSION_REQUEST_DATA { seq, target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))
+            self.conn
+                .send(&MavMessage::MISSION_REQUEST(MISSION_REQUEST_DATA {
+                    seq,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    mission_type: mt.to_mav(),
+                }))
         } else {
-            self.conn.send(&MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA { seq, target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))
+            self.conn
+                .send(&MavMessage::MISSION_REQUEST_INT(MISSION_REQUEST_INT_DATA {
+                    seq,
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    mission_type: mt.to_mav(),
+                }))
         }
     }
 
     /// Fetch items `seqs` one by one (shared by full and partial download).
-    fn fetch_items(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType, seqs: std::ops::Range<u16>) -> Result<Vec<MissionItem>> {
+    fn fetch_items(
+        &self,
+        ctx: &TaskCtx,
+        rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>,
+        t: Target,
+        mt: MissionType,
+        seqs: std::ops::Range<u16>,
+    ) -> Result<Vec<MissionItem>> {
         let cfg = self.config();
         let gcs = self.conn.gcs_sysid();
         let total = seqs.len() as u64;
@@ -368,19 +427,23 @@ impl MissionManager {
                 // legacy fallback after two unanswered INT requests
                 let legacy = !int_seen && attempt >= 2 && attempt % 2 == 0;
                 self.request_item(t, mt, seq, legacy)?;
-                let r = wait_for(rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
-                    Incoming::Item(it, int) if it.seq == seq && (int || !int_seen) => {
-                        int_seen |= int;
-                        Some(Ok(it))
+                let r = wait_for(rx, ctx, cfg.item_timeout, |f| {
+                    match classify(f, t, mt, gcs)? {
+                        Incoming::Item(it, int) if it.seq == seq && (int || !int_seen) => {
+                            int_seen |= int;
+                            Some(Ok(it))
+                        }
+                        // a generic ERROR can be a stray answer to a late/duplicated item of the previous
+                        // upload: remember it, keep going, and only report it if the item never arrives
+                        Incoming::Ack(MavMissionResult::MAV_MISSION_ERROR) => {
+                            stray_error = true;
+                            None
+                        }
+                        Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED => {
+                            Some(Err(r))
+                        }
+                        _ => None,
                     }
-                    // a generic ERROR can be a stray answer to a late/duplicated item of the previous
-                    // upload: remember it, keep going, and only report it if the item never arrives
-                    Incoming::Ack(MavMissionResult::MAV_MISSION_ERROR) => {
-                        stray_error = true;
-                        None
-                    }
-                    Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED => Some(Err(r)),
-                    _ => None,
                 })?;
                 match r {
                     Some(Ok(mut it)) => {
@@ -394,11 +457,17 @@ impl MissionManager {
             }
             let it = match got {
                 Some(it) => it,
-                None if stray_error => return Err(CoreError::Mission(MavMissionResult::MAV_MISSION_ERROR)),
+                None if stray_error => {
+                    return Err(CoreError::Mission(MavMissionResult::MAV_MISSION_ERROR));
+                }
                 None => return Err(CoreError::Timeout(format!("mission item {seq}"))),
             };
             out.push(it);
-            ctx.progress((seq - seqs.start + 1) as u64, total, format!("Got item {seq}"));
+            ctx.progress(
+                (seq - seqs.start + 1) as u64,
+                total,
+                format!("Got item {seq}"),
+            );
         }
         Ok(out)
     }
@@ -417,11 +486,24 @@ impl MissionManager {
         let rx = self.conn.subscribe();
         let mut count = None;
         for _ in 0..=cfg.retries {
-            self.conn.send(&MavMessage::MISSION_REQUEST_LIST(MISSION_REQUEST_LIST_DATA { target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))?;
-            count = wait_for(&rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
-                Incoming::Count(c) => Some(Ok(c)),
-                Incoming::Ack(r) if r != MavMissionResult::MAV_MISSION_ACCEPTED && r != MavMissionResult::MAV_MISSION_ERROR => Some(Err(r)),
-                _ => None,
+            self.conn.send(&MavMessage::MISSION_REQUEST_LIST(
+                MISSION_REQUEST_LIST_DATA {
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    mission_type: mt.to_mav(),
+                },
+            ))?;
+            count = wait_for(&rx, ctx, cfg.item_timeout, |f| {
+                match classify(f, t, mt, gcs)? {
+                    Incoming::Count(c) => Some(Ok(c)),
+                    Incoming::Ack(r)
+                        if r != MavMissionResult::MAV_MISSION_ACCEPTED
+                            && r != MavMissionResult::MAV_MISSION_ERROR =>
+                    {
+                        Some(Err(r))
+                    }
+                    _ => None,
+                }
             })?;
             if count.is_some() {
                 break;
@@ -440,7 +522,12 @@ impl MissionManager {
     }
 
     /// Download items `start..=end` only (requests each item directly; no list handshake).
-    pub fn download_partial(&self, mt: MissionType, start: u16, end: u16) -> Task<Vec<MissionItem>> {
+    pub fn download_partial(
+        &self,
+        mt: MissionType,
+        start: u16,
+        end: u16,
+    ) -> Task<Vec<MissionItem>> {
         let me = self.clone();
         Task::spawn("mission-download-partial", move |ctx| {
             if end < start {
@@ -457,11 +544,18 @@ impl MissionManager {
     /// Upload a whole list (items are renumbered 0..n and tagged with `mt`).
     pub fn upload(&self, mt: MissionType, items: Vec<MissionItem>) -> Task<()> {
         let me = self.clone();
-        Task::spawn("mission-upload", move |ctx| me.upload_blocking(ctx, mt, items))
+        Task::spawn("mission-upload", move |ctx| {
+            me.upload_blocking(ctx, mt, items)
+        })
     }
 
     /// Upload (blocking; for worker threads).
-    pub fn upload_blocking(&self, ctx: &TaskCtx, mt: MissionType, mut items: Vec<MissionItem>) -> Result<()> {
+    pub fn upload_blocking(
+        &self,
+        ctx: &TaskCtx,
+        mt: MissionType,
+        mut items: Vec<MissionItem>,
+    ) -> Result<()> {
         if items.len() > u16::MAX as usize - 1 {
             return Err(CoreError::InvalidArgument("too many items".into()));
         }
@@ -472,7 +566,13 @@ impl MissionManager {
         let t = self.conn.require_target()?;
         let rx = self.conn.subscribe();
         let n = items.len() as u16;
-        let start = MavMessage::MISSION_COUNT(MISSION_COUNT_DATA { count: n, target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav(), opaque_id: 0 });
+        let start = MavMessage::MISSION_COUNT(MISSION_COUNT_DATA {
+            count: n,
+            target_system: t.sysid,
+            target_component: t.compid,
+            mission_type: mt.to_mav(),
+            opaque_id: 0,
+        });
         self.serve_upload(ctx, &rx, t, mt, &items, 0, start)?;
         self.cache.write().insert(mt, items);
         Ok(())
@@ -516,14 +616,28 @@ impl MissionManager {
     /// Answer the vehicle's item requests until it ACKs.
     /// Ask for the vehicle's item count (MISSION_REQUEST_LIST → MISSION_COUNT), closing the
     /// transaction with an ACK. Used to verify an upload whose final ACK was ambiguous.
-    fn remote_count(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType) -> Result<Option<u16>> {
+    fn remote_count(
+        &self,
+        ctx: &TaskCtx,
+        rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>,
+        t: Target,
+        mt: MissionType,
+    ) -> Result<Option<u16>> {
         let cfg = self.config();
         let gcs = self.conn.gcs_sysid();
         for _ in 0..=cfg.retries {
-            self.conn.send(&MavMessage::MISSION_REQUEST_LIST(MISSION_REQUEST_LIST_DATA { target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))?;
-            if let Some(c) = wait_for(rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
-                Incoming::Count(c) => Some(c),
-                _ => None,
+            self.conn.send(&MavMessage::MISSION_REQUEST_LIST(
+                MISSION_REQUEST_LIST_DATA {
+                    target_system: t.sysid,
+                    target_component: t.compid,
+                    mission_type: mt.to_mav(),
+                },
+            ))?;
+            if let Some(c) = wait_for(rx, ctx, cfg.item_timeout, |f| {
+                match classify(f, t, mt, gcs)? {
+                    Incoming::Count(c) => Some(c),
+                    _ => None,
+                }
             })? {
                 // end the (empty) download transaction politely
                 self.send_ack(t, mt, MavMissionResult::MAV_MISSION_ACCEPTED)?;
@@ -533,8 +647,20 @@ impl MissionManager {
         Ok(None)
     }
 
-    #[allow(clippy::too_many_arguments, reason = "shared by full and partial uploads; the transaction state is local to one call")]
-    fn serve_upload(&self, ctx: &TaskCtx, rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>, t: Target, mt: MissionType, items: &[MissionItem], base: u16, start_msg: MavMessage) -> Result<()> {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared by full and partial uploads; the transaction state is local to one call"
+    )]
+    fn serve_upload(
+        &self,
+        ctx: &TaskCtx,
+        rx: &crossbeam_channel::Receiver<mp_mavlink::Frame>,
+        t: Target,
+        mt: MissionType,
+        items: &[MissionItem],
+        base: u16,
+        start_msg: MavMessage,
+    ) -> Result<()> {
         let cfg = self.config();
         let gcs = self.conn.gcs_sysid();
         self.conn.send(&start_msg)?;
@@ -548,7 +674,9 @@ impl MissionManager {
         let mut last_activity = Instant::now();
         loop {
             ctx.check()?;
-            let r = wait_for(rx, ctx, Duration::from_millis(50), |f| classify(f, t, mt, gcs))?;
+            let r = wait_for(rx, ctx, Duration::from_millis(50), |f| {
+                classify(f, t, mt, gcs)
+            })?;
             match r {
                 Some(Incoming::Request(seq, int)) => {
                     timeouts = 0;
@@ -558,12 +686,16 @@ impl MissionManager {
                         continue;
                     };
                     if int {
-                        self.conn.send(&MavMessage::MISSION_ITEM_INT(it.to_item_int(t)))?;
+                        self.conn
+                            .send(&MavMessage::MISSION_ITEM_INT(it.to_item_int(t)))?;
                     } else {
-                        self.conn.send(&MavMessage::MISSION_ITEM(it.to_item_float(t)))?;
+                        self.conn
+                            .send(&MavMessage::MISSION_ITEM(it.to_item_float(t)))?;
                     }
                     last_sent = Some((seq, int));
-                    final_sent |= seq.checked_sub(base).is_some_and(|i| i as usize + 1 == items.len());
+                    final_sent |= seq
+                        .checked_sub(base)
+                        .is_some_and(|i| i as usize + 1 == items.len());
                     max_requested = max_requested.max((seq - base) as u64 + 1);
                     ctx.progress(max_requested, total, format!("Sent item {seq}"));
                 }
@@ -579,11 +711,19 @@ impl MissionManager {
                         // arrived after the vehicle finished (its ACCEPTED lost or reordered). Wait briefly
                         // for the real ACCEPTED, then verify the count.
                         if final_sent && res == MavMissionResult::MAV_MISSION_ERROR {
-                            let late = wait_for(rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
-                                Incoming::Ack(MavMissionResult::MAV_MISSION_ACCEPTED) => Some(()),
-                                _ => None,
+                            let late = wait_for(rx, ctx, cfg.item_timeout, |f| {
+                                match classify(f, t, mt, gcs)? {
+                                    Incoming::Ack(MavMissionResult::MAV_MISSION_ACCEPTED) => {
+                                        Some(())
+                                    }
+                                    _ => None,
+                                }
                             })?;
-                            if late.is_some() || (base == 0 && self.remote_count(ctx, rx, t, mt)? == Some(items.len() as u16)) {
+                            if late.is_some()
+                                || (base == 0
+                                    && self.remote_count(ctx, rx, t, mt)?
+                                        == Some(items.len() as u16))
+                            {
                                 ctx.progress(total, total, "Upload complete");
                                 return Ok(());
                             }
@@ -601,11 +741,16 @@ impl MissionManager {
                         match last_sent {
                             None => self.conn.send(&start_msg)?,
                             Some((seq, int)) => {
-                                if let Some(it) = seq.checked_sub(base).and_then(|i| items.get(i as usize)) {
+                                if let Some(it) =
+                                    seq.checked_sub(base).and_then(|i| items.get(i as usize))
+                                {
                                     if int {
-                                        self.conn.send(&MavMessage::MISSION_ITEM_INT(it.to_item_int(t)))?;
+                                        self.conn.send(&MavMessage::MISSION_ITEM_INT(
+                                            it.to_item_int(t),
+                                        ))?;
                                     } else {
-                                        self.conn.send(&MavMessage::MISSION_ITEM(it.to_item_float(t)))?;
+                                        self.conn
+                                            .send(&MavMessage::MISSION_ITEM(it.to_item_float(t)))?;
                                     }
                                 }
                             }
@@ -625,10 +770,17 @@ impl MissionManager {
             let gcs = me.conn.gcs_sysid();
             let rx = me.conn.subscribe();
             for _ in 0..=cfg.retries {
-                me.conn.send(&MavMessage::MISSION_CLEAR_ALL(MISSION_CLEAR_ALL_DATA { target_system: t.sysid, target_component: t.compid, mission_type: mt.to_mav() }))?;
-                let r = wait_for(&rx, ctx, cfg.item_timeout, |f| match classify(f, t, mt, gcs)? {
-                    Incoming::Ack(r) => Some(r),
-                    _ => None,
+                me.conn
+                    .send(&MavMessage::MISSION_CLEAR_ALL(MISSION_CLEAR_ALL_DATA {
+                        target_system: t.sysid,
+                        target_component: t.compid,
+                        mission_type: mt.to_mav(),
+                    }))?;
+                let r = wait_for(&rx, ctx, cfg.item_timeout, |f| {
+                    match classify(f, t, mt, gcs)? {
+                        Incoming::Ack(r) => Some(r),
+                        _ => None,
+                    }
                 })?;
                 match r {
                     Some(MavMissionResult::MAV_MISSION_ACCEPTED) => {
@@ -651,16 +803,27 @@ impl MissionManager {
             let cfg = me.config();
             let rx = me.conn.subscribe();
             for _ in 0..=cfg.retries {
-                me.conn.send(&MavMessage::MISSION_SET_CURRENT(MISSION_SET_CURRENT_DATA { seq, target_system: t.sysid, target_component: t.compid }))?;
+                me.conn
+                    .send(&MavMessage::MISSION_SET_CURRENT(MISSION_SET_CURRENT_DATA {
+                        seq,
+                        target_system: t.sysid,
+                        target_component: t.compid,
+                    }))?;
                 let r = wait_for(&rx, ctx, cfg.item_timeout, |f| match &f.msg {
-                    MavMessage::MISSION_CURRENT(m) if f.header.system_id == t.sysid as u32 && m.seq == seq => Some(()),
+                    MavMessage::MISSION_CURRENT(m)
+                        if f.header.system_id == t.sysid as u32 && m.seq == seq =>
+                    {
+                        Some(())
+                    }
                     _ => None,
                 })?;
                 if r.is_some() {
                     return Ok(());
                 }
             }
-            Err(CoreError::Timeout(format!("MISSION_CURRENT {seq} not confirmed")))
+            Err(CoreError::Timeout(format!(
+                "MISSION_CURRENT {seq} not confirmed"
+            )))
         })
     }
 }

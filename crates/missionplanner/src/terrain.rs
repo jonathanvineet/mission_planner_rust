@@ -34,12 +34,14 @@ impl TerrainService {
         let (tx, rx) = crossbeam_channel::bounded::<(i32, i32)>(64);
         let cache = Arc::new(cache);
         let (t2, c2) = (tiles.clone(), cache.clone());
-        let spawned = std::thread::Builder::new().name("mp:terrain".into()).spawn(move || {
-            while let Ok((lat0, lon0)) = rx.recv() {
-                let tile = c2.tile(lat0, lon0);
-                t2.write().insert((lat0, lon0), tile);
-            }
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:terrain".into())
+            .spawn(move || {
+                while let Ok((lat0, lon0)) = rx.recv() {
+                    let tile = c2.tile(lat0, lon0);
+                    t2.write().insert((lat0, lon0), tile);
+                }
+            });
         let tx = match spawned {
             Ok(_) => Some(tx),
             Err(e) => {
@@ -47,7 +49,13 @@ impl TerrainService {
                 None
             }
         };
-        TerrainService { cache, tiles, pending: Default::default(), tx, dir }
+        TerrainService {
+            cache,
+            tiles,
+            pending: Default::default(),
+            tx,
+            dir,
+        }
     }
 
     /// SRTM tiles from `dir` (created if missing).
@@ -56,7 +64,10 @@ impl TerrainService {
     }
 
     /// SRTM tiles from `dir`, downloading missing ones with `fetcher` (on the loader thread).
-    pub fn with_dir_and_fetcher(dir: PathBuf, fetcher: Option<Box<dyn mp_geo::srtm::TileFetcher>>) -> TerrainService {
+    pub fn with_dir_and_fetcher(
+        dir: PathBuf,
+        fetcher: Option<Box<dyn mp_geo::srtm::TileFetcher>>,
+    ) -> TerrainService {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             log::debug!("srtm dir {}: {e}", dir.display());
         }
@@ -70,7 +81,9 @@ impl TerrainService {
     /// The default location, or a memory-only cache when the OS has no cache dir.
     pub fn default_location() -> TerrainService {
         match default_srtm_dir() {
-            Some(d) => Self::with_dir_and_fetcher(d, Some(Box::new(crate::net::SrtmFetcher::default()))),
+            Some(d) => {
+                Self::with_dir_and_fetcher(d, Some(Box::new(crate::net::SrtmFetcher::default())))
+            }
             None => Self::new(SrtmCache::in_memory(), None),
         }
     }

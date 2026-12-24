@@ -18,7 +18,11 @@ pub enum CoreError {
     #[error("mission protocol error: {0:?}")]
     Mission(MavMissionResult),
     #[error("parameter {name} rejected: requested {requested}, vehicle has {actual}")]
-    ParamRejected { name: String, requested: f64, actual: f64 },
+    ParamRejected {
+        name: String,
+        requested: f64,
+        actual: f64,
+    },
     #[error("unknown parameter {0}")]
     UnknownParam(String),
     #[error("FTP error: {0}")]
@@ -43,7 +47,10 @@ mod tests {
 
     #[test]
     fn errors_display() {
-        let e = CoreError::CommandRejected { command: "ARM".into(), result: MavResult::MAV_RESULT_DENIED };
+        let e = CoreError::CommandRejected {
+            command: "ARM".into(),
+            result: MavResult::MAV_RESULT_DENIED,
+        };
         assert!(e.to_string().contains("ARM"));
         let e: CoreError = mp_mavlink::LinkError::Closed.into();
         assert!(matches!(e, CoreError::Link(_)));

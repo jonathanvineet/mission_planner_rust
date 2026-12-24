@@ -42,12 +42,23 @@ pub struct ParamMeta {
 impl ParamMeta {
     /// Label for an enumerated value.
     pub fn value_label(&self, v: f64) -> Option<&str> {
-        self.values.iter().find(|(c, _)| (*c - v).abs() < 1e-6).map(|(_, s)| s.as_str())
+        self.values
+            .iter()
+            .find(|(c, _)| (*c - v).abs() < 1e-6)
+            .map(|(_, s)| s.as_str())
     }
     /// Labels of the bits set in `v`.
     pub fn bits_set(&self, v: f64) -> Vec<&str> {
-        let n = if v.is_finite() && v >= 0.0 { v as u64 } else { 0 };
-        self.bitmask.iter().filter(|(b, _)| *b < 64 && n & (1u64 << b) != 0).map(|(_, s)| s.as_str()).collect()
+        let n = if v.is_finite() && v >= 0.0 {
+            v as u64
+        } else {
+            0
+        };
+        self.bitmask
+            .iter()
+            .filter(|(b, _)| *b < 64 && n & (1u64 << b) != 0)
+            .map(|(_, s)| s.as_str())
+            .collect()
     }
     /// Is `v` within the documented range (true when no range is documented)?
     pub fn in_range(&self, v: f64) -> bool {
@@ -124,7 +135,9 @@ impl ParamMetadata {
         let mut text = String::new();
 
         loop {
-            let ev = reader.read_event().map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?;
+            let ev = reader
+                .read_event()
+                .map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?;
             match ev {
                 Event::Start(ref e) | Event::Empty(ref e) => {
                     let is_empty = matches!(ev, Event::Empty(_));
@@ -153,11 +166,17 @@ impl ParamMetadata {
                             text.clear();
                         }
                         b"value" => {
-                            target = attr(e, b"code").and_then(|c| c.trim().parse().ok()).map(TextTarget::Value).unwrap_or(TextTarget::None);
+                            target = attr(e, b"code")
+                                .and_then(|c| c.trim().parse().ok())
+                                .map(TextTarget::Value)
+                                .unwrap_or(TextTarget::None);
                             text.clear();
                         }
                         b"bit" => {
-                            target = attr(e, b"code").and_then(|c| c.trim().parse().ok()).map(TextTarget::Bit).unwrap_or(TextTarget::None);
+                            target = attr(e, b"code")
+                                .and_then(|c| c.trim().parse().ok())
+                                .map(TextTarget::Bit)
+                                .unwrap_or(TextTarget::None);
                             text.clear();
                         }
                         _ => {}
@@ -165,7 +184,10 @@ impl ParamMetadata {
                 }
                 Event::Text(t) => {
                     if target != TextTarget::None {
-                        text.push_str(&t.decode().map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?);
+                        text.push_str(
+                            &t.decode()
+                                .map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?,
+                        );
                     }
                 }
                 Event::CData(t) => {
@@ -178,7 +200,9 @@ impl ParamMetadata {
                         if let Ok(Some(c)) = r.resolve_char_ref() {
                             text.push(c);
                         } else {
-                            let name = r.decode().map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?;
+                            let name = r
+                                .decode()
+                                .map_err(|e| CoreError::Parse(format!("pdef xml: {e}")))?;
                             text.push_str(match name.as_ref() {
                                 "amp" => "&",
                                 "lt" => "<",
@@ -193,7 +217,11 @@ impl ParamMetadata {
                 Event::End(e) => match e.name().as_ref() {
                     b"field" | b"value" | b"bit" => {
                         if let Some(p) = cur.as_mut() {
-                            apply_text(p, std::mem::replace(&mut target, TextTarget::None), text.trim());
+                            apply_text(
+                                p,
+                                std::mem::replace(&mut target, TextTarget::None),
+                                text.trim(),
+                            );
                         }
                         target = TextTarget::None;
                         text.clear();
@@ -217,7 +245,10 @@ impl ParamMetadata {
             return;
         }
         if in_vehicles {
-            self.vehicles.entry(section.to_string()).or_default().insert(p.name.clone(), p);
+            self.vehicles
+                .entry(section.to_string())
+                .or_default()
+                .insert(p.name.clone(), p);
         } else {
             self.libraries.insert(p.name.clone(), p);
         }
@@ -231,7 +262,11 @@ impl ParamMetadata {
             .or_else(|| self.libraries.get(name))
             .or_else(|| {
                 // metadata loaded for a single vehicle: accept its section whatever the firmware
-                if self.vehicles.len() == 1 { self.vehicles.values().next().and_then(|m| m.get(name)) } else { None }
+                if self.vehicles.len() == 1 {
+                    self.vehicles.values().next().and_then(|m| m.get(name))
+                } else {
+                    None
+                }
             })
     }
 
@@ -347,7 +382,12 @@ mod tests {
         assert!(md.get(Firmware::Unknown, "FLTMODE1").is_some());
         assert_eq!(vehicle_section(Firmware::ArduRover), "Rover");
         assert_eq!(vehicle_section(Firmware::Px4), "");
-        for fw in [Firmware::ArduPlane, Firmware::ArduSub, Firmware::AntennaTracker, Firmware::Blimp] {
+        for fw in [
+            Firmware::ArduPlane,
+            Firmware::ArduSub,
+            Firmware::AntennaTracker,
+            Firmware::Blimp,
+        ] {
             assert!(!vehicle_section(fw).is_empty());
         }
     }

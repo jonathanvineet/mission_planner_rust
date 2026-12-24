@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use mavlink::dialects::ardupilotmega::{MavMessage, TERRAIN_CHECK_DATA, TERRAIN_DATA_DATA, TERRAIN_REQUEST_DATA};
+use mavlink::dialects::ardupilotmega::{
+    MavMessage, TERRAIN_CHECK_DATA, TERRAIN_DATA_DATA, TERRAIN_REQUEST_DATA,
+};
 use mp_geo::Lla;
 use mp_geo::srtm::Terrain;
 use parking_lot::Mutex;
@@ -39,14 +41,25 @@ pub fn gps_offset(lat: f64, lon: f64, east: f64, north: f64) -> (f64, f64) {
 
 /// Build the TERRAIN_DATA for one block (`gridbit` 0..56). `None` when the bit is out of range or any
 /// sample is unavailable.
-pub fn terrain_block(terrain: &dyn Terrain, req_lat_e7: i32, req_lon_e7: i32, grid_spacing: u16, gridbit: u8) -> Option<TERRAIN_DATA_DATA> {
+pub fn terrain_block(
+    terrain: &dyn Terrain,
+    req_lat_e7: i32,
+    req_lon_e7: i32,
+    grid_spacing: u16,
+    gridbit: u8,
+) -> Option<TERRAIN_DATA_DATA> {
     if gridbit >= GRID_BLOCKS_X * GRID_BLOCKS_Y || grid_spacing == 0 {
         return None;
     }
     let lat = e7_to_deg(req_lat_e7);
     let lon = e7_to_deg(req_lon_e7);
     let block = grid_spacing as f64 * 4.0;
-    let (blat, blon) = gps_offset(lat, lon, block * (gridbit % 8) as f64, block * (gridbit / 8) as f64);
+    let (blat, blon) = gps_offset(
+        lat,
+        lon,
+        block * (gridbit % 8) as f64,
+        block * (gridbit / 8) as f64,
+    );
     let mut data = [0i16; 16];
     for (k, d) in data.iter_mut().enumerate() {
         let (x, y) = ((k % 4) as f64, (k / 4) as f64);
@@ -57,7 +70,13 @@ pub fn terrain_block(terrain: &dyn Terrain, req_lat_e7: i32, req_lon_e7: i32, gr
         }
         *d = alt as i16;
     }
-    Some(TERRAIN_DATA_DATA { lat: req_lat_e7, lon: req_lon_e7, grid_spacing, data, gridbit })
+    Some(TERRAIN_DATA_DATA {
+        lat: req_lat_e7,
+        lon: req_lon_e7,
+        grid_spacing,
+        data,
+        gridbit,
+    })
 }
 
 /// All blocks requested by `req` that the terrain source can fill, in bit order.
@@ -100,7 +119,9 @@ pub struct TerrainConfig {
 
 impl Default for TerrainConfig {
     fn default() -> Self {
-        TerrainConfig { block_interval: Duration::from_millis(1000 / 12) }
+        TerrainConfig {
+            block_interval: Duration::from_millis(1000 / 12),
+        }
     }
 }
 
@@ -120,7 +141,11 @@ pub struct TerrainServer {
 
 impl TerrainServer {
     /// Start answering TERRAIN_REQUESTs from the connection's target with data from `terrain`.
-    pub fn start(conn: Conn, terrain: Arc<dyn Terrain + Send + Sync>, cfg: TerrainConfig) -> TerrainServer {
+    pub fn start(
+        conn: Conn,
+        terrain: Arc<dyn Terrain + Send + Sync>,
+        cfg: TerrainConfig,
+    ) -> TerrainServer {
         let stop = Arc::new(AtomicBool::new(false));
         let shared: Arc<Mutex<Shared>> = Arc::default();
         let rx = conn.subscribe();
@@ -129,8 +154,13 @@ impl TerrainServer {
             .name("mp-core:terrain".into())
             .spawn(move || {
                 while !s2.load(Ordering::SeqCst) {
-                    let Ok(f) = rx.recv_timeout(Duration::from_millis(50)) else { continue };
-                    if !c2.target().is_some_and(|t| f.header.system_id == t.sysid as u32) {
+                    let Ok(f) = rx.recv_timeout(Duration::from_millis(50)) else {
+                        continue;
+                    };
+                    if !c2
+                        .target()
+                        .is_some_and(|t| f.header.system_id == t.sysid as u32)
+                    {
                         continue;
                     }
                     match &f.msg {
@@ -147,11 +177,19 @@ impl TerrainServer {
                         }
                         MavMessage::TERRAIN_REQUEST(req) => {
                             sh2.lock().stats.requests += 1;
-                            for i in (0..GRID_BLOCKS_X * GRID_BLOCKS_Y).filter(|i| req.mask & (1u64 << i) != 0) {
+                            for i in (0..GRID_BLOCKS_X * GRID_BLOCKS_Y)
+                                .filter(|i| req.mask & (1u64 << i) != 0)
+                            {
                                 if s2.load(Ordering::SeqCst) {
                                     return;
                                 }
-                                match terrain_block(terrain.as_ref(), req.lat, req.lon, req.grid_spacing, i) {
+                                match terrain_block(
+                                    terrain.as_ref(),
+                                    req.lat,
+                                    req.lon,
+                                    req.grid_spacing,
+                                    i,
+                                ) {
                                     Some(b) => {
                                         let _ = c2.send(&MavMessage::TERRAIN_DATA(b));
                                         sh2.lock().stats.blocks_sent += 1;
@@ -163,7 +201,9 @@ impl TerrainServer {
                             // requests that arrived while sending are dropped (MP `issending`); keep reports
                             while let Ok(f) = rx.try_recv() {
                                 match &f.msg {
-                                    MavMessage::TERRAIN_REQUEST(_) => sh2.lock().stats.ignored_busy += 1,
+                                    MavMessage::TERRAIN_REQUEST(_) => {
+                                        sh2.lock().stats.ignored_busy += 1
+                                    }
                                     MavMessage::TERRAIN_REPORT(d) => {
                                         sh2.lock().report = Some(TerrainReport {
                                             lat: e7_to_deg(d.lat),
@@ -185,33 +225,54 @@ impl TerrainServer {
             })
             .map_err(|e| log::error!("terrain thread: {e}"))
             .ok();
-        TerrainServer { conn, stop, shared, thread }
+        TerrainServer {
+            conn,
+            stop,
+            shared,
+            thread,
+        }
     }
 
     /// Send TERRAIN_CHECK for a point (MP `checkTerrain`), e.g. for each waypoint of a terrain mission.
     pub fn check(&self, lat: f64, lon: f64) -> Result<()> {
-        self.conn.send(&MavMessage::TERRAIN_CHECK(TERRAIN_CHECK_DATA { lat: deg_to_e7(lat), lon: deg_to_e7(lon) }))
+        self.conn
+            .send(&MavMessage::TERRAIN_CHECK(TERRAIN_CHECK_DATA {
+                lat: deg_to_e7(lat),
+                lon: deg_to_e7(lon),
+            }))
     }
 
     /// Send TERRAIN_CHECK and wait for the matching TERRAIN_REPORT (blocking).
-    pub fn check_blocking(&self, ctx: &TaskCtx, lat: f64, lon: f64, timeout: Duration) -> Result<TerrainReport> {
+    pub fn check_blocking(
+        &self,
+        ctx: &TaskCtx,
+        lat: f64,
+        lon: f64,
+        timeout: Duration,
+    ) -> Result<TerrainReport> {
         let t = self.conn.require_target()?;
         let rx = self.conn.subscribe();
         let (la, lo) = (deg_to_e7(lat), deg_to_e7(lon));
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             self.check(lat, lon)?;
-            let slice = deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(500));
+            let slice = deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(500));
             let r = wait_for(&rx, ctx, slice, |f| match &f.msg {
-                MavMessage::TERRAIN_REPORT(d) if f.header.system_id == t.sysid as u32 && d.lat == la && d.lon == lo => Some(TerrainReport {
-                    lat,
-                    lon,
-                    terrain_height: d.terrain_height,
-                    current_height: d.current_height,
-                    spacing: d.spacing,
-                    pending: d.pending,
-                    loaded: d.loaded,
-                }),
+                MavMessage::TERRAIN_REPORT(d)
+                    if f.header.system_id == t.sysid as u32 && d.lat == la && d.lon == lo =>
+                {
+                    Some(TerrainReport {
+                        lat,
+                        lon,
+                        terrain_height: d.terrain_height,
+                        current_height: d.current_height,
+                        spacing: d.spacing,
+                        pending: d.pending,
+                        loaded: d.loaded,
+                    })
+                }
                 _ => None,
             })?;
             if let Some(r) = r {
@@ -252,7 +313,11 @@ mod tests {
     use crate::testing::{FakeConfig, conn_pair};
 
     fn ramp(lat: f64, lon: f64) -> Option<f64> {
-        if lat > -35.0 { None } else { Some(500.0 + (lat + 35.4) * 10_000.0 + (lon - 149.1) * 1_000.0) }
+        if lat > -35.0 {
+            None
+        } else {
+            Some(500.0 + (lat + 35.4) * 10_000.0 + (lon - 149.1) * 1_000.0)
+        }
     }
 
     #[test]
@@ -269,7 +334,10 @@ mod tests {
         let lat = deg_to_e7(-35.4);
         let lon = deg_to_e7(149.1);
         let b0 = terrain_block(&ramp, lat, lon, 100, 0).unwrap();
-        assert_eq!((b0.lat, b0.lon, b0.grid_spacing, b0.gridbit), (lat, lon, 100, 0));
+        assert_eq!(
+            (b0.lat, b0.lon, b0.grid_spacing, b0.gridbit),
+            (lat, lon, 100, 0)
+        );
         assert_eq!(b0.data[0], 500);
         // data[1] is 100 m east, data[4] 100 m north (north gradient is ~10x the east one here)
         assert!(b0.data[1] > b0.data[0] && b0.data[4] - b0.data[0] > b0.data[1] - b0.data[0]);
@@ -284,18 +352,37 @@ mod tests {
         assert!(terrain_block(&ramp, lat, lon, 0, 0).is_none());
         // no data -> block skipped
         assert!(terrain_block(&ramp, deg_to_e7(-34.9), lon, 100, 0).is_none());
-        let req = TERRAIN_REQUEST_DATA { mask: 0b1_0000_0011 | (1 << 55), lat, lon, grid_spacing: 100 };
+        let req = TERRAIN_REQUEST_DATA {
+            mask: 0b1_0000_0011 | (1 << 55),
+            lat,
+            lon,
+            grid_spacing: 100,
+        };
         let all = terrain_blocks(&ramp, &req);
-        assert_eq!(all.iter().map(|b| b.gridbit).collect::<Vec<_>>(), vec![0, 1, 8, 55]);
+        assert_eq!(
+            all.iter().map(|b| b.gridbit).collect::<Vec<_>>(),
+            vec![0, 1, 8, 55]
+        );
     }
 
     #[test]
     fn server_answers_request_and_check() {
         let (conn, fake) = conn_pair(FakeConfig::default());
-        let mut srv = TerrainServer::start(conn, Arc::new(ramp), TerrainConfig { block_interval: Duration::from_millis(2) });
+        let mut srv = TerrainServer::start(
+            conn,
+            Arc::new(ramp),
+            TerrainConfig {
+                block_interval: Duration::from_millis(2),
+            },
+        );
         let lat = deg_to_e7(-35.4);
         let lon = deg_to_e7(149.1);
-        let req = TERRAIN_REQUEST_DATA { mask: (1 << 56) - 1, lat, lon, grid_spacing: 30 };
+        let req = TERRAIN_REQUEST_DATA {
+            mask: (1 << 56) - 1,
+            lat,
+            lon,
+            grid_spacing: 30,
+        };
         fake.inject(&MavMessage::TERRAIN_REQUEST(req.clone()));
         let expect = terrain_blocks(&ramp, &req);
         assert_eq!(expect.len(), 56);
@@ -306,7 +393,9 @@ mod tests {
         }
         assert_eq!(fake.state().terrain_data, expect);
         assert_eq!(srv.stats().blocks_sent, 56);
-        let r = srv.check_blocking(&TaskCtx::detached(), -35.39, 149.11, Duration::from_secs(5)).unwrap();
+        let r = srv
+            .check_blocking(&TaskCtx::detached(), -35.39, 149.11, Duration::from_secs(5))
+            .unwrap();
         assert_eq!(r.terrain_height, 584.0);
         // the server thread records the report independently of check_blocking's own subscription
         let mut n = 0;

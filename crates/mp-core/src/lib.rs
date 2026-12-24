@@ -3,7 +3,10 @@
 //! Everything here is coded against `Arc<dyn MavTransport>` from `mp-mavlink`. Long-running protocol work
 //! (parameter download, mission transfer, commands, FTP, logs, calibration) runs on background threads and is
 //! exposed as a [`Task`] (progress channel + cancellation + result) so a GUI thread never blocks.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 // ArduPilot still uses the legacy messages (REQUEST_DATA_STREAM, SET_MODE, MISSION_ITEM, ...) that the
 // MAVLink XML marks deprecated; supporting them is a requirement, not an accident.
 #![allow(deprecated)]

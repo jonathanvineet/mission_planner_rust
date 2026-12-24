@@ -105,7 +105,11 @@ fn parse_time(s: &str) -> Option<NmeaTime> {
     let hour: u8 = s.get(0..2)?.parse().ok()?;
     let minute: u8 = s.get(2..4)?.parse().ok()?;
     let second: f64 = s.get(4..)?.parse().ok()?;
-    (hour < 24 && minute < 60 && (0.0..61.0).contains(&second)).then_some(NmeaTime { hour, minute, second })
+    (hour < 24 && minute < 60 && (0.0..61.0).contains(&second)).then_some(NmeaTime {
+        hour,
+        minute,
+        second,
+    })
 }
 
 fn parse_date(s: &str) -> Option<NmeaDate> {
@@ -115,7 +119,11 @@ fn parse_date(s: &str) -> Option<NmeaDate> {
     let day: u8 = s.get(0..2)?.parse().ok()?;
     let month: u8 = s.get(2..4)?.parse().ok()?;
     let yy: u16 = s.get(4..6)?.parse().ok()?;
-    ((1..=31).contains(&day) && (1..=12).contains(&month)).then_some(NmeaDate { year: if yy < 80 { 2000 + yy } else { 1900 + yy }, month, day })
+    ((1..=31).contains(&day) && (1..=12).contains(&month)).then_some(NmeaDate {
+        year: if yy < 80 { 2000 + yy } else { 1900 + yy },
+        month,
+        day,
+    })
 }
 
 /// `ddmm.mmmm` + hemisphere → degrees.
@@ -137,15 +145,20 @@ fn parse_coord(v: &str, hemi: &str, deg_digits: usize) -> Option<f64> {
 }
 
 fn opt_f(s: Option<&&str>) -> Option<f64> {
-    s.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite())
+    s.and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
 }
 
 /// Parse one sentence (leading/trailing whitespace allowed). The checksum is required.
 pub fn parse(line: &str) -> Result<NmeaSentence, NmeaError> {
     let line = line.trim();
-    let rest = line.strip_prefix('$').or_else(|| line.strip_prefix('!')).ok_or(NmeaError::Format)?;
+    let rest = line
+        .strip_prefix('$')
+        .or_else(|| line.strip_prefix('!'))
+        .ok_or(NmeaError::Format)?;
     let (body, cs) = rest.rsplit_once('*').ok_or(NmeaError::Format)?;
-    let want = u8::from_str_radix(cs.get(..2).ok_or(NmeaError::Format)?, 16).map_err(|_| NmeaError::Format)?;
+    let want = u8::from_str_radix(cs.get(..2).ok_or(NmeaError::Format)?, 16)
+        .map_err(|_| NmeaError::Format)?;
     if checksum(body) != want {
         return Err(NmeaError::Checksum);
     }
@@ -157,8 +170,16 @@ pub fn parse(line: &str) -> Result<NmeaSentence, NmeaError> {
     let kind = id.get(id.len() - 3..).unwrap_or("");
     match kind {
         "GGA" => {
-            let lat = parse_coord(f.get(2).copied().unwrap_or(""), f.get(3).copied().unwrap_or(""), 2);
-            let lon = parse_coord(f.get(4).copied().unwrap_or(""), f.get(5).copied().unwrap_or(""), 3);
+            let lat = parse_coord(
+                f.get(2).copied().unwrap_or(""),
+                f.get(3).copied().unwrap_or(""),
+                2,
+            );
+            let lon = parse_coord(
+                f.get(4).copied().unwrap_or(""),
+                f.get(5).copied().unwrap_or(""),
+                3,
+            );
             let quality: u8 = f.get(6).and_then(|v| v.parse().ok()).unwrap_or(0);
             let (lat, lon) = match (lat, lon) {
                 (Some(a), Some(b)) => (a, b),
@@ -178,8 +199,16 @@ pub fn parse(line: &str) -> Result<NmeaSentence, NmeaError> {
         }
         "RMC" => {
             let valid = f.get(2) == Some(&"A");
-            let lat = parse_coord(f.get(3).copied().unwrap_or(""), f.get(4).copied().unwrap_or(""), 2);
-            let lon = parse_coord(f.get(5).copied().unwrap_or(""), f.get(6).copied().unwrap_or(""), 3);
+            let lat = parse_coord(
+                f.get(3).copied().unwrap_or(""),
+                f.get(4).copied().unwrap_or(""),
+                2,
+            );
+            let lon = parse_coord(
+                f.get(5).copied().unwrap_or(""),
+                f.get(6).copied().unwrap_or(""),
+                3,
+            );
             let (lat, lon) = match (lat, lon) {
                 (Some(a), Some(b)) => (a, b),
                 _ if !valid => (0.0, 0.0),
@@ -199,8 +228,15 @@ pub fn parse(line: &str) -> Result<NmeaSentence, NmeaError> {
             // $GPVTG,course,T,course,M,knots,N,kmh,K[,mode]
             let knots = opt_f(f.get(5));
             let kmh = opt_f(f.get(7));
-            let speed = kmh.map(|k| k / 3.6).or(knots.map(|k| k * KNOT_MS)).unwrap_or(0.0);
-            Ok(NmeaSentence::Vtg(Vtg { course_true: opt_f(f.get(1)), course_mag: opt_f(f.get(3)), speed }))
+            let speed = kmh
+                .map(|k| k / 3.6)
+                .or(knots.map(|k| k * KNOT_MS))
+                .unwrap_or(0.0);
+            Ok(NmeaSentence::Vtg(Vtg {
+                course_true: opt_f(f.get(1)),
+                course_mag: opt_f(f.get(3)),
+                speed,
+            }))
         }
         _ => Ok(NmeaSentence::Other(id.to_string())),
     }
@@ -271,12 +307,35 @@ impl NmeaReader {
 
     /// Latest valid fix (GGA with quality > 0, else valid RMC), with speed/course from RMC/VTG.
     pub fn fix(&self) -> Option<NmeaFix> {
-        let speed = self.rmc.filter(|r| r.valid).map(|r| r.speed).or(self.vtg.map(|v| v.speed));
-        let course = self.rmc.and_then(|r| r.course).or(self.vtg.and_then(|v| v.course_true));
+        let speed = self
+            .rmc
+            .filter(|r| r.valid)
+            .map(|r| r.speed)
+            .or(self.vtg.map(|v| v.speed));
+        let course = self
+            .rmc
+            .and_then(|r| r.course)
+            .or(self.vtg.and_then(|v| v.course_true));
         if let Some(g) = self.gga.filter(|g| g.quality > 0) {
-            return Some(NmeaFix { lat: g.lat, lon: g.lon, alt_msl: g.alt_msl, speed, course, satellites: g.satellites, hdop: g.hdop });
+            return Some(NmeaFix {
+                lat: g.lat,
+                lon: g.lon,
+                alt_msl: g.alt_msl,
+                speed,
+                course,
+                satellites: g.satellites,
+                hdop: g.hdop,
+            });
         }
-        self.rmc.filter(|r| r.valid).map(|r| NmeaFix { lat: r.lat, lon: r.lon, alt_msl: None, speed, course, satellites: 0, hdop: None })
+        self.rmc.filter(|r| r.valid).map(|r| NmeaFix {
+            lat: r.lat,
+            lon: r.lon,
+            alt_msl: None,
+            speed,
+            course,
+            satellites: 0,
+            hdop: None,
+        })
     }
 }
 
@@ -299,21 +358,35 @@ pub fn utc_from_unix(secs: f64) -> (NmeaDate, NmeaTime) {
     let minute = ((sod - hour * 3600.0) / 60.0).floor();
     let second = sod - hour * 3600.0 - minute * 60.0;
     (
-        NmeaDate { year: y.clamp(0, 9999) as u16, month: m as u8, day: d as u8 },
-        NmeaTime { hour: hour as u8, minute: minute as u8, second },
+        NmeaDate {
+            year: y.clamp(0, 9999) as u16,
+            month: m as u8,
+            day: d as u8,
+        },
+        NmeaTime {
+            hour: hour as u8,
+            minute: minute as u8,
+            second,
+        },
     )
 }
 
 fn fmt_lat(lat: f64) -> (String, char) {
     let a = lat.abs();
     let d = a.trunc();
-    (format!("{:02}{:08.5}", d as u32, (a - d) * 60.0), if lat < 0.0 { 'S' } else { 'N' })
+    (
+        format!("{:02}{:08.5}", d as u32, (a - d) * 60.0),
+        if lat < 0.0 { 'S' } else { 'N' },
+    )
 }
 
 fn fmt_lon(lon: f64) -> (String, char) {
     let a = lon.abs();
     let d = a.trunc();
-    (format!("{:03}{:08.5}", d as u32, (a - d) * 60.0), if lon < 0.0 { 'W' } else { 'E' })
+    (
+        format!("{:03}{:08.5}", d as u32, (a - d) * 60.0),
+        if lon < 0.0 { 'W' } else { 'E' },
+    )
 }
 
 fn fmt_time(t: NmeaTime) -> String {
@@ -352,7 +425,11 @@ impl NmeaPosition {
             lon,
             alt_msl: alt,
             ground_speed: s.vfr.groundspeed as f64,
-            course: if g.ground_speed > 0.5 { (g.course as f64).to_degrees().rem_euclid(360.0) } else { course.rem_euclid(360.0) },
+            course: if g.ground_speed > 0.5 {
+                (g.course as f64).to_degrees().rem_euclid(360.0)
+            } else {
+                course.rem_euclid(360.0)
+            },
             heading: (s.attitude.yaw as f64).to_degrees().rem_euclid(360.0),
             fix: g.fix_type >= 3,
             satellites: g.satellites,
@@ -366,7 +443,14 @@ pub fn gga(p: &NmeaPosition, unix_secs: f64) -> String {
     let (_, t) = utc_from_unix(unix_secs);
     let (la, ns) = fmt_lat(p.lat);
     let (lo, ew) = fmt_lon(p.lon);
-    sentence(&format!("GPGGA,{},{la},{ns},{lo},{ew},{},{:02},{:.2},{:.2},M,0.0,M,,", fmt_time(t), u8::from(p.fix), p.satellites, p.hdop, p.alt_msl))
+    sentence(&format!(
+        "GPGGA,{},{la},{ns},{lo},{ew},{},{:02},{:.2},{:.2},M,0.0,M,,",
+        fmt_time(t),
+        u8::from(p.fix),
+        p.satellites,
+        p.hdop,
+        p.alt_msl
+    ))
 }
 
 /// RMC sentence.
@@ -388,7 +472,12 @@ pub fn rmc(p: &NmeaPosition, unix_secs: f64) -> String {
 
 /// VTG sentence.
 pub fn vtg(p: &NmeaPosition) -> String {
-    sentence(&format!("GPVTG,{:.1},T,,M,{:.2},N,{:.2},K,A", p.course, p.ground_speed / KNOT_MS, p.ground_speed * 3.6))
+    sentence(&format!(
+        "GPVTG,{:.1},T,,M,{:.2},N,{:.2},K,A",
+        p.course,
+        p.ground_speed / KNOT_MS,
+        p.ground_speed * 3.6
+    ))
 }
 
 /// GLL sentence.
@@ -406,7 +495,14 @@ pub fn hdg(p: &NmeaPosition) -> String {
 
 /// The set MP's NMEA output writes each cycle (GGA, GLL, HDG) plus RMC and VTG.
 pub fn output_burst(p: &NmeaPosition, unix_secs: f64) -> String {
-    [gga(p, unix_secs), rmc(p, unix_secs), vtg(p), gll(p, unix_secs), hdg(p)].concat()
+    [
+        gga(p, unix_secs),
+        rmc(p, unix_secs),
+        vtg(p),
+        gll(p, unix_secs),
+        hdg(p),
+    ]
+    .concat()
 }
 
 #[cfg(test)]
@@ -422,27 +518,52 @@ mod tests {
         assert_eq!((g.quality, g.satellites), (1, 8));
         assert_eq!(g.alt_msl, Some(545.4));
         assert_eq!(g.time.unwrap().hour, 12);
-        let s = parse("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A").unwrap();
+        let s =
+            parse("$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A").unwrap();
         let NmeaSentence::Rmc(r) = s else { panic!() };
         assert!(r.valid && (r.speed - 22.4 * KNOT_MS).abs() < 1e-9);
-        assert_eq!(r.date, Some(NmeaDate { year: 1994, month: 3, day: 23 }));
+        assert_eq!(
+            r.date,
+            Some(NmeaDate {
+                year: 1994,
+                month: 3,
+                day: 23
+            })
+        );
         let s = parse(&sentence("GNVTG,054.7,T,034.4,M,005.5,N,010.2,K")).unwrap();
         let NmeaSentence::Vtg(v) = s else { panic!() };
         assert!((v.speed - 10.2 / 3.6).abs() < 1e-9 && v.course_true == Some(54.7));
-        assert_eq!(parse("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48"), Err(NmeaError::Checksum));
+        assert_eq!(
+            parse("$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48"),
+            Err(NmeaError::Checksum)
+        );
         assert_eq!(parse("hello"), Err(NmeaError::Format));
-        assert!(matches!(parse(&sentence("GPGSV,1,1,00")), Ok(NmeaSentence::Other(_))));
+        assert!(matches!(
+            parse(&sentence("GPGSV,1,1,00")),
+            Ok(NmeaSentence::Other(_))
+        ));
         // no fix GGA with empty position parses
-        assert!(matches!(parse(&sentence("GPGGA,,,,,,0,00,,,M,,M,,")), Ok(NmeaSentence::Gga(Gga { quality: 0, .. }))));
-        assert!(parse(&sentence("GPGGA,1,4807.038,N,01131.000,X,1,08,0.9,545.4,M,46.9,M,,")).is_err());
+        assert!(matches!(
+            parse(&sentence("GPGGA,,,,,,0,00,,,M,,M,,")),
+            Ok(NmeaSentence::Gga(Gga { quality: 0, .. }))
+        ));
+        assert!(
+            parse(&sentence(
+                "GPGGA,1,4807.038,N,01131.000,X,1,08,0.9,545.4,M,46.9,M,,"
+            ))
+            .is_err()
+        );
     }
 
     #[test]
     fn reader_and_fix() {
         let mut r = NmeaReader::new();
-        let mut data = sentence("GPGGA,123519,3521.000,S,14909.000,E,1,10,0.8,600.0,M,0.0,M,,").into_bytes();
+        let mut data =
+            sentence("GPGGA,123519,3521.000,S,14909.000,E,1,10,0.8,600.0,M,0.0,M,,").into_bytes();
         data.extend_from_slice(b"$GPGGA,bad*00\r\n");
-        data.extend_from_slice(sentence("GPRMC,123519,A,3521.000,S,14909.000,E,010.0,090.0,010124,,,A").as_bytes());
+        data.extend_from_slice(
+            sentence("GPRMC,123519,A,3521.000,S,14909.000,E,010.0,090.0,010124,,,A").as_bytes(),
+        );
         let out = r.push(&data[..10]);
         assert!(out.is_empty());
         let out = r.push(&data[10..]);
@@ -458,15 +579,39 @@ mod tests {
     #[test]
     fn utc_conversion() {
         let (d, t) = utc_from_unix(1_704_164_645.5); // 2024-01-02 03:04:05.5
-        assert_eq!(d, NmeaDate { year: 2024, month: 1, day: 2 });
+        assert_eq!(
+            d,
+            NmeaDate {
+                year: 2024,
+                month: 1,
+                day: 2
+            }
+        );
         assert_eq!((t.hour, t.minute), (3, 4));
         assert!((t.second - 5.5).abs() < 1e-6);
-        assert_eq!(utc_from_unix(f64::NAN).0, NmeaDate { year: 1970, month: 1, day: 1 });
+        assert_eq!(
+            utc_from_unix(f64::NAN).0,
+            NmeaDate {
+                year: 1970,
+                month: 1,
+                day: 1
+            }
+        );
     }
 
     #[test]
     fn output_roundtrips_through_parser() {
-        let p = NmeaPosition { lat: -35.363_261, lon: 149.165_237, alt_msl: 584.5, ground_speed: 5.0, course: 270.0, heading: 271.0, fix: true, satellites: 12, hdop: 0.7 };
+        let p = NmeaPosition {
+            lat: -35.363_261,
+            lon: 149.165_237,
+            alt_msl: 584.5,
+            ground_speed: 5.0,
+            course: 270.0,
+            heading: 271.0,
+            fix: true,
+            satellites: 12,
+            hdop: 0.7,
+        };
         let mut r = NmeaReader::new();
         let out = r.push(output_burst(&p, 1_704_164_645.0).as_bytes());
         assert_eq!(out.len(), 5);
@@ -477,7 +622,12 @@ mod tests {
         assert!(gga(&p, 0.0).starts_with("$GPGGA,000000.000,3521.79566,S,14909.91422,E,1,12,"));
         let mut st = VehicleState::new(1, 1);
         assert!(NmeaPosition::from_state(&st).is_none());
-        st.position = Some(crate::state::GlobalPosition { lat: 1.0, lon: 2.0, alt_msl: 3.0, ..Default::default() });
+        st.position = Some(crate::state::GlobalPosition {
+            lat: 1.0,
+            lon: 2.0,
+            alt_msl: 3.0,
+            ..Default::default()
+        });
         st.gps[0].fix_type = 3;
         let q = NmeaPosition::from_state(&st).unwrap();
         assert!(q.fix && q.lat == 1.0);

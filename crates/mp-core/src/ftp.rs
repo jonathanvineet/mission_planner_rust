@@ -127,7 +127,11 @@ impl FtpPayload {
 
     /// NAK error code (first data byte), if this is a NAK.
     pub fn nak_code(&self) -> Option<u8> {
-        if self.opcode == op::NAK { Some(self.data.first().copied().unwrap_or(err::FAIL)) } else { None }
+        if self.opcode == op::NAK {
+            Some(self.data.first().copied().unwrap_or(err::FAIL))
+        } else {
+            None
+        }
     }
 
     fn to_error(&self) -> CoreError {
@@ -169,12 +173,20 @@ pub fn parse_dir_listing(data: &[u8]) -> (Vec<DirEntry>, u32) {
                     Some((a, b)) => (a.to_string(), b.trim().parse().unwrap_or(0)),
                     None => (rest, 0),
                 };
-                out.push(DirEntry { name, kind: EntryKind::File, size });
+                out.push(DirEntry {
+                    name,
+                    kind: EntryKind::File,
+                    size,
+                });
             }
             Some('D') => {
                 let name: String = chars.collect();
                 if name != "." && name != ".." {
-                    out.push(DirEntry { name, kind: EntryKind::Directory, size: 0 });
+                    out.push(DirEntry {
+                        name,
+                        kind: EntryKind::Directory,
+                        size: 0,
+                    });
                 }
             }
             _ => {}
@@ -196,7 +208,12 @@ pub struct FtpConfig {
 
 impl Default for FtpConfig {
     fn default() -> Self {
-        FtpConfig { timeout: Duration::from_millis(1000), retries: 5, burst: true, write_window: 8 }
+        FtpConfig {
+            timeout: Duration::from_millis(1000),
+            retries: 5,
+            burst: true,
+            write_window: 8,
+        }
     }
 }
 
@@ -217,12 +234,14 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn send(&self, p: &FtpPayload) -> Result<()> {
-        self.c.conn.send(&MavMessage::FILE_TRANSFER_PROTOCOL(FILE_TRANSFER_PROTOCOL_DATA {
-            target_network: 0,
-            target_system: self.t.sysid,
-            target_component: self.t.compid,
-            payload: p.encode(),
-        }))
+        self.c.conn.send(&MavMessage::FILE_TRANSFER_PROTOCOL(
+            FILE_TRANSFER_PROTOCOL_DATA {
+                target_network: 0,
+                target_system: self.t.sysid,
+                target_component: self.t.compid,
+                payload: p.encode(),
+            },
+        ))
     }
 
     fn recv(&self, timeout: Duration) -> Result<Option<FtpPayload>> {
@@ -233,7 +252,11 @@ impl Session<'_> {
                 return None;
             }
             match &f.msg {
-                MavMessage::FILE_TRANSFER_PROTOCOL(d) if d.target_system == gcs || d.target_system == 0 => FtpPayload::decode(&d.payload),
+                MavMessage::FILE_TRANSFER_PROTOCOL(d)
+                    if d.target_system == gcs || d.target_system == 0 =>
+                {
+                    FtpPayload::decode(&d.payload)
+                }
                 _ => None,
             }
         })
@@ -243,14 +266,24 @@ impl Session<'_> {
     /// vehicle can detect the duplicate and replay its reply).
     fn request(&self, opcode: u8, session: u8, offset: u32, data: Vec<u8>) -> Result<FtpPayload> {
         let seq = self.c.seq.fetch_add(1, Ordering::SeqCst);
-        let req = FtpPayload { seq, session, opcode, offset, data, ..Default::default() };
+        let req = FtpPayload {
+            seq,
+            session,
+            opcode,
+            offset,
+            data,
+            ..Default::default()
+        };
         for _ in 0..=self.c.cfg.retries {
             self.send(&req)?;
             let deadline = Instant::now() + self.c.cfg.timeout;
             while Instant::now() < deadline {
                 let left = deadline.saturating_duration_since(Instant::now());
                 let Some(r) = self.recv(left)? else { break };
-                if r.req_opcode == opcode && r.seq == seq.wrapping_add(1) && (r.opcode == op::ACK || r.opcode == op::NAK) {
+                if r.req_opcode == opcode
+                    && r.seq == seq.wrapping_add(1)
+                    && (r.opcode == op::ACK || r.opcode == op::NAK)
+                {
                     return Ok(r);
                 }
             }
@@ -258,9 +291,19 @@ impl Session<'_> {
         Err(CoreError::Timeout(format!("FTP opcode {opcode} no reply")))
     }
 
-    fn request_ack(&self, opcode: u8, session: u8, offset: u32, data: Vec<u8>) -> Result<FtpPayload> {
+    fn request_ack(
+        &self,
+        opcode: u8,
+        session: u8,
+        offset: u32,
+        data: Vec<u8>,
+    ) -> Result<FtpPayload> {
         let r = self.request(opcode, session, offset, data)?;
-        if r.opcode == op::NAK { Err(r.to_error()) } else { Ok(r) }
+        if r.opcode == op::NAK {
+            Err(r.to_error())
+        } else {
+            Ok(r)
+        }
     }
 
     fn terminate(&self, session: u8) {
@@ -281,12 +324,21 @@ impl FtpClient {
     }
 
     pub fn with_config(conn: Conn, cfg: FtpConfig) -> Self {
-        FtpClient { conn, cfg, seq: Arc::new(AtomicU16::new(0)) }
+        FtpClient {
+            conn,
+            cfg,
+            seq: Arc::new(AtomicU16::new(0)),
+        }
     }
 
     fn session<'a>(&'a self, ctx: &'a TaskCtx) -> Result<Session<'a>> {
         let t = self.conn.require_target()?;
-        Ok(Session { c: self, rx: self.conn.subscribe(), t, ctx })
+        Ok(Session {
+            c: self,
+            rx: self.conn.subscribe(),
+            t,
+            ctx,
+        })
     }
 
     /// List a directory (blocking; for worker threads).
@@ -318,20 +370,37 @@ impl FtpClient {
         let s = self.session(ctx)?;
         let open = s.request_ack(op::OPEN_FILE_RO, 0, 0, path_bytes(path)?)?;
         let session = open.session;
-        let size_hint = open.data.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).unwrap_or(0);
-        let r = if self.cfg.burst { self.burst_read(&s, session, size_hint) } else { self.plain_read(&s, session, 0, None, size_hint) };
+        let size_hint = open
+            .data
+            .get(..4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .unwrap_or(0);
+        let r = if self.cfg.burst {
+            self.burst_read(&s, session, size_hint)
+        } else {
+            self.plain_read(&s, session, 0, None, size_hint)
+        };
         s.terminate(session);
         r
     }
 
-    fn plain_read(&self, s: &Session<'_>, session: u8, start: u32, end: Option<u32>, total: u32) -> Result<Vec<u8>> {
+    fn plain_read(
+        &self,
+        s: &Session<'_>,
+        session: u8,
+        start: u32,
+        end: Option<u32>,
+        total: u32,
+    ) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         let mut offset = start;
         loop {
             if end.is_some_and(|e| offset >= e) {
                 return Ok(out);
             }
-            let want = end.map(|e| (e - offset).min(FTP_DATA_LEN as u32)).unwrap_or(FTP_DATA_LEN as u32);
+            let want = end
+                .map(|e| (e - offset).min(FTP_DATA_LEN as u32))
+                .unwrap_or(FTP_DATA_LEN as u32);
             let r = s.request(op::READ_FILE, session, offset, vec![want as u8])?;
             if r.opcode == op::NAK {
                 if r.nak_code() == Some(err::EOF) {
@@ -355,7 +424,14 @@ impl FtpClient {
         let mut retries = 0;
         let start_burst = |from: u32| -> Result<()> {
             let seq = self.seq.fetch_add(1, Ordering::SeqCst);
-            s.send(&FtpPayload { seq, session, opcode: op::BURST_READ_FILE, offset: from, data: vec![FTP_DATA_LEN as u8], ..Default::default() })
+            s.send(&FtpPayload {
+                seq,
+                session,
+                opcode: op::BURST_READ_FILE,
+                offset: from,
+                data: vec![FTP_DATA_LEN as u8],
+                ..Default::default()
+            })
         };
         start_burst(0)?;
         while eof.is_none() {
@@ -374,7 +450,13 @@ impl FtpClient {
             retries = 0;
             if r.opcode == op::NAK {
                 match r.nak_code() {
-                    Some(err::EOF) => eof = Some(if size_hint > 0 { size_hint } else { r.offset.max(next) }),
+                    Some(err::EOF) => {
+                        eof = Some(if size_hint > 0 {
+                            size_hint
+                        } else {
+                            r.offset.max(next)
+                        })
+                    }
                     _ => return Err(r.to_error()),
                 }
                 continue;
@@ -387,14 +469,21 @@ impl FtpClient {
                 chunks.entry(r.offset).or_insert(r.data);
             }
             next = next.max(end);
-            s.ctx.progress(next as u64, size_hint as u64, "Burst reading");
+            s.ctx
+                .progress(next as u64, size_hint as u64, "Burst reading");
             if size_hint > 0 && next >= size_hint {
                 eof = Some(size_hint);
             } else if r.burst_complete {
                 start_burst(next)?;
             }
         }
-        let len = eof.unwrap_or(next).max(chunks.iter().map(|(o, d)| o + d.len() as u32).max().unwrap_or(0));
+        let len = eof.unwrap_or(next).max(
+            chunks
+                .iter()
+                .map(|(o, d)| o + d.len() as u32)
+                .max()
+                .unwrap_or(0),
+        );
         // assemble and fill gaps with plain reads
         let mut out = vec![0u8; len as usize];
         let mut covered = vec![false; len as usize];
@@ -445,7 +534,13 @@ impl FtpClient {
 
     /// Open an existing file write-only (OpenFileWO) and write `data` at `offset` (blocking).
     /// Bytes outside the written range are kept.
-    pub fn write_at_blocking(&self, ctx: &TaskCtx, path: &str, offset: u32, data: &[u8]) -> Result<()> {
+    pub fn write_at_blocking(
+        &self,
+        ctx: &TaskCtx,
+        path: &str,
+        offset: u32,
+        data: &[u8],
+    ) -> Result<()> {
         let s = self.session(ctx)?;
         let open = s.request_ack(op::OPEN_FILE_WO, 0, 0, path_bytes(path)?)?;
         let session = open.session;
@@ -457,14 +552,19 @@ impl FtpClient {
     /// Truncate a remote file to `len` bytes (TruncateFile) (blocking).
     pub fn truncate_blocking(&self, ctx: &TaskCtx, path: &str, len: u32) -> Result<()> {
         let s = self.session(ctx)?;
-        s.request_ack(op::TRUNCATE_FILE, 0, len, path_bytes(path)?).map(|_| ())
+        s.request_ack(op::TRUNCATE_FILE, 0, len, path_bytes(path)?)
+            .map(|_| ())
     }
 
     /// Write `data` at `base` in an open session: stop-and-wait or a sliding window of WriteFile
     /// requests (each with its own sequence number; timed-out ones are resent with the same seq).
     fn write_chunks(&self, s: &Session<'_>, session: u8, base: u32, data: &[u8]) -> Result<()> {
         let total = data.len() as u64;
-        let chunks: Vec<(u32, &[u8])> = data.chunks(FTP_DATA_LEN).enumerate().map(|(i, c)| (base.saturating_add((i * FTP_DATA_LEN) as u32), c)).collect();
+        let chunks: Vec<(u32, &[u8])> = data
+            .chunks(FTP_DATA_LEN)
+            .enumerate()
+            .map(|(i, c)| (base.saturating_add((i * FTP_DATA_LEN) as u32), c))
+            .collect();
         let window = self.cfg.write_window.max(1);
         if window == 1 {
             let mut written = 0u64;
@@ -487,19 +587,37 @@ impl FtpClient {
             while pending.len() < window && next < chunks.len() {
                 let (off, chunk) = chunks[next];
                 let seq = self.seq.fetch_add(1, Ordering::SeqCst);
-                let req = FtpPayload { seq, session, opcode: op::WRITE_FILE, offset: off, data: chunk.to_vec(), ..Default::default() };
+                let req = FtpPayload {
+                    seq,
+                    session,
+                    opcode: op::WRITE_FILE,
+                    offset: off,
+                    data: chunk.to_vec(),
+                    ..Default::default()
+                };
                 s.send(&req)?;
-                pending.push(Pending { req, sent: Instant::now(), tries: 0 });
+                pending.push(Pending {
+                    req,
+                    sent: Instant::now(),
+                    tries: 0,
+                });
                 next += 1;
             }
             if pending.is_empty() {
                 return Ok(());
             }
             let now = Instant::now();
-            let earliest = pending.iter().map(|p| p.sent + self.cfg.timeout).min().unwrap_or(now);
+            let earliest = pending
+                .iter()
+                .map(|p| p.sent + self.cfg.timeout)
+                .min()
+                .unwrap_or(now);
             if let Some(r) = s.recv(earliest.saturating_duration_since(now))? {
                 if r.req_opcode == op::WRITE_FILE && (r.opcode == op::ACK || r.opcode == op::NAK) {
-                    if let Some(i) = pending.iter().position(|p| p.req.seq.wrapping_add(1) == r.seq) {
+                    if let Some(i) = pending
+                        .iter()
+                        .position(|p| p.req.seq.wrapping_add(1) == r.seq)
+                    {
                         if r.opcode == op::NAK {
                             return Err(r.to_error());
                         }
@@ -510,9 +628,15 @@ impl FtpClient {
                 }
             }
             let now = Instant::now();
-            for p in pending.iter_mut().filter(|p| now >= p.sent + self.cfg.timeout) {
+            for p in pending
+                .iter_mut()
+                .filter(|p| now >= p.sent + self.cfg.timeout)
+            {
                 if p.tries >= self.cfg.retries {
-                    return Err(CoreError::Timeout(format!("FTP write at offset {} no reply", p.req.offset)));
+                    return Err(CoreError::Timeout(format!(
+                        "FTP write at offset {} no reply",
+                        p.req.offset
+                    )));
                 }
                 p.tries += 1;
                 p.sent = now;
@@ -528,17 +652,20 @@ impl FtpClient {
 
     /// Remove a file (blocking).
     pub fn remove_blocking(&self, ctx: &TaskCtx, path: &str) -> Result<()> {
-        self.simple(ctx, op::REMOVE_FILE, path_bytes(path)?).map(|_| ())
+        self.simple(ctx, op::REMOVE_FILE, path_bytes(path)?)
+            .map(|_| ())
     }
 
     /// Create a directory (blocking).
     pub fn mkdir_blocking(&self, ctx: &TaskCtx, path: &str) -> Result<()> {
-        self.simple(ctx, op::CREATE_DIRECTORY, path_bytes(path)?).map(|_| ())
+        self.simple(ctx, op::CREATE_DIRECTORY, path_bytes(path)?)
+            .map(|_| ())
     }
 
     /// Remove an (empty) directory (blocking).
     pub fn rmdir_blocking(&self, ctx: &TaskCtx, path: &str) -> Result<()> {
-        self.simple(ctx, op::REMOVE_DIRECTORY, path_bytes(path)?).map(|_| ())
+        self.simple(ctx, op::REMOVE_DIRECTORY, path_bytes(path)?)
+            .map(|_| ())
     }
 
     /// Rename (blocking).
@@ -555,7 +682,10 @@ impl FtpClient {
     /// CRC32 of a remote file (ArduPilot's crc32 variant, see `crc32_of`) (blocking).
     pub fn crc32_blocking(&self, ctx: &TaskCtx, path: &str) -> Result<u32> {
         let r = self.simple(ctx, op::CALC_FILE_CRC32, path_bytes(path)?)?;
-        let b = r.data.get(..4).ok_or_else(|| CoreError::Protocol("short CRC reply".into()))?;
+        let b = r
+            .data
+            .get(..4)
+            .ok_or_else(|| CoreError::Protocol("short CRC reply".into()))?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
@@ -589,21 +719,27 @@ impl FtpClient {
     /// Write a file.
     pub fn write_file(&self, path: &str, data: Vec<u8>) -> Task<()> {
         let (me, p) = (self.clone(), path.to_string());
-        Task::spawn("ftp-write", move |ctx| me.write_file_blocking(ctx, &p, &data))
+        Task::spawn("ftp-write", move |ctx| {
+            me.write_file_blocking(ctx, &p, &data)
+        })
     }
 
     /// Write `data` at `offset` into an existing file (OpenFileWO).
     pub fn write_at(&self, path: &str, offset: u32, data: Vec<u8>) -> Task<()> {
         let me = self.clone();
         let path = path.to_string();
-        Task::spawn("ftp-write-at", move |ctx| me.write_at_blocking(ctx, &path, offset, &data))
+        Task::spawn("ftp-write-at", move |ctx| {
+            me.write_at_blocking(ctx, &path, offset, &data)
+        })
     }
 
     /// Truncate a file to `len` bytes.
     pub fn truncate(&self, path: &str, len: u32) -> Task<()> {
         let me = self.clone();
         let path = path.to_string();
-        Task::spawn("ftp-truncate", move |ctx| me.truncate_blocking(ctx, &path, len))
+        Task::spawn("ftp-truncate", move |ctx| {
+            me.truncate_blocking(ctx, &path, len)
+        })
     }
 
     /// Remove a file.

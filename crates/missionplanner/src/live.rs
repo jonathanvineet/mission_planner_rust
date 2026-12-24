@@ -18,7 +18,10 @@ use crate::worker::Worker;
 /// Messages to the worker thread.
 pub(crate) enum Msg {
     Cmd(Command),
-    Attach { transport: Arc<dyn MavTransport>, desc: String },
+    Attach {
+        transport: Arc<dyn MavTransport>,
+        desc: String,
+    },
     Shutdown,
 }
 
@@ -96,7 +99,9 @@ impl LiveConfig {
         c.hooks.sim = Some(Box::new(crate::sim_hook::SimHook::new()));
         c.hooks.gnss = Some(Box::new(crate::gnss_hook::GnssHook::new()));
         c.hooks.hw = Some(Box::new(crate::hw_hook::HwHook::default()));
-        c.hooks.extra.push(Box::new(crate::tools_hook::ToolsHook::new()));
+        c.hooks
+            .extra
+            .push(Box::new(crate::tools_hook::ToolsHook::new()));
         c
     }
 
@@ -127,21 +132,41 @@ pub struct LiveBackend {
 impl LiveBackend {
     /// Start the worker with `cfg`.
     pub fn spawn(mut cfg: LiveConfig) -> LiveBackend {
-        let shared = Arc::new(Shared { snapshot: RwLock::new(Arc::new(BackendSnapshot::default())), params: RwLock::new(Arc::new(ParamSet::default())), events: Mutex::new(Vec::new()), inspector: Mutex::new(mp_core::inspector::Inspector::default()), quick: Mutex::new(Default::default()) });
+        let shared = Arc::new(Shared {
+            snapshot: RwLock::new(Arc::new(BackendSnapshot::default())),
+            params: RwLock::new(Arc::new(ParamSet::default())),
+            events: Mutex::new(Vec::new()),
+            inspector: Mutex::new(mp_core::inspector::Inspector::default()),
+            quick: Mutex::new(Default::default()),
+        });
         let terrain = match cfg.srtm_dir.take() {
-            Some(d) => TerrainService::with_dir_and_fetcher(d, cfg.srtm_download.then(|| Box::new(crate::net::SrtmFetcher::default()) as Box<dyn mp_geo::srtm::TileFetcher>)),
+            Some(d) => TerrainService::with_dir_and_fetcher(
+                d,
+                cfg.srtm_download.then(|| {
+                    Box::new(crate::net::SrtmFetcher::default())
+                        as Box<dyn mp_geo::srtm::TileFetcher>
+                }),
+            ),
             None => TerrainService::new(mp_geo::srtm::SrtmCache::in_memory(), None),
         };
         let (tx, rx) = crossbeam_channel::unbounded();
         let w = Worker::new(cfg, rx, shared.clone(), &terrain);
-        let worker = match std::thread::Builder::new().name("mp:live-backend".into()).spawn(move || w.run()) {
+        let worker = match std::thread::Builder::new()
+            .name("mp:live-backend".into())
+            .spawn(move || w.run())
+        {
             Ok(h) => Some(h),
             Err(e) => {
                 log::error!("cannot start backend worker: {e}");
                 None
             }
         };
-        LiveBackend { tx, shared, terrain, worker }
+        LiveBackend {
+            tx,
+            shared,
+            terrain,
+            worker,
+        }
     }
 
     /// Default configuration with the built-in simulator and GNSS-denied hooks.
@@ -150,8 +175,15 @@ impl LiveBackend {
     }
 
     /// Use an already-open transport as the vehicle link (in-process simulators, tests).
-    pub fn attach_transport(&self, transport: Arc<dyn MavTransport>, description: impl Into<String>) {
-        let _ = self.tx.send(Msg::Attach { transport, desc: description.into() });
+    pub fn attach_transport(
+        &self,
+        transport: Arc<dyn MavTransport>,
+        description: impl Into<String>,
+    ) {
+        let _ = self.tx.send(Msg::Attach {
+            transport,
+            desc: description.into(),
+        });
     }
 
     /// MAVLink inspector rows (every message type seen on the link: count, rate, last fields).
@@ -172,7 +204,11 @@ impl LiveBackend {
 
     /// Block until `pred(snapshot)` holds or `timeout` passes (tests and scripting; never call on
     /// the UI thread).
-    pub fn wait_snapshot(&self, timeout: Duration, pred: impl Fn(&BackendSnapshot) -> bool) -> bool {
+    pub fn wait_snapshot(
+        &self,
+        timeout: Duration,
+        pred: impl Fn(&BackendSnapshot) -> bool,
+    ) -> bool {
         let t0 = Instant::now();
         loop {
             if pred(&self.snapshot()) {
@@ -200,7 +236,11 @@ impl LiveBackend {
     }
 
     /// Drain events until one matches `pred` (others are returned in the second element).
-    pub fn wait_event(&self, timeout: Duration, pred: impl Fn(&BackendEvent) -> bool) -> (Option<BackendEvent>, Vec<BackendEvent>) {
+    pub fn wait_event(
+        &self,
+        timeout: Duration,
+        pred: impl Fn(&BackendEvent) -> bool,
+    ) -> (Option<BackendEvent>, Vec<BackendEvent>) {
         let t0 = Instant::now();
         let mut others = Vec::new();
         loop {

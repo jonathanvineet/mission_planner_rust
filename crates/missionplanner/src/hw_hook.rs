@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, TryRecvError};
 use mavlink::MavHeader;
 use mp_app::backend::{
-    self as app, AdsbTarget, BackendSnapshot, CanNode, Command, ConnectionKind, DroneCanStatus, FirmwareOption, FirmwareStatus, JoyButtonAction, JoystickDevice,
-    JoystickMapping, JoystickStatus, SikRadio, SikRssi, SikStatus, ThreatLevel, ToastLevel, TrackerStatus,
+    self as app, AdsbTarget, BackendSnapshot, CanNode, Command, ConnectionKind, DroneCanStatus,
+    FirmwareOption, FirmwareStatus, JoyButtonAction, JoystickDevice, JoystickMapping,
+    JoystickStatus, SikRadio, SikRssi, SikStatus, ThreatLevel, ToastLevel, TrackerStatus,
 };
 use mp_core::dialect::{MavCmd, MavMessage};
 use mp_core::{Frame, MavTransport, Vehicle};
@@ -21,8 +22,13 @@ use mp_hw::camera::{CameraRegistry, VideoStream};
 use mp_hw::dronecan::monitor::{DroneCanMonitor, MonitorConfig};
 use mp_hw::dronecan::param::{GetSetRequest, GetSetResponse, ParamValue as CanParamValue};
 use mp_hw::dronecan::{FirmwareUpdateEvent, FirmwareUpdateJob, ServiceClient};
-use mp_hw::firmware::{self, BoardQuery, Fetcher, FirmwareQuery, FlashEvent, Manifest, ReleaseType};
-use mp_hw::joystick::{ButtonAction, ButtonMapping, ChannelMapping, GilrsBackend, InputSource, JoystickBackend, JoystickConfig, JoystickWorker, OutputMode};
+use mp_hw::firmware::{
+    self, BoardQuery, Fetcher, FirmwareQuery, FlashEvent, Manifest, ReleaseType,
+};
+use mp_hw::joystick::{
+    ButtonAction, ButtonMapping, ChannelMapping, GilrsBackend, InputSource, JoystickBackend,
+    JoystickConfig, JoystickWorker, OutputMode,
+};
 use mp_hw::sik::{ParamKind, RadioIdentity, Side, SikConfig, SikParams, SikSession, param_meta};
 use parking_lot::Mutex;
 
@@ -46,7 +52,10 @@ pub struct PortCandidate {
 
 impl PortCandidate {
     pub fn named(name: &str) -> PortCandidate {
-        PortCandidate { name: name.to_string(), ..Default::default() }
+        PortCandidate {
+            name: name.to_string(),
+            ..Default::default()
+        }
     }
 }
 
@@ -66,7 +75,12 @@ pub enum PortPick {
 /// Choose the bootloader port: a port identified as a bootloader by USB ids, else the port with the
 /// same USB serial number (or name) as the link that was just rebooted, else the only port that
 /// appeared since `before`; several new ports mean asking the user.
-pub fn pick_bootloader_port(now: &[PortCandidate], before: &[String], last_name: Option<&str>, last_serial: Option<&str>) -> PortPick {
+pub fn pick_bootloader_port(
+    now: &[PortCandidate],
+    before: &[String],
+    last_name: Option<&str>,
+    last_serial: Option<&str>,
+) -> PortPick {
     let bl: Vec<&PortCandidate> = now.iter().filter(|p| p.bootloader).collect();
     match bl.len() {
         1 => return PortPick::Use(bl[0].name.clone()),
@@ -83,7 +97,11 @@ pub fn pick_bootloader_port(now: &[PortCandidate], before: &[String], last_name:
             return PortPick::Use(n.to_string());
         }
     }
-    let new: Vec<String> = now.iter().filter(|p| !before.contains(&p.name)).map(|p| p.name.clone()).collect();
+    let new: Vec<String> = now
+        .iter()
+        .filter(|p| !before.contains(&p.name))
+        .map(|p| p.name.clone())
+        .collect();
     match new.len() {
         0 => PortPick::Wait,
         1 => PortPick::Use(new[0].clone()),
@@ -103,7 +121,11 @@ pub fn usb_lister() -> PortLister {
         mp_mavlink::list_serial_ports()
             .into_iter()
             .filter(|p| p.likely_ardupilot || p.vid.is_some())
-            .map(|p| PortCandidate { bootloader: p.hint == mp_mavlink::DeviceHint::Bootloader, serial_number: p.serial_number, name: p.name })
+            .map(|p| PortCandidate {
+                bootloader: p.hint == mp_mavlink::DeviceHint::Bootloader,
+                serial_number: p.serial_number,
+                name: p.name,
+            })
             .collect()
     })
 }
@@ -140,7 +162,11 @@ impl Default for HwConfig {
             sbs_address: None,
             joystick_file: mp_app::settings::config_dir().map(|d| d.join("joystick.json")),
             joystick_enabled: true,
-            gcs: MavHeader { system_id: 255, component_id: 190, sequence: 0 },
+            gcs: MavHeader {
+                system_id: 255,
+                component_id: 190,
+                sequence: 0,
+            },
         }
     }
 }
@@ -186,12 +212,18 @@ pub fn can_value_like(current: &CanParamValue, v: f64) -> CanParamValue {
 
 /// Node param list → GUI (name, value) rows (string/empty params are skipped).
 pub fn can_param_rows(list: &[GetSetResponse]) -> Vec<(String, f64)> {
-    list.iter().filter_map(|r| r.value.as_f64().map(|v| (r.name.clone(), v))).collect()
+    list.iter()
+        .filter_map(|r| r.value.as_f64().map(|v| (r.name.clone(), v)))
+        .collect()
 }
 
 enum SikMsg {
     Progress(f32),
-    Loaded { local: SikRadio, remote: Option<SikRadio>, rssi: Option<SikRssi> },
+    Loaded {
+        local: SikRadio,
+        remote: Option<SikRadio>,
+        rssi: Option<SikRssi>,
+    },
     Done(Result<String, String>),
 }
 
@@ -206,7 +238,13 @@ struct TrackerLink {
 }
 
 /// AntennaTracker custom modes.
-pub const TRACKER_MODES: [(&str, u32); 5] = [("Manual", 0), ("Stop", 1), ("Scan", 2), ("ServoTest", 3), ("Auto", 10)];
+pub const TRACKER_MODES: [(&str, u32); 5] = [
+    ("Manual", 0),
+    ("Stop", 1),
+    ("Scan", 2),
+    ("ServoTest", 3),
+    ("Auto", 10),
+];
 
 /// The hardware hook (slot `hw`).
 pub struct HwHook {
@@ -264,15 +302,28 @@ impl Default for HwHook {
 impl HwHook {
     pub fn new(cfg: HwConfig) -> HwHook {
         let adsb = Arc::new(Mutex::new(AdsbTable::new(Duration::from_secs(60))));
-        let sbs = cfg.sbs_address.as_ref().and_then(|addr| match std::net::TcpStream::connect(addr) {
-            Ok(s) => Some(FeedWorker::spawn(SbsFeed::new(std::io::BufReader::new(s)), adsb.clone())),
-            Err(e) => {
-                log::warn!("SBS feed {addr}: {e}");
-                None
-            }
-        });
-        let joy_cfg = cfg.joystick_file.as_deref().and_then(|p| JoystickConfig::load(p).ok()).unwrap_or_default();
-        let mut joy = JoystickStatus { mapping: app_mapping(&joy_cfg), ..Default::default() };
+        let sbs =
+            cfg.sbs_address
+                .as_ref()
+                .and_then(|addr| match std::net::TcpStream::connect(addr) {
+                    Ok(s) => Some(FeedWorker::spawn(
+                        SbsFeed::new(std::io::BufReader::new(s)),
+                        adsb.clone(),
+                    )),
+                    Err(e) => {
+                        log::warn!("SBS feed {addr}: {e}");
+                        None
+                    }
+                });
+        let joy_cfg = cfg
+            .joystick_file
+            .as_deref()
+            .and_then(|p| JoystickConfig::load(p).ok())
+            .unwrap_or_default();
+        let mut joy = JoystickStatus {
+            mapping: app_mapping(&joy_cfg),
+            ..Default::default()
+        };
         joy.output_pwm = [1500; 8];
         HwHook {
             cfg,
@@ -332,16 +383,22 @@ impl HwHook {
         self.manifest_started = true;
         let (tx, rx) = crossbeam_channel::bounded(1);
         let (f, url) = (self.cfg.fetcher.clone(), self.cfg.manifest_url.clone());
-        let spawned = std::thread::Builder::new().name("mp:fw-manifest".into()).spawn(move || {
-            let _ = tx.send(firmware::fetch_manifest(f.as_ref(), &url).map_err(|e| e.to_string()));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:fw-manifest".into())
+            .spawn(move || {
+                let _ =
+                    tx.send(firmware::fetch_manifest(f.as_ref(), &url).map_err(|e| e.to_string()));
+            });
         if spawned.is_ok() {
             self.manifest_rx = Some(rx);
         }
     }
 
     fn board_query(&self) -> BoardQuery {
-        BoardQuery { board_id: self.board_id, ..Default::default() }
+        BoardQuery {
+            board_id: self.board_id,
+            ..Default::default()
+        }
     }
 
     fn refresh_options(&mut self) {
@@ -351,103 +408,171 @@ impl HwHook {
 
     fn install(&mut self, opt: FirmwareOption, ctx: &mut HookContext<'_>) {
         if self.fw_rx.is_some() {
-            ctx.result("Install firmware", false, "an installation is already running");
+            ctx.result(
+                "Install firmware",
+                false,
+                "an installation is already running",
+            );
             return;
         }
         let local = PathBuf::from(&opt.version);
         let manifest = self.manifest.clone();
         if manifest.is_none() && !local.is_file() {
             self.start_manifest();
-            ctx.result("Install firmware", false, "firmware list not downloaded yet; try again in a moment");
+            ctx.result(
+                "Install firmware",
+                false,
+                "firmware list not downloaded yet; try again in a moment",
+            );
             return;
         }
         let board = self.board_query();
-        let (fetcher, open, list, wait) = (self.cfg.fetcher.clone(), self.cfg.open_port.clone(), self.cfg.list_ports.clone(), self.cfg.bootloader_wait);
+        let (fetcher, open, list, wait) = (
+            self.cfg.fetcher.clone(),
+            self.cfg.open_port.clone(),
+            self.cfg.list_ports.clone(),
+            self.cfg.bootloader_wait,
+        );
         let connected = self.vehicle_target.is_some();
         let preferred = self.last_serial.as_ref().map(|(p, _)| p.clone());
         let (tx, rx) = crossbeam_channel::unbounded();
         let (answer_tx, answer_rx) = crossbeam_channel::bounded::<String>(1);
-        let spawned = std::thread::Builder::new().name("mp:fw-install".into()).spawn(move || {
-            let send = |m: FwMsg| {
-                let _ = tx.send(m);
-            };
-            let image = if local.is_file() {
-                send(FwMsg::Progress(0.0, format!("Loading {}", local.display())));
-                firmware::load_firmware_file(&local, board.board_id).map_err(|e| e.to_string())
-            } else {
-                let m = manifest.as_deref();
-                let want = FirmwareQuery { vehicle_type: opt.vehicle.clone(), release: ReleaseType::Official, frame: None };
-                let entry = m.and_then(|m| {
-                    firmware::select_candidates(m, &board, &want).into_iter().find(|e| opt.frame.is_empty() || e.platform.eq_ignore_ascii_case(&opt.frame)).cloned()
-                });
-                match entry {
-                    None => Err(format!("no {} firmware for this board", opt.vehicle)),
-                    Some(e) => {
-                        send(FwMsg::Progress(0.0, format!("Downloading {}", e.url)));
-                        firmware::download_firmware(fetcher.as_ref(), &e).map_err(|e| e.to_string())
-                    }
-                }
-            };
-            let image = match image {
-                Ok(i) => i,
-                Err(e) => return send(FwMsg::Done(Err(e))),
-            };
-            // ports present before the reboot (a board plugged in later shows up as new)
-            let initial = list();
-            let last_serial = preferred.as_deref().and_then(|n| initial.iter().find(|p| p.name == n)).and_then(|p| p.serial_number.clone());
-            let before: Vec<String> = if connected { initial.iter().map(|p| p.name.clone()).collect() } else { Vec::new() };
-            if connected {
-                send(FwMsg::RebootRequest);
-                std::thread::sleep(Duration::from_millis(1500));
-            }
-            send(FwMsg::Progress(0.0, "Waiting for the bootloader (plug the board in)".into()));
-            let t0 = Instant::now();
-            let mut asked = false;
-            let port = loop {
-                let now = list();
-                let pick = if asked {
-                    // the user decides; keep waiting for the answer
-                    match answer_rx.recv_timeout(Duration::from_millis(250)) {
-                        Ok(name) => PortPick::Use(name),
-                        Err(_) => PortPick::Wait,
-                    }
-                } else {
-                    pick_bootloader_port(&now, &before, if connected { preferred.as_deref() } else { None }, last_serial.as_deref())
+        let spawned = std::thread::Builder::new()
+            .name("mp:fw-install".into())
+            .spawn(move || {
+                let send = |m: FwMsg| {
+                    let _ = tx.send(m);
                 };
-                match pick {
-                    PortPick::Use(name) => {
-                        if let Ok(p) = open(&name, 115_200) {
-                            break Some(p);
+                let image = if local.is_file() {
+                    send(FwMsg::Progress(0.0, format!("Loading {}", local.display())));
+                    firmware::load_firmware_file(&local, board.board_id).map_err(|e| e.to_string())
+                } else {
+                    let m = manifest.as_deref();
+                    let want = FirmwareQuery {
+                        vehicle_type: opt.vehicle.clone(),
+                        release: ReleaseType::Official,
+                        frame: None,
+                    };
+                    let entry = m.and_then(|m| {
+                        firmware::select_candidates(m, &board, &want)
+                            .into_iter()
+                            .find(|e| {
+                                opt.frame.is_empty() || e.platform.eq_ignore_ascii_case(&opt.frame)
+                            })
+                            .cloned()
+                    });
+                    match entry {
+                        None => Err(format!("no {} firmware for this board", opt.vehicle)),
+                        Some(e) => {
+                            send(FwMsg::Progress(0.0, format!("Downloading {}", e.url)));
+                            firmware::download_firmware(fetcher.as_ref(), &e)
+                                .map_err(|e| e.to_string())
                         }
                     }
-                    PortPick::Ask(names) => {
-                        asked = true;
-                        send(FwMsg::AskPort(names));
+                };
+                let image = match image {
+                    Ok(i) => i,
+                    Err(e) => return send(FwMsg::Done(Err(e))),
+                };
+                // ports present before the reboot (a board plugged in later shows up as new)
+                let initial = list();
+                let last_serial = preferred
+                    .as_deref()
+                    .and_then(|n| initial.iter().find(|p| p.name == n))
+                    .and_then(|p| p.serial_number.clone());
+                let before: Vec<String> = if connected {
+                    initial.iter().map(|p| p.name.clone()).collect()
+                } else {
+                    Vec::new()
+                };
+                if connected {
+                    send(FwMsg::RebootRequest);
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+                send(FwMsg::Progress(
+                    0.0,
+                    "Waiting for the bootloader (plug the board in)".into(),
+                ));
+                let t0 = Instant::now();
+                let mut asked = false;
+                let port = loop {
+                    let now = list();
+                    let pick = if asked {
+                        // the user decides; keep waiting for the answer
+                        match answer_rx.recv_timeout(Duration::from_millis(250)) {
+                            Ok(name) => PortPick::Use(name),
+                            Err(_) => PortPick::Wait,
+                        }
+                    } else {
+                        pick_bootloader_port(
+                            &now,
+                            &before,
+                            if connected {
+                                preferred.as_deref()
+                            } else {
+                                None
+                            },
+                            last_serial.as_deref(),
+                        )
+                    };
+                    match pick {
+                        PortPick::Use(name) => {
+                            if let Ok(p) = open(&name, 115_200) {
+                                break Some(p);
+                            }
+                        }
+                        PortPick::Ask(names) => {
+                            asked = true;
+                            send(FwMsg::AskPort(names));
+                        }
+                        PortPick::Wait => {}
                     }
-                    PortPick::Wait => {}
+                    let limit = if asked {
+                        wait.max(Duration::from_secs(120))
+                    } else {
+                        wait
+                    };
+                    if t0.elapsed() > limit {
+                        break None;
+                    }
+                    if !asked {
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                };
+                let Some(port) = port else {
+                    return send(FwMsg::Done(Err("no bootloader port found".into())));
+                };
+                send(FwMsg::AskPort(Vec::new()));
+                let job = firmware::spawn_upload(
+                    port,
+                    image,
+                    firmware::BootloaderConfig::default(),
+                    firmware::UploadOptions::default(),
+                );
+                for ev in job.events.iter() {
+                    match ev {
+                        FlashEvent::Progress { stage, fraction } => {
+                            send(FwMsg::Progress(fraction, format!("{stage:?}")))
+                        }
+                        FlashEvent::Stage(stage) => {
+                            send(FwMsg::Progress(0.0, format!("{stage:?}")))
+                        }
+                        FlashEvent::Identified(b) => {
+                            send(FwMsg::Progress(0.0, format!("Board {b:?}")))
+                        }
+                        FlashEvent::Log(l) => send(FwMsg::Progress(0.0, l)),
+                        FlashEvent::Finished(r) => {
+                            return send(FwMsg::Done(
+                                r.map(|_| "Firmware installed".to_string())
+                                    .map_err(|e| e.to_string()),
+                            ));
+                        }
+                    }
                 }
-                let limit = if asked { wait.max(Duration::from_secs(120)) } else { wait };
-                if t0.elapsed() > limit {
-                    break None;
-                }
-                if !asked {
-                    std::thread::sleep(Duration::from_millis(250));
-                }
-            };
-            let Some(port) = port else { return send(FwMsg::Done(Err("no bootloader port found".into()))) };
-            send(FwMsg::AskPort(Vec::new()));
-            let job = firmware::spawn_upload(port, image, firmware::BootloaderConfig::default(), firmware::UploadOptions::default());
-            for ev in job.events.iter() {
-                match ev {
-                    FlashEvent::Progress { stage, fraction } => send(FwMsg::Progress(fraction, format!("{stage:?}"))),
-                    FlashEvent::Stage(stage) => send(FwMsg::Progress(0.0, format!("{stage:?}"))),
-                    FlashEvent::Identified(b) => send(FwMsg::Progress(0.0, format!("Board {b:?}"))),
-                    FlashEvent::Log(l) => send(FwMsg::Progress(0.0, l)),
-                    FlashEvent::Finished(r) => return send(FwMsg::Done(r.map(|_| "Firmware installed".to_string()).map_err(|e| e.to_string()))),
-                }
-            }
-            send(FwMsg::Done(Err("flash thread ended without a result".into())));
-        });
+                send(FwMsg::Done(Err(
+                    "flash thread ended without a result".into()
+                )));
+            });
         match spawned {
             Ok(_) => {
                 self.firmware.install_progress = Some((0.0, "Starting".into()));
@@ -481,8 +606,20 @@ impl HwHook {
         while let Ok(m) = rx.try_recv() {
             match m {
                 FwMsg::Progress(f, msg) => {
-                    let prev = self.firmware.install_progress.as_ref().map(|p| p.0).unwrap_or(0.0);
-                    let f = if msg.starts_with("Program") || msg.starts_with("Verify") || msg.starts_with("Erase") { f } else { prev.max(f) };
+                    let prev = self
+                        .firmware
+                        .install_progress
+                        .as_ref()
+                        .map(|p| p.0)
+                        .unwrap_or(0.0);
+                    let f = if msg.starts_with("Program")
+                        || msg.starts_with("Verify")
+                        || msg.starts_with("Erase")
+                    {
+                        f
+                    } else {
+                        prev.max(f)
+                    };
                     self.firmware.install_progress = Some((f.clamp(0.0, 1.0), msg));
                 }
                 FwMsg::RebootRequest => reboot = true,
@@ -492,7 +629,8 @@ impl HwHook {
         }
         if reboot {
             if let (Some(t), Some((s, c))) = (&self.transport, self.vehicle_target) {
-                if let Err(e) = firmware::request_reboot_to_bootloader(t.as_ref(), self.gcs(), s, c) {
+                if let Err(e) = firmware::request_reboot_to_bootloader(t.as_ref(), self.gcs(), s, c)
+                {
                     ctx.toast(ToastLevel::Warning, format!("Reboot to bootloader: {e}"));
                 }
             }
@@ -520,16 +658,28 @@ impl HwHook {
     // SiK
 
     fn sik_port(&self) -> Option<(String, u32)> {
-        self.last_serial.as_ref().map(|(p, b)| (p.clone(), b.unwrap_or(57_600)))
+        self.last_serial
+            .as_ref()
+            .map(|(p, b)| (p.clone(), b.unwrap_or(57_600)))
     }
 
-    fn sik_job(&mut self, what: &'static str, busy: &str, ctx: &mut HookContext<'_>, f: impl FnOnce(&mut SikSession<Box<dyn DevicePort>>) -> Result<SikMsg, String> + Send + 'static) {
+    fn sik_job(
+        &mut self,
+        what: &'static str,
+        busy: &str,
+        ctx: &mut HookContext<'_>,
+        f: impl FnOnce(&mut SikSession<Box<dyn DevicePort>>) -> Result<SikMsg, String> + Send + 'static,
+    ) {
         if self.sik_rx.is_some() {
             ctx.result(what, false, "the radio is busy");
             return;
         }
         let Some((port, baud)) = self.sik_port() else {
-            ctx.result(what, false, "choose the radio's serial port in the connection bar first");
+            ctx.result(
+                what,
+                false,
+                "choose the radio's serial port in the connection bar first",
+            );
             return;
         };
         if self.vehicle_target.is_some() && self.last_serial.is_some() {
@@ -538,17 +688,21 @@ impl HwHook {
         }
         let open = self.cfg.open_port.clone();
         let (tx, rx) = crossbeam_channel::bounded(2);
-        let spawned = std::thread::Builder::new().name("mp:sik".into()).spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            let r = open(&port, baud).map_err(|e| format!("{port}: {e}")).and_then(|p| {
-                let mut s = SikSession::new(p, SikConfig::default());
-                s.enter_command_mode().map_err(|e| e.to_string())?;
-                let r = f(&mut s);
-                let _ = s.exit_command_mode();
-                r
+        let spawned = std::thread::Builder::new()
+            .name("mp:sik".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                let r = open(&port, baud)
+                    .map_err(|e| format!("{port}: {e}"))
+                    .and_then(|p| {
+                        let mut s = SikSession::new(p, SikConfig::default());
+                        s.enter_command_mode().map_err(|e| e.to_string())?;
+                        let r = f(&mut s);
+                        let _ = s.exit_command_mode();
+                        r
+                    });
+                let _ = tx.send(r.unwrap_or_else(|e| SikMsg::Done(Err(e))));
             });
-            let _ = tx.send(r.unwrap_or_else(|e| SikMsg::Done(Err(e))));
-        });
         match spawned {
             Ok(_) => {
                 self.sik.busy = Some(busy.to_string());
@@ -564,7 +718,11 @@ impl HwHook {
             return;
         }
         let Some((port, baud)) = self.sik_port() else {
-            ctx.result("SiK firmware", false, "choose the radio's serial port in the connection bar first");
+            ctx.result(
+                "SiK firmware",
+                false,
+                "choose the radio's serial port in the connection bar first",
+            );
             return;
         };
         let text = match std::fs::read_to_string(&path) {
@@ -580,11 +738,13 @@ impl HwHook {
         }
         let open = self.cfg.open_port.clone();
         let (tx, rx) = crossbeam_channel::unbounded();
-        let spawned = std::thread::Builder::new().name("mp:sik-fw".into()).spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
-            let r = sik_upload(&open, &port, baud, &img, &tx);
-            let _ = tx.send(SikMsg::Done(r));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:sik-fw".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                let r = sik_upload(&open, &port, baud, &img, &tx);
+                let _ = tx.send(SikMsg::Done(r));
+            });
         match spawned {
             Ok(_) => {
                 self.sik.busy = Some("Uploading radio firmware…".into());
@@ -596,7 +756,9 @@ impl HwHook {
     }
 
     fn poll_sik(&mut self, ctx: &mut HookContext<'_>) {
-        let Some(rx) = self.sik_rx.clone() else { return };
+        let Some(rx) = self.sik_rx.clone() else {
+            return;
+        };
         let mut msg = rx.try_recv();
         while let Ok(SikMsg::Progress(f)) = msg {
             self.sik.upload_progress = Some(f.clamp(0.0, 1.0));
@@ -604,7 +766,11 @@ impl HwHook {
         }
         match msg {
             Ok(SikMsg::Progress(_)) => return,
-            Ok(SikMsg::Loaded { local, remote, rssi }) => {
+            Ok(SikMsg::Loaded {
+                local,
+                remote,
+                rssi,
+            }) => {
                 let n = local.params.len();
                 self.sik.local = Some(local);
                 self.sik.remote = remote;
@@ -637,15 +803,22 @@ impl HwHook {
             return;
         }
         let (tx, rx) = crossbeam_channel::bounded(1);
-        let spawned = std::thread::Builder::new().name("mp:joy-scan".into()).spawn(move || {
-            let r = GilrsBackend::new().map_err(|e| e.to_string()).map(|mut b| {
-                b.devices()
-                    .into_iter()
-                    .map(|d| JoystickDevice { id: u32::try_from(d.id).unwrap_or(u32::MAX), name: d.name, axes: mp_hw::joystick::GILRS_AXES.len() as u8, buttons: mp_hw::joystick::GILRS_BUTTONS.len() as u8 })
-                    .collect()
+        let spawned = std::thread::Builder::new()
+            .name("mp:joy-scan".into())
+            .spawn(move || {
+                let r = GilrsBackend::new().map_err(|e| e.to_string()).map(|mut b| {
+                    b.devices()
+                        .into_iter()
+                        .map(|d| JoystickDevice {
+                            id: u32::try_from(d.id).unwrap_or(u32::MAX),
+                            name: d.name,
+                            axes: mp_hw::joystick::GILRS_AXES.len() as u8,
+                            buttons: mp_hw::joystick::GILRS_BUTTONS.len() as u8,
+                        })
+                        .collect()
+                });
+                let _ = tx.send(r);
             });
-            let _ = tx.send(r);
-        });
         if spawned.is_ok() {
             self.joy_scan = Some(rx);
         }
@@ -683,7 +856,12 @@ impl HwHook {
         }
         self.joy_cfg.target_system = s;
         self.joy_cfg.target_component = c;
-        self.joy_worker = Some(JoystickWorker::spawn(GilrsBackend::new, self.joy_cfg.clone(), t, self.gcs()));
+        self.joy_worker = Some(JoystickWorker::spawn(
+            GilrsBackend::new,
+            self.joy_cfg.clone(),
+            t,
+            self.gcs(),
+        ));
         self.joy.enabled = true;
     }
 
@@ -695,10 +873,13 @@ impl HwHook {
         let desc = kind.describe();
         let (tx, rx) = crossbeam_channel::bounded(1);
         let cfg = mp_mavlink::LinkConfig::default();
-        let spawned = std::thread::Builder::new().name("mp:tracker-connect".into()).spawn(move || {
-            let r = crate::convert::connection_spec(&kind).and_then(|spec| mp_mavlink::Link::open(spec, cfg).map_err(|e| e.to_string()));
-            let _ = tx.send(r.map(|l| (l, desc)));
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:tracker-connect".into())
+            .spawn(move || {
+                let r = crate::convert::connection_spec(&kind)
+                    .and_then(|spec| mp_mavlink::Link::open(spec, cfg).map_err(|e| e.to_string()));
+                let _ = tx.send(r.map(|l| (l, desc)));
+            });
         match spawned {
             Ok(_) => self.tracker_rx = Some(rx),
             Err(e) => ctx.result("Tracker", false, e.to_string()),
@@ -722,9 +903,18 @@ impl HwHook {
                     self.tracker_rx = None;
                     let link = Arc::new(link);
                     let t: Arc<dyn MavTransport> = link.clone();
-                    let vehicle = Arc::new(Vehicle::new(t, self.cfg.gcs.system_id as u8, self.cfg.gcs.component_id));
+                    let vehicle = Arc::new(Vehicle::new(
+                        t,
+                        self.cfg.gcs.system_id as u8,
+                        self.cfg.gcs.component_id,
+                    ));
                     let _ = vehicle.params().fetch_all();
-                    self.tracker = Some(TrackerLink { vehicle, _link: link, forwarder: None, desc: desc.clone() });
+                    self.tracker = Some(TrackerLink {
+                        vehicle,
+                        _link: link,
+                        forwarder: None,
+                        desc: desc.clone(),
+                    });
                     ctx.toast(ToastLevel::Success, format!("Tracker connected ({desc})"));
                     ctx.result("Tracker", true, desc);
                 }
@@ -737,18 +927,40 @@ impl HwHook {
             }
         }
         // (re)start forwarding the vehicle position once both ends exist
-        let (Some(tr), Some(vt), Some((sys, _))) = (self.tracker.as_mut(), self.transport.as_ref(), self.vehicle_target) else { return };
+        let (Some(tr), Some(vt), Some((sys, _))) = (
+            self.tracker.as_mut(),
+            self.transport.as_ref(),
+            self.vehicle_target,
+        ) else {
+            return;
+        };
         if tr.forwarder.is_none() {
             let link: Arc<dyn MavTransport> = tr._link.clone();
-            tr.forwarder = Some(mp_hw::tracker::TrackerForwarder::spawn(vt.subscribe(), link, self.cfg.gcs, sys, Duration::from_millis(100)));
+            tr.forwarder = Some(mp_hw::tracker::TrackerForwarder::spawn(
+                vt.subscribe(),
+                link,
+                self.cfg.gcs,
+                sys,
+                Duration::from_millis(100),
+            ));
         }
     }
 
     fn tracker_status(&self) -> TrackerStatus {
-        let Some(t) = &self.tracker else { return TrackerStatus::default() };
+        let Some(t) = &self.tracker else {
+            return TrackerStatus::default();
+        };
         let st = t.vehicle.state();
-        let mode = TRACKER_MODES.iter().find(|(_, n)| *n == st.mode.number).map(|(m, _)| m.to_string()).unwrap_or_else(|| st.mode.name.clone());
-        let pos = st.position.as_ref().map(|p| (p.lat, p.lon, f64::from(p.alt_msl))).unwrap_or_default();
+        let mode = TRACKER_MODES
+            .iter()
+            .find(|(_, n)| *n == st.mode.number)
+            .map(|(m, _)| m.to_string())
+            .unwrap_or_else(|| st.mode.name.clone());
+        let pos = st
+            .position
+            .as_ref()
+            .map(|p| (p.lat, p.lon, f64::from(p.alt_msl)))
+            .unwrap_or_default();
         let mut s = TrackerStatus {
             connected: st.last_heartbeat.is_some() && !st.link_lost,
             link: t.desc.clone(),
@@ -760,11 +972,25 @@ impl HwHook {
             alt_m: pos.2,
             yaw_pwm: st.servo_out[0],
             pitch_pwm: st.servo_out[1],
-            params: t.vehicle.params().table().params.iter().map(|(k, p)| (k.clone(), p.value.as_f64())).collect(),
+            params: t
+                .vehicle
+                .params()
+                .table()
+                .params
+                .iter()
+                .map(|(k, p)| (k.clone(), p.value.as_f64()))
+                .collect(),
             ..Default::default()
         };
         if let Some((lat, lon, alt, _)) = self.own {
-            let cfg = mp_hw::tracker::TrackerConfig { home: mp_hw::geo::GeoPoint { lat: pos.0, lon: pos.1, alt: pos.2 }, ..Default::default() };
+            let cfg = mp_hw::tracker::TrackerConfig {
+                home: mp_hw::geo::GeoPoint {
+                    lat: pos.0,
+                    lon: pos.1,
+                    alt: pos.2,
+                },
+                ..Default::default()
+            };
             let out = cfg.compute(mp_hw::geo::GeoPoint { lat, lon, alt });
             s.target_yaw_deg = out.look.bearing_deg as f32;
             s.target_pitch_deg = out.look.elevation_deg as f32;
@@ -776,7 +1002,9 @@ impl HwHook {
     // frames
 
     fn drain_frames(&mut self) {
-        let Some(rx) = self.frames.clone() else { return };
+        let Some(rx) = self.frames.clone() else {
+            return;
+        };
         let adsb_table = self.adsb.clone();
         let mut adsb = adsb_table.lock();
         let mut streams_changed = false;
@@ -785,7 +1013,9 @@ impl HwHook {
             adsb.handle_frame(&f);
             streams_changed |= self.cameras.handle_frame(&f);
             match &f.msg {
-                MavMessage::CAMERA_IMAGE_CAPTURED(_) => self.images_captured = self.images_captured.saturating_add(1),
+                MavMessage::CAMERA_IMAGE_CAPTURED(_) => {
+                    self.images_captured = self.images_captured.saturating_add(1)
+                }
                 MavMessage::CAMERA_CAPTURE_STATUS(d) => self.recording = d.video_status == 1,
                 MavMessage::RADIO_STATUS(d) => {
                     if self.sik_rx.is_none() {
@@ -804,10 +1034,19 @@ impl HwHook {
                     let id = d.board_version >> 16;
                     if id != 0 && self.board_id != Some(id) {
                         self.board_id = Some(id);
-                        self.firmware.board = format!("board id {id} (USB {:04x}:{:04x})", d.vendor_id, d.product_id);
-                        let (ma, mi, pa, _) = mp_core::modes::decode_sw_version(d.flight_sw_version);
+                        self.firmware.board = format!(
+                            "board id {id} (USB {:04x}:{:04x})",
+                            d.vendor_id, d.product_id
+                        );
+                        let (ma, mi, pa, _) =
+                            mp_core::modes::decode_sw_version(d.flight_sw_version);
                         self.firmware.installed = format!("{ma}.{mi}.{pa}");
-                        self.firmware.git_hash = d.flight_custom_version.iter().take_while(|b| **b != 0).map(|b| *b as char).collect();
+                        self.firmware.git_hash = d
+                            .flight_custom_version
+                            .iter()
+                            .take_while(|b| **b != 0)
+                            .map(|b| *b as char)
+                            .collect();
                         self.refresh_options();
                     }
                 }
@@ -848,7 +1087,13 @@ impl HwHook {
     }
 
     /// Send a camera COMMAND_LONG to the vehicle.
-    fn camera_cmd(&mut self, ctx: &mut HookContext<'_>, what: &str, cmd: MavCmd, p: [f32; 7]) -> bool {
+    fn camera_cmd(
+        &mut self,
+        ctx: &mut HookContext<'_>,
+        what: &str,
+        cmd: MavCmd,
+        p: [f32; 7],
+    ) -> bool {
         match &ctx.vehicle {
             Some(v) => {
                 drop(v.commands().long(cmd, p));
@@ -869,13 +1114,23 @@ impl HwHook {
             Some(c) => *c,
             None => {
                 let (s, c) = self.vehicle_target?;
-                MonitorConfig { target_system: s, target_component: c, ..Default::default() }
+                MonitorConfig {
+                    target_system: s,
+                    target_component: c,
+                    ..Default::default()
+                }
             }
         };
         Some((t, cfg))
     }
 
-    fn can_job(&mut self, what: &str, busy: String, ctx: &mut HookContext<'_>, f: impl FnOnce(&mut ServiceClient) -> Result<CanMsg, String> + Send + 'static) {
+    fn can_job(
+        &mut self,
+        what: &str,
+        busy: String,
+        ctx: &mut HookContext<'_>,
+        f: impl FnOnce(&mut ServiceClient) -> Result<CanMsg, String> + Send + 'static,
+    ) {
         if self.can_rx.is_some() {
             ctx.result(what, false, "a DroneCAN request is already running");
             return;
@@ -887,11 +1142,13 @@ impl HwHook {
         let header = self.gcs();
         let what2 = what.to_string();
         let (tx, rx) = crossbeam_channel::bounded(1);
-        let spawned = std::thread::Builder::new().name("mp:dronecan-svc".into()).spawn(move || {
-            let mut client = ServiceClient::new(t, header, cfg);
-            let r = f(&mut client).unwrap_or_else(|e| CanMsg::Done(what2, Err(e)));
-            let _ = tx.send(r);
-        });
+        let spawned = std::thread::Builder::new()
+            .name("mp:dronecan-svc".into())
+            .spawn(move || {
+                let mut client = ServiceClient::new(t, header, cfg);
+                let r = f(&mut client).unwrap_or_else(|e| CanMsg::Done(what2, Err(e)));
+                let _ = tx.send(r);
+            });
         match spawned {
             Ok(_) => {
                 self.can_busy = Some(busy);
@@ -915,7 +1172,15 @@ impl HwHook {
             Ok(_) => return ctx.result("CAN firmware", false, format!("{path} is empty")),
             Err(e) => return ctx.result("CAN firmware", false, format!("{path}: {e}")),
         };
-        let job = mp_hw::dronecan::spawn_firmware_update(t, self.gcs(), cfg, node, image, "fw.bin", Duration::from_secs(30));
+        let job = mp_hw::dronecan::spawn_firmware_update(
+            t,
+            self.gcs(),
+            cfg,
+            node,
+            image,
+            "fw.bin",
+            Duration::from_secs(30),
+        );
         self.can_fw = Some((node, job));
         self.can_fw_progress = Some((node, 0.0));
     }
@@ -942,7 +1207,11 @@ impl HwHook {
                             }
                         }
                     }
-                    ctx.result("CAN param", !r.name.is_empty(), format!("{} = {:?}", r.name, r.value));
+                    ctx.result(
+                        "CAN param",
+                        !r.name.is_empty(),
+                        format!("{} = {:?}", r.name, r.value),
+                    );
                 }
                 Some(CanMsg::Done(what, r)) => match r {
                     Ok(t) => ctx.result(what, true, t),
@@ -955,14 +1224,22 @@ impl HwHook {
     }
 
     fn poll_can_fw(&mut self, ctx: &mut HookContext<'_>) {
-        let Some((node, job)) = &self.can_fw else { return };
+        let Some((node, job)) = &self.can_fw else {
+            return;
+        };
         let node = *node;
         let mut done = None;
         while let Ok(ev) = job.events.try_recv() {
             match ev {
-                FirmwareUpdateEvent::Accepted => ctx.toast(ToastLevel::Info, format!("Node {node} accepted the update")),
+                FirmwareUpdateEvent::Accepted => {
+                    ctx.toast(ToastLevel::Info, format!("Node {node} accepted the update"))
+                }
                 FirmwareUpdateEvent::Progress { offset, size } => {
-                    let f = if size > 0 { (offset as f64 / size as f64) as f32 } else { 0.0 };
+                    let f = if size > 0 {
+                        (offset as f64 / size as f64) as f32
+                    } else {
+                        0.0
+                    };
                     self.can_fw_progress = Some((node, f.clamp(0.0, 1.0)));
                 }
                 FirmwareUpdateEvent::Finished(r) => done = Some(r),
@@ -979,12 +1256,21 @@ impl HwHook {
     }
 
     fn cameras_components(&self) -> Vec<(u8, u8)> {
-        self.vehicle_target.into_iter().chain([(self.vehicle_target.map(|t| t.0).unwrap_or(1), 100)]).collect()
+        self.vehicle_target
+            .into_iter()
+            .chain([(self.vehicle_target.map(|t| t.0).unwrap_or(1), 100)])
+            .collect()
     }
 }
 
 /// AT&UPDATE at the radio's baud, then program the image through the SiK bootloader at 115200.
-fn sik_upload(open: &PortOpener, port: &str, baud: u32, img: &mp_hw::sik::SikImage, tx: &crossbeam_channel::Sender<SikMsg>) -> Result<String, String> {
+fn sik_upload(
+    open: &PortOpener,
+    port: &str,
+    baud: u32,
+    img: &mp_hw::sik::SikImage,
+    tx: &crossbeam_channel::Sender<SikMsg>,
+) -> Result<String, String> {
     // radios already in the bootloader (an earlier failed upload) answer at 115200 directly
     let p = open(port, baud).map_err(|e| format!("{port}: {e}"))?;
     let mut s = SikSession::new(p, SikConfig::default());
@@ -998,11 +1284,17 @@ fn sik_upload(open: &PortOpener, port: &str, baud: u32, img: &mp_hw::sik::SikIma
     let mut up = mp_hw::sik::SikUploader::new(p, mp_hw::sik::SikUploadConfig::default());
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let (board, freq) = up
-        .upload(img, &mut |f| {
-            let _ = tx.send(SikMsg::Progress(f));
-        }, &cancel)
+        .upload(
+            img,
+            &mut |f| {
+                let _ = tx.send(SikMsg::Progress(f));
+            },
+            &cancel,
+        )
         .map_err(|e| e.to_string())?;
-    Ok(format!("radio firmware installed ({board:?}, frequency code {freq})"))
+    Ok(format!(
+        "radio firmware installed ({board:?}, frequency code {freq})"
+    ))
 }
 
 /// One card per vehicle type: the latest official build for the board (any board when unknown).
@@ -1012,11 +1304,24 @@ pub fn firmware_options(m: &Manifest, board: &BoardQuery) -> Vec<FirmwareOption>
         if board.board_id.is_some() && e.board_id != board.board_id {
             continue;
         }
-        if e.release != ReleaseType::Official || !e.format.is_flashable() || e.vehicle_type == "AP_Periph" {
+        if e.release != ReleaseType::Official
+            || !e.format.is_flashable()
+            || e.vehicle_type == "AP_Periph"
+        {
             continue;
         }
-        let opt = FirmwareOption { vehicle: e.vehicle_type.clone(), version: e.version.clone().unwrap_or_else(|| "latest".into()), frame: if board.board_id.is_some() { e.platform.clone() } else { String::new() } };
-        let better = by_type.get(&e.vehicle_type).is_none_or(|old| e.latest && old.version != opt.version);
+        let opt = FirmwareOption {
+            vehicle: e.vehicle_type.clone(),
+            version: e.version.clone().unwrap_or_else(|| "latest".into()),
+            frame: if board.board_id.is_some() {
+                e.platform.clone()
+            } else {
+                String::new()
+            },
+        };
+        let better = by_type
+            .get(&e.vehicle_type)
+            .is_none_or(|old| e.latest && old.version != opt.version);
         if better {
             by_type.insert(e.vehicle_type.clone(), opt);
         }
@@ -1060,7 +1365,13 @@ pub fn app_radio(id: &RadioIdentity, p: &SikParams) -> SikRadio {
                     Some(ParamKind::Range(a, b)) => (Vec::new(), Some((a, b))),
                     Some(ParamKind::ReadOnly) | None => (Vec::new(), None),
                 };
-                app::SikParam { reg: x.reg, name: x.name.clone(), value: x.value, options, range }
+                app::SikParam {
+                    reg: x.reg,
+                    name: x.name.clone(),
+                    value: x.value,
+                    options,
+                    range,
+                }
             })
             .collect(),
     }
@@ -1068,7 +1379,17 @@ pub fn app_radio(id: &RadioIdentity, p: &SikParams) -> SikRadio {
 
 /// GUI radio → mp-hw params.
 pub fn hw_params(r: &SikRadio) -> SikParams {
-    SikParams { params: r.params.iter().map(|p| mp_hw::sik::SikParam { reg: p.reg, name: p.name.clone(), value: p.value }).collect() }
+    SikParams {
+        params: r
+            .params
+            .iter()
+            .map(|p| mp_hw::sik::SikParam {
+                reg: p.reg,
+                name: p.name.clone(),
+                value: p.value,
+            })
+            .collect(),
+    }
 }
 
 fn clamp_u8(v: u32) -> u8 {
@@ -1076,12 +1397,27 @@ fn clamp_u8(v: u32) -> u8 {
 }
 
 /// GUI mapping ↔ mp-hw joystick config.
-pub fn hw_joystick_config(m: &JoystickMapping, base: &JoystickConfig, vt: app::VehicleType) -> JoystickConfig {
+pub fn hw_joystick_config(
+    m: &JoystickMapping,
+    base: &JoystickConfig,
+    vt: app::VehicleType,
+) -> JoystickConfig {
     let mut cfg = base.clone();
     for (i, a) in m.channels.iter().enumerate() {
-        let src = a.axis.map(|index| InputSource::Axis { index: usize::from(index) }).unwrap_or(InputSource::None);
+        let src = a
+            .axis
+            .map(|index| InputSource::Axis {
+                index: usize::from(index),
+            })
+            .unwrap_or(InputSource::None);
         let prev = cfg.channels.get(i).copied().unwrap_or_default();
-        let ch = ChannelMapping { source: src, reverse: a.reverse, deadzone: a.deadzone, expo: a.expo, ..prev };
+        let ch = ChannelMapping {
+            source: src,
+            reverse: a.reverse,
+            deadzone: a.deadzone,
+            expo: a.expo,
+            ..prev
+        };
         if let Some(c) = cfg.channels.get_mut(i) {
             *c = ch;
         }
@@ -1092,23 +1428,40 @@ pub fn hw_joystick_config(m: &JoystickMapping, base: &JoystickConfig, vt: app::V
         .enumerate()
         .filter_map(|(button, a)| {
             let action = match a {
-                JoyButtonAction::None | JoyButtonAction::MountMode | JoyButtonAction::SubFunction(_) => return None,
+                JoyButtonAction::None
+                | JoyButtonAction::MountMode
+                | JoyButtonAction::SubFunction(_) => return None,
                 JoyButtonAction::Arm => ButtonAction::Arm,
                 JoyButtonAction::Disarm => ButtonAction::Disarm,
-                JoyButtonAction::ChangeMode(name) => ButtonAction::ChangeMode { custom_mode: crate::convert::mode_number(vt, name)? },
-                JoyButtonAction::DoSetServo { channel, pwm } => ButtonAction::SetServo { servo: *channel, pwm: *pwm },
-                JoyButtonAction::DoSetRelay { relay, on } => ButtonAction::SetRelay { relay: *relay, on: *on },
+                JoyButtonAction::ChangeMode(name) => ButtonAction::ChangeMode {
+                    custom_mode: crate::convert::mode_number(vt, name)?,
+                },
+                JoyButtonAction::DoSetServo { channel, pwm } => ButtonAction::SetServo {
+                    servo: *channel,
+                    pwm: *pwm,
+                },
+                JoyButtonAction::DoSetRelay { relay, on } => ButtonAction::SetRelay {
+                    relay: *relay,
+                    on: *on,
+                },
                 JoyButtonAction::DigicamControl => ButtonAction::Digicam,
             };
             Some(ButtonMapping { button, action })
         })
         .collect();
-    cfg.output = if m.manual_control { OutputMode::ManualControl } else { OutputMode::RcOverride };
+    cfg.output = if m.manual_control {
+        OutputMode::ManualControl
+    } else {
+        OutputMode::RcOverride
+    };
     cfg
 }
 
 pub fn app_mapping(cfg: &JoystickConfig) -> JoystickMapping {
-    let mut m = JoystickMapping { manual_control: cfg.output == OutputMode::ManualControl, ..Default::default() };
+    let mut m = JoystickMapping {
+        manual_control: cfg.output == OutputMode::ManualControl,
+        ..Default::default()
+    };
     for (d, c) in m.channels.iter_mut().zip(cfg.channels.iter()) {
         d.axis = match c.source {
             InputSource::Axis { index } => u8::try_from(index).ok(),
@@ -1124,9 +1477,17 @@ pub fn app_mapping(cfg: &JoystickConfig) -> JoystickMapping {
         let a = match &b.action {
             ButtonAction::Arm => JoyButtonAction::Arm,
             ButtonAction::Disarm => JoyButtonAction::Disarm,
-            ButtonAction::ChangeMode { custom_mode } => JoyButtonAction::ChangeMode(format!("Mode({custom_mode})")),
-            ButtonAction::SetServo { servo, pwm } => JoyButtonAction::DoSetServo { channel: *servo, pwm: *pwm },
-            ButtonAction::SetRelay { relay, on } => JoyButtonAction::DoSetRelay { relay: *relay, on: *on },
+            ButtonAction::ChangeMode { custom_mode } => {
+                JoyButtonAction::ChangeMode(format!("Mode({custom_mode})"))
+            }
+            ButtonAction::SetServo { servo, pwm } => JoyButtonAction::DoSetServo {
+                channel: *servo,
+                pwm: *pwm,
+            },
+            ButtonAction::SetRelay { relay, on } => JoyButtonAction::DoSetRelay {
+                relay: *relay,
+                on: *on,
+            },
             ButtonAction::Digicam => JoyButtonAction::DigicamControl,
             ButtonAction::None | ButtonAction::Command { .. } => JoyButtonAction::None,
         };
@@ -1215,44 +1576,69 @@ impl BackendHook for HwHook {
                     fixed: u16::try_from(r.ecc_corrected).unwrap_or(u16::MAX),
                     tx_buffer_pct: 0,
                 });
-                Ok(SikMsg::Loaded { local: app_radio(&lid, &lp), remote, rssi })
+                Ok(SikMsg::Loaded {
+                    local: app_radio(&lid, &lp),
+                    remote,
+                    rssi,
+                })
             }),
-            C::SikSave { local, remote } => self.sik_job("SiK save", "Writing radio settings…", ctx, move |s| {
-                let mut n = 0;
-                if let Some(r) = &remote {
-                    let cur = s.read_params(Side::Remote).map_err(|e| e.to_string())?;
-                    n += s.apply(Side::Remote, &cur, &hw_params(r)).map_err(|e| e.to_string())?;
-                    s.save(Side::Remote).map_err(|e| e.to_string())?;
-                }
-                let cur = s.read_params(Side::Local).map_err(|e| e.to_string())?;
-                n += s.apply(Side::Local, &cur, &hw_params(&local)).map_err(|e| e.to_string())?;
-                s.save(Side::Local).map_err(|e| e.to_string())?;
-                if remote.is_some() {
-                    let _ = s.reboot(Side::Remote);
-                }
-                let _ = s.reboot(Side::Local);
-                Ok(SikMsg::Done(Ok(format!("{n} settings written; radios rebooting"))))
-            }),
+            C::SikSave { local, remote } => {
+                self.sik_job("SiK save", "Writing radio settings…", ctx, move |s| {
+                    let mut n = 0;
+                    if let Some(r) = &remote {
+                        let cur = s.read_params(Side::Remote).map_err(|e| e.to_string())?;
+                        n += s
+                            .apply(Side::Remote, &cur, &hw_params(r))
+                            .map_err(|e| e.to_string())?;
+                        s.save(Side::Remote).map_err(|e| e.to_string())?;
+                    }
+                    let cur = s.read_params(Side::Local).map_err(|e| e.to_string())?;
+                    n += s
+                        .apply(Side::Local, &cur, &hw_params(&local))
+                        .map_err(|e| e.to_string())?;
+                    s.save(Side::Local).map_err(|e| e.to_string())?;
+                    if remote.is_some() {
+                        let _ = s.reboot(Side::Remote);
+                    }
+                    let _ = s.reboot(Side::Local);
+                    Ok(SikMsg::Done(Ok(format!(
+                        "{n} settings written; radios rebooting"
+                    ))))
+                })
+            }
             C::SikResetDefaults => self.sik_job("SiK reset", "Restoring defaults…", ctx, |s| {
-                let remote = s.factory_reset(Side::Remote).and_then(|_| s.save(Side::Remote)).is_ok();
+                let remote = s
+                    .factory_reset(Side::Remote)
+                    .and_then(|_| s.save(Side::Remote))
+                    .is_ok();
                 s.factory_reset(Side::Local).map_err(|e| e.to_string())?;
                 s.save(Side::Local).map_err(|e| e.to_string())?;
                 if remote {
                     let _ = s.reboot(Side::Remote);
                 }
                 let _ = s.reboot(Side::Local);
-                Ok(SikMsg::Done(Ok(if remote { "both radios reset".into() } else { "local radio reset".into() })))
+                Ok(SikMsg::Done(Ok(if remote {
+                    "both radios reset".into()
+                } else {
+                    "local radio reset".into()
+                })))
             }),
             C::SikUploadFirmware(path) => self.sik_firmware(path, ctx),
             C::JoystickRefresh => self.scan_joysticks(ctx),
             C::JoystickSelect(id) => {
                 self.joy.selected = id;
-                self.joy_cfg.device_name = id.and_then(|i| self.joy.devices.iter().find(|d| d.id == i)).map(|d| d.name.clone());
+                self.joy_cfg.device_name = id
+                    .and_then(|i| self.joy.devices.iter().find(|d| d.id == i))
+                    .map(|d| d.name.clone());
                 self.apply_joystick_config();
             }
             C::JoystickEnable(on) => self.enable_joystick(on, ctx),
             C::JoystickSetMapping(m) => {
-                let vt = ctx.vehicle.as_ref().map(|v| crate::convert::app_vehicle_type(v.state().vehicle_type)).unwrap_or_default();
+                let vt = ctx
+                    .vehicle
+                    .as_ref()
+                    .map(|v| crate::convert::app_vehicle_type(v.state().vehicle_type))
+                    .unwrap_or_default();
                 self.joy_cfg = hw_joystick_config(&m, &self.joy_cfg, vt);
                 self.joy.mapping = m;
                 self.apply_joystick_config();
@@ -1266,42 +1652,118 @@ impl BackendHook for HwHook {
                 if let Some(m) = self.can.take() {
                     m.stop();
                 }
-                let cfg = MonitorConfig { target_system: s, target_component: c, bus: bus.saturating_sub(1), ..Default::default() };
+                let cfg = MonitorConfig {
+                    target_system: s,
+                    target_component: c,
+                    bus: bus.saturating_sub(1),
+                    ..Default::default()
+                };
                 self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg));
                 self.can_cfg = Some(cfg);
                 self.can_bus = Some(bus);
                 ctx.result("DroneCAN", true, format!("forwarding bus {bus}"));
             }
-            C::CanRefreshNodes => ctx.result("DroneCAN", self.can.is_some(), if self.can.is_some() { "node list refreshes continuously" } else { "start MAVCAN first" }),
-            C::CanRestartNode(node) => self.can_job("CAN restart", format!("Restarting node {node}…"), ctx, move |c| {
-                let t = c.call(node, RESTART_NODE_ID, RESTART_NODE_SIGNATURE, &restart_node_payload(), Duration::from_secs(2)).map_err(|e| e.to_string())?;
-                // response: bool ok (first bit)
-                let ok = t.payload.first().is_some_and(|b| b & 0x80 != 0);
-                Ok(CanMsg::Done("CAN restart".into(), if ok { Ok(format!("node {node} restarting")) } else { Err(format!("node {node} refused to restart")) }))
-            }),
-            C::CanReadNodeParams(node) => self.can_job("CAN params", format!("Reading node {node} parameters…"), ctx, move |c| {
-                c.param_list(node, Duration::from_millis(500)).map(|l| CanMsg::Params(node, l)).map_err(|e| e.to_string())
-            }),
+            C::CanRefreshNodes => ctx.result(
+                "DroneCAN",
+                self.can.is_some(),
+                if self.can.is_some() {
+                    "node list refreshes continuously"
+                } else {
+                    "start MAVCAN first"
+                },
+            ),
+            C::CanRestartNode(node) => self.can_job(
+                "CAN restart",
+                format!("Restarting node {node}…"),
+                ctx,
+                move |c| {
+                    let t = c
+                        .call(
+                            node,
+                            RESTART_NODE_ID,
+                            RESTART_NODE_SIGNATURE,
+                            &restart_node_payload(),
+                            Duration::from_secs(2),
+                        )
+                        .map_err(|e| e.to_string())?;
+                    // response: bool ok (first bit)
+                    let ok = t.payload.first().is_some_and(|b| b & 0x80 != 0);
+                    Ok(CanMsg::Done(
+                        "CAN restart".into(),
+                        if ok {
+                            Ok(format!("node {node} restarting"))
+                        } else {
+                            Err(format!("node {node} refused to restart"))
+                        },
+                    ))
+                },
+            ),
+            C::CanReadNodeParams(node) => self.can_job(
+                "CAN params",
+                format!("Reading node {node} parameters…"),
+                ctx,
+                move |c| {
+                    c.param_list(node, Duration::from_millis(500))
+                        .map(|l| CanMsg::Params(node, l))
+                        .map_err(|e| e.to_string())
+                },
+            ),
             C::CanSetNodeParam { node, name, value } => {
-                let current = self.can_params.as_ref().filter(|(n, _)| *n == node).and_then(|(_, l)| l.iter().find(|p| p.name == name)).map(|p| p.value.clone()).unwrap_or(CanParamValue::Real(0.0));
+                let current = self
+                    .can_params
+                    .as_ref()
+                    .filter(|(n, _)| *n == node)
+                    .and_then(|(_, l)| l.iter().find(|p| p.name == name))
+                    .map(|p| p.value.clone())
+                    .unwrap_or(CanParamValue::Real(0.0));
                 let v = can_value_like(&current, value);
                 self.can_job("CAN param", format!("Setting {name}…"), ctx, move |c| {
-                    c.param_get_set(node, &GetSetRequest::set(&name, v), Duration::from_secs(1)).map(|r| CanMsg::Param(node, r)).map_err(|e| e.to_string())
+                    c.param_get_set(node, &GetSetRequest::set(&name, v), Duration::from_secs(1))
+                        .map(|r| CanMsg::Param(node, r))
+                        .map_err(|e| e.to_string())
                 })
             }
-            C::CanSaveNodeParams(node) => self.can_job("CAN save", format!("Saving node {node} parameters…"), ctx, move |c| {
-                c.param_save(node, Duration::from_secs(2)).map(|_| CanMsg::Done("CAN save".into(), Ok(format!("node {node} parameters saved")))).map_err(|e| e.to_string())
-            }),
-            C::CanEraseNodeParams(node) => self.can_job("CAN erase", format!("Erasing node {node} parameters…"), ctx, move |c| {
-                c.param_erase(node, Duration::from_secs(2)).map(|_| CanMsg::Done("CAN erase".into(), Ok(format!("node {node} parameters erased; restart the node")))).map_err(|e| e.to_string())
-            }),
+            C::CanSaveNodeParams(node) => self.can_job(
+                "CAN save",
+                format!("Saving node {node} parameters…"),
+                ctx,
+                move |c| {
+                    c.param_save(node, Duration::from_secs(2))
+                        .map(|_| {
+                            CanMsg::Done(
+                                "CAN save".into(),
+                                Ok(format!("node {node} parameters saved")),
+                            )
+                        })
+                        .map_err(|e| e.to_string())
+                },
+            ),
+            C::CanEraseNodeParams(node) => self.can_job(
+                "CAN erase",
+                format!("Erasing node {node} parameters…"),
+                ctx,
+                move |c| {
+                    c.param_erase(node, Duration::from_secs(2))
+                        .map(|_| {
+                            CanMsg::Done(
+                                "CAN erase".into(),
+                                Ok(format!("node {node} parameters erased; restart the node")),
+                            )
+                        })
+                        .map_err(|e| e.to_string())
+                },
+            ),
             C::CanUpdateFirmware { node, path } => self.can_update(node, path, ctx),
             C::FirmwareSelectPort(name) => match &self.fw_answer {
                 Some(tx) => {
                     let _ = tx.try_send(name);
                     self.firmware.port_choices.clear();
                 }
-                None => ctx.result("Install firmware", false, "no installation is waiting for a port"),
+                None => ctx.result(
+                    "Install firmware",
+                    false,
+                    "no installation is waiting for a port",
+                ),
             },
             C::CameraRefresh => match (&self.transport, self.vehicle_target) {
                 (Some(t), Some((s, _))) => {
@@ -1312,26 +1774,52 @@ impl BackendHook for HwHook {
                 _ => ctx.result("Camera", false, "connect to a vehicle first"),
             },
             C::CameraCapture => {
-                self.camera_cmd(ctx, "Camera capture", MavCmd::MAV_CMD_IMAGE_START_CAPTURE, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+                self.camera_cmd(
+                    ctx,
+                    "Camera capture",
+                    MavCmd::MAV_CMD_IMAGE_START_CAPTURE,
+                    [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+                );
             }
             C::CameraTrigger => {
-                self.camera_cmd(ctx, "Camera trigger", MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+                self.camera_cmd(
+                    ctx,
+                    "Camera trigger",
+                    MavCmd::MAV_CMD_DO_DIGICAM_CONTROL,
+                    [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                );
             }
             C::CameraRecord(on) => {
-                let cmd = if on { MavCmd::MAV_CMD_VIDEO_START_CAPTURE } else { MavCmd::MAV_CMD_VIDEO_STOP_CAPTURE };
+                let cmd = if on {
+                    MavCmd::MAV_CMD_VIDEO_START_CAPTURE
+                } else {
+                    MavCmd::MAV_CMD_VIDEO_STOP_CAPTURE
+                };
                 if self.camera_cmd(ctx, "Camera video", cmd, [0.0; 7]) {
                     self.recording = on;
                 }
             }
             C::TrackerConnect(kind) => self.tracker_connect(kind, ctx),
             C::TrackerDisconnect => self.tracker_disconnect(),
-            C::TrackerSetMode(m) => match (&self.tracker, TRACKER_MODES.iter().find(|(n, _)| n.eq_ignore_ascii_case(&m))) {
+            C::TrackerSetMode(m) => match (
+                &self.tracker,
+                TRACKER_MODES
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(&m)),
+            ) {
                 (Some(t), Some((_, n))) => drop(t.vehicle.commands().set_mode_number(*n)),
                 _ => ctx.result("Tracker", false, "tracker not connected or unknown mode"),
             },
-            C::TrackerSetHomeHere => match (&self.tracker, ctx.vehicle.as_ref().and_then(|v| v.state().home)) {
+            C::TrackerSetHomeHere => match (
+                &self.tracker,
+                ctx.vehicle.as_ref().and_then(|v| v.state().home),
+            ) {
                 (Some(t), Some(h)) => drop(t.vehicle.commands().set_home(h.lat, h.lon, h.alt_msl)),
-                _ => ctx.result("Tracker", false, "need a connected tracker and a vehicle home"),
+                _ => ctx.result(
+                    "Tracker",
+                    false,
+                    "need a connected tracker and a vehicle home",
+                ),
             },
             C::TrackerServoTest { yaw_pwm, pitch_pwm } => match &self.tracker {
                 Some(t) => {
@@ -1375,10 +1863,21 @@ impl BackendHook for HwHook {
                 }
             }
         }
-        self.vehicle_target = ctx.vehicle.as_ref().and_then(|v| v.target()).map(|t| (t.sysid, t.compid));
+        self.vehicle_target = ctx
+            .vehicle
+            .as_ref()
+            .and_then(|v| v.target())
+            .map(|t| (t.sysid, t.compid));
         self.own = ctx.vehicle.as_ref().and_then(|v| {
             let st = v.state();
-            st.position.map(|p| (p.lat, p.lon, f64::from(p.alt_msl), [f64::from(p.vn), f64::from(p.ve), f64::from(p.vd)]))
+            st.position.map(|p| {
+                (
+                    p.lat,
+                    p.lon,
+                    f64::from(p.alt_msl),
+                    [f64::from(p.vn), f64::from(p.ve), f64::from(p.vd)],
+                )
+            })
         });
         self.drain_frames();
         self.poll_firmware(ctx);
@@ -1427,7 +1926,10 @@ impl BackendHook for HwHook {
         snap.camera = self.camera_status();
         snap.dronecan = DroneCanStatus {
             active_bus: self.can_bus,
-            node_params: self.can_params.as_ref().map(|(n, l)| (*n, can_param_rows(l))),
+            node_params: self
+                .can_params
+                .as_ref()
+                .map(|(n, l)| (*n, can_param_rows(l))),
             update_progress: self.can_fw_progress,
             busy: self.can_busy.clone(),
             nodes: self
@@ -1441,20 +1943,37 @@ impl BackendHook for HwHook {
                             name: n.name.unwrap_or_default(),
                             health: match n.status.health {
                                 mp_hw::dronecan::messages::NodeHealth::Ok => app::CanNodeHealth::Ok,
-                                mp_hw::dronecan::messages::NodeHealth::Warning => app::CanNodeHealth::Warning,
-                                mp_hw::dronecan::messages::NodeHealth::Error => app::CanNodeHealth::Error,
-                                mp_hw::dronecan::messages::NodeHealth::Critical => app::CanNodeHealth::Critical,
+                                mp_hw::dronecan::messages::NodeHealth::Warning => {
+                                    app::CanNodeHealth::Warning
+                                }
+                                mp_hw::dronecan::messages::NodeHealth::Error => {
+                                    app::CanNodeHealth::Error
+                                }
+                                mp_hw::dronecan::messages::NodeHealth::Critical => {
+                                    app::CanNodeHealth::Critical
+                                }
                             },
                             mode: match n.status.mode {
-                                mp_hw::dronecan::messages::NodeMode::Operational => app::CanNodeMode::Operational,
-                                mp_hw::dronecan::messages::NodeMode::Initialization => app::CanNodeMode::Initialization,
-                                mp_hw::dronecan::messages::NodeMode::Maintenance => app::CanNodeMode::Maintenance,
-                                mp_hw::dronecan::messages::NodeMode::SoftwareUpdate => app::CanNodeMode::SoftwareUpdate,
+                                mp_hw::dronecan::messages::NodeMode::Operational => {
+                                    app::CanNodeMode::Operational
+                                }
+                                mp_hw::dronecan::messages::NodeMode::Initialization => {
+                                    app::CanNodeMode::Initialization
+                                }
+                                mp_hw::dronecan::messages::NodeMode::Maintenance => {
+                                    app::CanNodeMode::Maintenance
+                                }
+                                mp_hw::dronecan::messages::NodeMode::SoftwareUpdate => {
+                                    app::CanNodeMode::SoftwareUpdate
+                                }
                                 _ => app::CanNodeMode::Offline,
                             },
                             uptime_s: n.status.uptime_sec,
                             sw_version: n.software.map(|s| s.display()).unwrap_or_default(),
-                            hw_version: n.hardware.map(|h| format!("{}.{}", h.major, h.minor)).unwrap_or_default(),
+                            hw_version: n
+                                .hardware
+                                .map(|h| format!("{}.{}", h.major, h.minor))
+                                .unwrap_or_default(),
                             vendor_status: n.status.vendor_status,
                         })
                         .collect()
@@ -1465,8 +1984,15 @@ impl BackendHook for HwHook {
         let now = Instant::now();
         let threats: BTreeMap<u32, ThreatLevel> = match self.own {
             Some((lat, lon, alt, vel)) => {
-                let own = Ownship { position: mp_hw::geo::GeoPoint { lat, lon, alt }, velocity_ned: vel };
-                table.threats(&own, &ThreatConfig::default()).into_iter().map(|t| (t.icao, threat_level(t.level))).collect()
+                let own = Ownship {
+                    position: mp_hw::geo::GeoPoint { lat, lon, alt },
+                    velocity_ned: vel,
+                };
+                table
+                    .threats(&own, &ThreatConfig::default())
+                    .into_iter()
+                    .map(|t| (t.icao, threat_level(t.level)))
+                    .collect()
             }
             None => BTreeMap::new(),
         };
@@ -1540,12 +2066,30 @@ mod tests {
     fn firmware_options_from_manifest() {
         let m = firmware::parse_manifest(&manifest_json()).unwrap();
         let all = firmware_options(&m, &BoardQuery::default());
-        assert_eq!(all.iter().map(|o| o.vehicle.as_str()).collect::<Vec<_>>(), vec!["Copter", "Plane"]);
-        let b9 = firmware_options(&m, &BoardQuery { board_id: Some(9), ..Default::default() });
+        assert_eq!(
+            all.iter().map(|o| o.vehicle.as_str()).collect::<Vec<_>>(),
+            vec!["Copter", "Plane"]
+        );
+        let b9 = firmware_options(
+            &m,
+            &BoardQuery {
+                board_id: Some(9),
+                ..Default::default()
+            },
+        );
         assert_eq!(b9.len(), 2);
         assert_eq!(b9[0].frame, "fmuv3");
         assert_eq!(b9[0].version, "4.5.7");
-        assert!(firmware_options(&m, &BoardQuery { board_id: Some(12345), ..Default::default() }).is_empty());
+        assert!(
+            firmware_options(
+                &m,
+                &BoardQuery {
+                    board_id: Some(12345),
+                    ..Default::default()
+                }
+            )
+            .is_empty()
+        );
     }
 
     #[test]
@@ -1553,17 +2097,29 @@ mod tests {
         let mut m = JoystickMapping::default();
         m.channels[0].axis = Some(3);
         m.channels[0].reverse = true;
-        m.buttons = vec![JoyButtonAction::Arm, JoyButtonAction::None, JoyButtonAction::ChangeMode("Loiter".into()), JoyButtonAction::DoSetRelay { relay: 1, on: true }];
+        m.buttons = vec![
+            JoyButtonAction::Arm,
+            JoyButtonAction::None,
+            JoyButtonAction::ChangeMode("Loiter".into()),
+            JoyButtonAction::DoSetRelay { relay: 1, on: true },
+        ];
         m.manual_control = true;
         let cfg = hw_joystick_config(&m, &JoystickConfig::default(), app::VehicleType::Copter);
         assert_eq!(cfg.output, OutputMode::ManualControl);
         assert_eq!(cfg.buttons.len(), 3);
-        assert!(cfg.buttons.iter().any(|b| b.action == ButtonAction::ChangeMode { custom_mode: 5 }));
+        assert!(
+            cfg.buttons
+                .iter()
+                .any(|b| b.action == ButtonAction::ChangeMode { custom_mode: 5 })
+        );
         let back = app_mapping(&cfg);
         assert_eq!(back.channels[0].axis, Some(3));
         assert!(back.channels[0].reverse);
         assert_eq!(back.buttons[0], JoyButtonAction::Arm);
-        assert_eq!(back.buttons[3], JoyButtonAction::DoSetRelay { relay: 1, on: true });
+        assert_eq!(
+            back.buttons[3],
+            JoyButtonAction::DoSetRelay { relay: 1, on: true }
+        );
     }
 
     fn hook_with(fetcher: MapFetcher, open: PortOpener, list: PortLister) -> HwHook {
@@ -1579,9 +2135,21 @@ mod tests {
         })
     }
 
-    fn run<F: FnMut(&mut HwHook, &mut HookContext<'_>)>(h: &mut HwHook, ev: &mut Vec<app::BackendEvent>, mut f: F) -> bool {
+    fn run<F: FnMut(&mut HwHook, &mut HookContext<'_>)>(
+        h: &mut HwHook,
+        ev: &mut Vec<app::BackendEvent>,
+        mut f: F,
+    ) -> bool {
         let (mut at, mut dc) = (None, false);
-        let mut ctx = HookContext { vehicle: None, vehicles: Vec::new(), transport: None, time_s: 0.0, events: ev, attach: &mut at, disconnect: &mut dc };
+        let mut ctx = HookContext {
+            vehicle: None,
+            vehicles: Vec::new(),
+            transport: None,
+            time_s: 0.0,
+            events: ev,
+            attach: &mut at,
+            disconnect: &mut dc,
+        };
         f(h, &mut ctx);
         dc
     }
@@ -1591,7 +2159,9 @@ mod tests {
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(60) {
             run(h, &mut ev, |h, ctx| h.tick(ctx));
-            if let Some(app::BackendEvent::CommandResult { ok, text, .. }) = ev.iter().find(|e| matches!(e, app::BackendEvent::CommandResult { what: w, .. } if w == what)) {
+            if let Some(app::BackendEvent::CommandResult { ok, text, .. }) = ev.iter().find(
+                |e| matches!(e, app::BackendEvent::CommandResult { what: w, .. } if w == what),
+            ) {
                 return (*ok, text.clone());
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1606,11 +2176,17 @@ mod tests {
         let mut files = HashMap::new();
         files.insert(firmware::MANIFEST_URL.to_string(), manifest_json());
         files.insert("https://fw/copter.apj".to_string(), apj.into_bytes());
-        let bl = Arc::new(Mutex::new(Some(mp_hw::fakes::FakeBootloader::new(9, 64 * 1024))));
+        let bl = Arc::new(Mutex::new(Some(mp_hw::fakes::FakeBootloader::new(
+            9,
+            64 * 1024,
+        ))));
         let b2 = bl.clone();
         let open: PortOpener = Arc::new(move |name: &str, _baud| match (name, b2.lock().take()) {
             ("/dev/fake-bl", Some(f)) => Ok(Box::new(f) as Box<dyn DevicePort>),
-            _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such port")),
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no such port",
+            )),
         });
         let list: PortLister = Arc::new(|| vec![PortCandidate::named("/dev/fake-bl")]);
         let mut h = hook_with(MapFetcher(files), open, list);
@@ -1625,7 +2201,9 @@ mod tests {
         assert_eq!(h.firmware.available.len(), 2);
         let opt = h.firmware.available[0].clone();
         let mut ev = Vec::new();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::InstallFirmware(opt.clone()), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::InstallFirmware(opt.clone()), ctx)
+        });
         let (ok, text) = wait_result(&mut h, "Install firmware");
         assert!(ok, "{text}");
         let mut snap = BackendSnapshot::default();
@@ -1645,8 +2223,20 @@ mod tests {
         let mut h = hook_with(MapFetcher(HashMap::new()), open, Arc::new(Vec::new));
         let mut ev = Vec::new();
         run(&mut h, &mut ev, |h, ctx| h.handle(Command::SikLoad, ctx));
-        assert!(matches!(ev.last(), Some(app::BackendEvent::CommandResult { ok: false, .. })), "needs a port first");
-        h.observe(&Command::Connect(app::ConnectionRequest { kind: ConnectionKind::Serial { port: "/dev/radio".into(), baud: Some(57600) }, target_sysid: None }));
+        assert!(
+            matches!(
+                ev.last(),
+                Some(app::BackendEvent::CommandResult { ok: false, .. })
+            ),
+            "needs a port first"
+        );
+        h.observe(&Command::Connect(app::ConnectionRequest {
+            kind: ConnectionKind::Serial {
+                port: "/dev/radio".into(),
+                baud: Some(57600),
+            },
+            target_sysid: None,
+        }));
         let mut ev = Vec::new();
         run(&mut h, &mut ev, |h, ctx| h.handle(Command::SikLoad, ctx));
         let (ok, text) = wait_result(&mut h, "SiK load");
@@ -1661,12 +2251,28 @@ mod tests {
             p.value = 42;
         }
         let mut ev = Vec::new();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::SikSave { local: edited.clone(), remote: None }, ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::SikSave {
+                    local: edited.clone(),
+                    remote: None,
+                },
+                ctx,
+            )
+        });
         let (ok, text) = wait_result(&mut h, "SiK");
         assert!(ok, "{text}");
         let mut ev = Vec::new();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::SikUploadFirmware("/nonexistent/radio.ihx".into()), ctx));
-        assert!(matches!(ev.last(), Some(app::BackendEvent::CommandResult { ok: false, .. })));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::SikUploadFirmware("/nonexistent/radio.ihx".into()),
+                ctx,
+            )
+        });
+        assert!(matches!(
+            ev.last(),
+            Some(app::BackendEvent::CommandResult { ok: false, .. })
+        ));
     }
 
     fn ihx_record(addr: u16, rtype: u8, data: &[u8]) -> String {
@@ -1674,7 +2280,10 @@ mod tests {
         b.extend_from_slice(data);
         let sum = b.iter().fold(0u8, |a, x| a.wrapping_add(*x));
         b.push(sum.wrapping_neg());
-        format!(":{}", b.iter().map(|x| format!("{x:02X}")).collect::<String>())
+        format!(
+            ":{}",
+            b.iter().map(|x| format!("{x:02X}")).collect::<String>()
+        )
     }
 
     #[test]
@@ -1683,18 +2292,34 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("radio.ihx");
         let data: Vec<u8> = (0..64u8).collect();
-        std::fs::write(&path, [ihx_record(0x0400, 0, &data), ihx_record(0, 1, &[])].join("\n")).unwrap();
+        std::fs::write(
+            &path,
+            [ihx_record(0x0400, 0, &data), ihx_record(0, 1, &[])].join("\n"),
+        )
+        .unwrap();
         let open: PortOpener = Arc::new(|_name: &str, baud| {
             if baud == 115_200 {
-                Ok(Box::new(mp_hw::fakes::FakeSikBootloader::new(0x4e, 0x91)) as Box<dyn DevicePort>)
+                Ok(Box::new(mp_hw::fakes::FakeSikBootloader::new(0x4e, 0x91))
+                    as Box<dyn DevicePort>)
             } else {
                 Ok(Box::new(mp_hw::fakes::FakeSikModem::new(false)) as Box<dyn DevicePort>)
             }
         });
         let mut h = hook_with(MapFetcher(HashMap::new()), open, Arc::new(Vec::new));
-        h.observe(&Command::Connect(app::ConnectionRequest { kind: ConnectionKind::Serial { port: "/dev/radio".into(), baud: Some(57600) }, target_sysid: None }));
+        h.observe(&Command::Connect(app::ConnectionRequest {
+            kind: ConnectionKind::Serial {
+                port: "/dev/radio".into(),
+                baud: Some(57600),
+            },
+            target_sysid: None,
+        }));
         let mut ev = Vec::new();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::SikUploadFirmware(path.to_string_lossy().to_string()), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(
+                Command::SikUploadFirmware(path.to_string_lossy().to_string()),
+                ctx,
+            )
+        });
         assert!(h.sik.busy.is_some());
         let (ok, text) = wait_result(&mut h, "SiK");
         assert!(ok, "{text}");
@@ -1703,19 +2328,76 @@ mod tests {
 
     #[test]
     fn bootloader_port_choice() {
-        let c = |n: &str, bl: bool, sn: Option<&str>| PortCandidate { name: n.into(), bootloader: bl, serial_number: sn.map(String::from) };
+        let c = |n: &str, bl: bool, sn: Option<&str>| PortCandidate {
+            name: n.into(),
+            bootloader: bl,
+            serial_number: sn.map(String::from),
+        };
         let before = vec!["/dev/a".to_string()];
         // USB ids say bootloader
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/b", true, None)], &before, None, None), PortPick::Use("/dev/b".into()));
-        assert_eq!(pick_bootloader_port(&[c("/dev/b", true, None), c("/dev/c", true, None)], &before, None, None), PortPick::Ask(vec!["/dev/b".into(), "/dev/c".into()]));
+        assert_eq!(
+            pick_bootloader_port(
+                &[c("/dev/a", false, None), c("/dev/b", true, None)],
+                &before,
+                None,
+                None
+            ),
+            PortPick::Use("/dev/b".into())
+        );
+        assert_eq!(
+            pick_bootloader_port(
+                &[c("/dev/b", true, None), c("/dev/c", true, None)],
+                &before,
+                None,
+                None
+            ),
+            PortPick::Ask(vec!["/dev/b".into(), "/dev/c".into()])
+        );
         // same USB serial number as the rebooted link, even under a new name
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, Some("X")), c("/dev/z", false, Some("SN1"))], &before, Some("/dev/old"), Some("SN1")), PortPick::Use("/dev/z".into()));
+        assert_eq!(
+            pick_bootloader_port(
+                &[
+                    c("/dev/a", false, Some("X")),
+                    c("/dev/z", false, Some("SN1"))
+                ],
+                &before,
+                Some("/dev/old"),
+                Some("SN1")
+            ),
+            PortPick::Use("/dev/z".into())
+        );
         // same name comes back
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None)], &before, Some("/dev/a"), None), PortPick::Use("/dev/a".into()));
+        assert_eq!(
+            pick_bootloader_port(&[c("/dev/a", false, None)], &before, Some("/dev/a"), None),
+            PortPick::Use("/dev/a".into())
+        );
         // one new port / several new ports / none
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/n", false, None)], &before, None, None), PortPick::Use("/dev/n".into()));
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/n", false, None), c("/dev/m", false, None)], &before, None, None), PortPick::Ask(vec!["/dev/n".into(), "/dev/m".into()]));
-        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None)], &before, None, None), PortPick::Wait);
+        assert_eq!(
+            pick_bootloader_port(
+                &[c("/dev/a", false, None), c("/dev/n", false, None)],
+                &before,
+                None,
+                None
+            ),
+            PortPick::Use("/dev/n".into())
+        );
+        assert_eq!(
+            pick_bootloader_port(
+                &[
+                    c("/dev/a", false, None),
+                    c("/dev/n", false, None),
+                    c("/dev/m", false, None)
+                ],
+                &before,
+                None,
+                None
+            ),
+            PortPick::Ask(vec!["/dev/n".into(), "/dev/m".into()])
+        );
+        assert_eq!(
+            pick_bootloader_port(&[c("/dev/a", false, None)], &before, None, None),
+            PortPick::Wait
+        );
     }
 
     #[test]
@@ -1723,20 +2405,35 @@ mod tests {
         let apj = firmware::encode_apj(9, &[0x5A; 4096], &[]);
         let mut files = HashMap::new();
         files.insert("https://fw/copter.apj".to_string(), apj.into_bytes());
-        let bl = Arc::new(Mutex::new(Some(mp_hw::fakes::FakeBootloader::new(9, 64 * 1024))));
+        let bl = Arc::new(Mutex::new(Some(mp_hw::fakes::FakeBootloader::new(
+            9,
+            64 * 1024,
+        ))));
         let b2 = bl.clone();
         let open: PortOpener = Arc::new(move |name: &str, _baud| match (name, b2.lock().take()) {
             ("/dev/two", Some(f)) => Ok(Box::new(f) as Box<dyn DevicePort>),
-            _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such port")),
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "no such port",
+            )),
         });
-        let list: PortLister = Arc::new(|| vec![PortCandidate::named("/dev/one"), PortCandidate::named("/dev/two")]);
+        let list: PortLister = Arc::new(|| {
+            vec![
+                PortCandidate::named("/dev/one"),
+                PortCandidate::named("/dev/two"),
+            ]
+        });
         let mut h = hook_with(MapFetcher(files), open, list);
         h.board_id = Some(9);
-        h.manifest = Some(Arc::new(firmware::parse_manifest(&manifest_json()).unwrap()));
+        h.manifest = Some(Arc::new(
+            firmware::parse_manifest(&manifest_json()).unwrap(),
+        ));
         h.refresh_options();
         let opt = h.firmware.available[0].clone();
         let mut ev = Vec::new();
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::InstallFirmware(opt.clone()), ctx));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::InstallFirmware(opt.clone()), ctx)
+        });
         let t0 = Instant::now();
         while h.firmware.port_choices.is_empty() && t0.elapsed() < Duration::from_secs(20) {
             run(&mut h, &mut ev, |h, ctx| h.tick(ctx));
@@ -1744,37 +2441,88 @@ mod tests {
         }
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
-        assert_eq!(snap.firmware.port_choices, vec!["/dev/one".to_string(), "/dev/two".to_string()]);
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx));
+        assert_eq!(
+            snap.firmware.port_choices,
+            vec!["/dev/one".to_string(), "/dev/two".to_string()]
+        );
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx)
+        });
         let (ok, text) = wait_result(&mut h, "Install firmware");
         assert!(ok, "{text}");
         assert!(h.firmware.port_choices.is_empty());
         // nothing waiting any more
-        run(&mut h, &mut ev, |h, ctx| h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx));
-        assert!(matches!(ev.last(), Some(app::BackendEvent::CommandResult { ok: false, .. })));
+        run(&mut h, &mut ev, |h, ctx| {
+            h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx)
+        });
+        assert!(matches!(
+            ev.last(),
+            Some(app::BackendEvent::CommandResult { ok: false, .. })
+        ));
     }
 
     #[test]
     fn dronecan_helpers_and_camera_mapping() {
         assert_eq!(restart_node_payload().len(), 5);
-        assert_eq!(can_value_like(&CanParamValue::Integer(3), 4.6), CanParamValue::Integer(5));
-        assert_eq!(can_value_like(&CanParamValue::Boolean(false), 1.0), CanParamValue::Boolean(true));
-        assert_eq!(can_value_like(&CanParamValue::Real(1.0), 2.5), CanParamValue::Real(2.5));
+        assert_eq!(
+            can_value_like(&CanParamValue::Integer(3), 4.6),
+            CanParamValue::Integer(5)
+        );
+        assert_eq!(
+            can_value_like(&CanParamValue::Boolean(false), 1.0),
+            CanParamValue::Boolean(true)
+        );
+        assert_eq!(
+            can_value_like(&CanParamValue::Real(1.0), 2.5),
+            CanParamValue::Real(2.5)
+        );
         let rows = can_param_rows(&[
-            GetSetResponse { name: "A".into(), value: CanParamValue::Integer(2), ..Default::default() },
-            GetSetResponse { name: "S".into(), value: CanParamValue::String("x".into()), ..Default::default() },
+            GetSetResponse {
+                name: "A".into(),
+                value: CanParamValue::Integer(2),
+                ..Default::default()
+            },
+            GetSetResponse {
+                name: "S".into(),
+                value: CanParamValue::String("x".into()),
+                ..Default::default()
+            },
         ]);
         assert_eq!(rows, vec![("A".to_string(), 2.0)]);
         // camera frames → snapshot slot
-        let mut h = hook_with(MapFetcher(HashMap::new()), serial_opener(), Arc::new(Vec::new));
+        let mut h = hook_with(
+            MapFetcher(HashMap::new()),
+            serial_opener(),
+            Arc::new(Vec::new),
+        );
         let (tx, rx) = crossbeam_channel::unbounded();
         h.frames = Some(rx);
-        let hdr = MavHeader { system_id: 1, component_id: 100, sequence: 0 };
+        let hdr = MavHeader {
+            system_id: 1,
+            component_id: 100,
+            sequence: 0,
+        };
         let mut uri = [0u8; 160];
         uri[..20].copy_from_slice(b"rtsp://10.0.0.1/main");
-        let d = mp_core::dialect::VIDEO_STREAM_INFORMATION_DATA { stream_id: 1, uri: uri.into(), ..Default::default() };
-        tx.send(Frame { header: hdr, msg: MavMessage::VIDEO_STREAM_INFORMATION(d), link_id: 0, rx_time: Instant::now() }).unwrap();
-        tx.send(Frame { header: hdr, msg: MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()), link_id: 0, rx_time: Instant::now() }).unwrap();
+        let d = mp_core::dialect::VIDEO_STREAM_INFORMATION_DATA {
+            stream_id: 1,
+            uri: uri.into(),
+            ..Default::default()
+        };
+        tx.send(Frame {
+            header: hdr,
+            msg: MavMessage::VIDEO_STREAM_INFORMATION(d),
+            link_id: 0,
+            rx_time: Instant::now(),
+        })
+        .unwrap();
+        tx.send(Frame {
+            header: hdr,
+            msg: MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()),
+            link_id: 0,
+            rx_time: Instant::now(),
+        })
+        .unwrap();
         h.drain_frames();
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);
@@ -1786,7 +2534,11 @@ mod tests {
 
     #[test]
     fn commands_without_link_fail_cleanly() {
-        let mut h = hook_with(MapFetcher(HashMap::new()), serial_opener(), Arc::new(Vec::new));
+        let mut h = hook_with(
+            MapFetcher(HashMap::new()),
+            serial_opener(),
+            Arc::new(Vec::new),
+        );
         let mut ev = Vec::new();
         for c in [
             Command::JoystickEnable(true),
@@ -1794,13 +2546,27 @@ mod tests {
             Command::CanStartBus(1),
             Command::CanRestartNode(3),
             Command::TrackerSetMode("Auto".into()),
-            Command::TrackerServoTest { yaw_pwm: 1500, pitch_pwm: 1500 },
-            Command::InstallFirmware(FirmwareOption { vehicle: "Copter".into(), version: "4.5".into(), frame: String::new() }),
+            Command::TrackerServoTest {
+                yaw_pwm: 1500,
+                pitch_pwm: 1500,
+            },
+            Command::InstallFirmware(FirmwareOption {
+                vehicle: "Copter".into(),
+                version: "4.5".into(),
+                frame: String::new(),
+            }),
             Command::CanReadNodeParams(3),
             Command::CanSaveNodeParams(3),
             Command::CanEraseNodeParams(3),
-            Command::CanSetNodeParam { node: 3, name: "X".into(), value: 1.0 },
-            Command::CanUpdateFirmware { node: 3, path: "/nonexistent.bin".into() },
+            Command::CanSetNodeParam {
+                node: 3,
+                name: "X".into(),
+                value: 1.0,
+            },
+            Command::CanUpdateFirmware {
+                node: 3,
+                path: "/nonexistent.bin".into(),
+            },
             Command::CameraRefresh,
             Command::CameraCapture,
             Command::CameraRecord(true),
@@ -1809,7 +2575,12 @@ mod tests {
             assert!(h.handles(&c));
             run(&mut h, &mut ev, |h, ctx| h.handle(c.clone(), ctx));
         }
-        assert_eq!(ev.iter().filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. })).count(), 16);
+        assert_eq!(
+            ev.iter()
+                .filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. }))
+                .count(),
+            16
+        );
         assert!(!h.handles(&Command::Land));
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);

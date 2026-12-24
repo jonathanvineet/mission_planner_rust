@@ -91,54 +91,74 @@ impl AccelCalibration {
         let stop = Arc::new(AtomicBool::new(false));
         let frames = conn.subscribe();
         let (c2, s2, st2) = (conn.clone(), shared.clone(), stop.clone());
-        let spawned = std::thread::Builder::new().name("mp-core:accelcal".into()).spawn(move || {
-            let ctx = TaskCtx::detached();
-            if let Err(e) = send_command_long(&c2, &ctx, &CommandConfig::default(), MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION, PreflightCalibration::AccelFull.params()) {
-                s2.lock().finished = Some(false);
-                let _ = tx.send(AccelCalEvent::Failed(e.to_string()));
-                return;
-            }
-            let mut asm = StatusTextAssembler::new();
-            while !st2.load(Ordering::SeqCst) {
-                let f = match frames.recv_timeout(Duration::from_millis(100)) {
-                    Ok(f) => f,
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                    Err(_) => break,
-                };
-                if !c2.from_target_system(&f) {
-                    continue;
+        let spawned = std::thread::Builder::new()
+            .name("mp-core:accelcal".into())
+            .spawn(move || {
+                let ctx = TaskCtx::detached();
+                if let Err(e) = send_command_long(
+                    &c2,
+                    &ctx,
+                    &CommandConfig::default(),
+                    MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+                    PreflightCalibration::AccelFull.params(),
+                ) {
+                    s2.lock().finished = Some(false);
+                    let _ = tx.send(AccelCalEvent::Failed(e.to_string()));
+                    return;
                 }
-                match &f.msg {
-                    MavMessage::COMMAND_LONG(c) if c.command == MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS => {
-                        if c.param1 == ACCELCAL_SUCCESS {
-                            s2.lock().finished = Some(true);
-                            let _ = tx.send(AccelCalEvent::Success);
-                            break;
-                        } else if c.param1 == ACCELCAL_FAILED {
-                            s2.lock().finished = Some(false);
-                            let _ = tx.send(AccelCalEvent::Failed("calibration failed".into()));
-                            break;
-                        } else if let Some(p) = AccelPos::from_value(c.param1) {
-                            let mut s = s2.lock();
-                            if s.requested != Some(p) {
-                                s.requested = Some(p);
-                                let _ = tx.send(AccelCalEvent::Place(p));
+                let mut asm = StatusTextAssembler::new();
+                while !st2.load(Ordering::SeqCst) {
+                    let f = match frames.recv_timeout(Duration::from_millis(100)) {
+                        Ok(f) => f,
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => break,
+                    };
+                    if !c2.from_target_system(&f) {
+                        continue;
+                    }
+                    match &f.msg {
+                        MavMessage::COMMAND_LONG(c)
+                            if c.command == MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS =>
+                        {
+                            if c.param1 == ACCELCAL_SUCCESS {
+                                s2.lock().finished = Some(true);
+                                let _ = tx.send(AccelCalEvent::Success);
+                                break;
+                            } else if c.param1 == ACCELCAL_FAILED {
+                                s2.lock().finished = Some(false);
+                                let _ = tx.send(AccelCalEvent::Failed("calibration failed".into()));
+                                break;
+                            } else if let Some(p) = AccelPos::from_value(c.param1) {
+                                let mut s = s2.lock();
+                                if s.requested != Some(p) {
+                                    s.requested = Some(p);
+                                    let _ = tx.send(AccelCalEvent::Place(p));
+                                }
                             }
                         }
-                    }
-                    MavMessage::STATUSTEXT(st) => {
-                        for t in asm.push(f.header.system_id as u8, f.header.component_id, st, std::time::Instant::now()) {
-                            let _ = tx.send(AccelCalEvent::StatusText(t.text));
+                        MavMessage::STATUSTEXT(st) => {
+                            for t in asm.push(
+                                f.header.system_id as u8,
+                                f.header.component_id,
+                                st,
+                                std::time::Instant::now(),
+                            ) {
+                                let _ = tx.send(AccelCalEvent::StatusText(t.text));
+                            }
                         }
+                        _ => {}
                     }
-                    _ => {}
                 }
-            }
-        });
+            });
         if let Err(e) = spawned {
             log::error!("accel cal thread: {e}");
         }
-        AccelCalibration { conn, shared, events: rx, stop }
+        AccelCalibration {
+            conn,
+            shared,
+            events: rx,
+            stop,
+        }
     }
 
     /// Event stream.
@@ -159,11 +179,19 @@ impl AccelCalibration {
     /// Tell the vehicle the requested position has been reached.
     pub fn confirm_position(&self) -> Task<CommandOutcome> {
         let Some(p) = self.requested() else {
-            return Task::ready(Err(CoreError::InvalidArgument("vehicle has not requested a position yet".into())));
+            return Task::ready(Err(CoreError::InvalidArgument(
+                "vehicle has not requested a position yet".into(),
+            )));
         };
         let conn = self.conn.clone();
         Task::spawn("accelcal-pos", move |ctx| {
-            send_command_long(&conn, ctx, &CommandConfig::default(), MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS, [p as u8 as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            send_command_long(
+                &conn,
+                ctx,
+                &CommandConfig::default(),
+                MavCmd::MAV_CMD_ACCELCAL_VEHICLE_POS,
+                [p as u8 as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            )
         })
     }
 
@@ -222,55 +250,78 @@ impl MagCalibration {
         let stop = Arc::new(AtomicBool::new(false));
         let frames = conn.subscribe();
         let (c2, s2, r2, st2) = (conn.clone(), status.clone(), start.clone(), stop.clone());
-        let spawned = std::thread::Builder::new().name("mp-core:magcal".into()).spawn(move || {
-            let ctx = TaskCtx::detached();
-            let r = send_command_long(&c2, &ctx, &CommandConfig::default(), MavCmd::MAV_CMD_DO_START_MAG_CAL, [mask as f32, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
-            let ok = r.is_ok();
-            *r2.lock() = Some(r);
-            if !ok {
-                return;
-            }
-            while !st2.load(Ordering::SeqCst) {
-                let f = match frames.recv_timeout(Duration::from_millis(100)) {
-                    Ok(f) => f,
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                    Err(_) => break,
-                };
-                if !c2.from_target_system(&f) {
-                    continue;
+        let spawned = std::thread::Builder::new()
+            .name("mp-core:magcal".into())
+            .spawn(move || {
+                let ctx = TaskCtx::detached();
+                let r = send_command_long(
+                    &c2,
+                    &ctx,
+                    &CommandConfig::default(),
+                    MavCmd::MAV_CMD_DO_START_MAG_CAL,
+                    [mask as f32, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                );
+                let ok = r.is_ok();
+                *r2.lock() = Some(r);
+                if !ok {
+                    return;
                 }
-                match &f.msg {
-                    MavMessage::MAG_CAL_PROGRESS(p) => {
-                        let mut m = s2.lock();
-                        let e = m.entry(p.compass_id).or_insert(CompassCalStatus { compass_id: p.compass_id, ..Default::default() });
-                        e.completion = p.completion_pct;
-                        e.status = p.cal_status as u8;
-                        e.attempt = p.attempt;
+                while !st2.load(Ordering::SeqCst) {
+                    let f = match frames.recv_timeout(Duration::from_millis(100)) {
+                        Ok(f) => f,
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => break,
+                    };
+                    if !c2.from_target_system(&f) {
+                        continue;
                     }
-                    MavMessage::MAG_CAL_REPORT(p) => {
-                        let mut m = s2.lock();
-                        let e = m.entry(p.compass_id).or_insert(CompassCalStatus { compass_id: p.compass_id, ..Default::default() });
-                        e.status = p.cal_status as u8;
-                        e.fitness = Some(p.fitness);
-                        e.offsets = [p.ofs_x, p.ofs_y, p.ofs_z];
-                        e.autosaved = p.autosaved != 0;
-                        if p.cal_status == MagCalStatus::MAG_CAL_SUCCESS {
-                            e.completion = 100;
+                    match &f.msg {
+                        MavMessage::MAG_CAL_PROGRESS(p) => {
+                            let mut m = s2.lock();
+                            let e = m.entry(p.compass_id).or_insert(CompassCalStatus {
+                                compass_id: p.compass_id,
+                                ..Default::default()
+                            });
+                            e.completion = p.completion_pct;
+                            e.status = p.cal_status as u8;
+                            e.attempt = p.attempt;
                         }
+                        MavMessage::MAG_CAL_REPORT(p) => {
+                            let mut m = s2.lock();
+                            let e = m.entry(p.compass_id).or_insert(CompassCalStatus {
+                                compass_id: p.compass_id,
+                                ..Default::default()
+                            });
+                            e.status = p.cal_status as u8;
+                            e.fitness = Some(p.fitness);
+                            e.offsets = [p.ofs_x, p.ofs_y, p.ofs_z];
+                            e.autosaved = p.autosaved != 0;
+                            if p.cal_status == MagCalStatus::MAG_CAL_SUCCESS {
+                                e.completion = 100;
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
-            }
-        });
+            });
         if let Err(e) = spawned {
             log::error!("mag cal thread: {e}");
         }
-        MagCalibration { conn, mask, status, start, stop }
+        MagCalibration {
+            conn,
+            mask,
+            status,
+            start,
+            stop,
+        }
     }
 
     /// Result of the start command, once known.
     pub fn start_result(&self) -> Option<std::result::Result<(), String>> {
-        self.start.lock().as_ref().map(|r| r.as_ref().map(|_| ()).map_err(|e| e.to_string()))
+        self.start
+            .lock()
+            .as_ref()
+            .map(|r| r.as_ref().map(|_| ()).map_err(|e| e.to_string()))
     }
 
     /// Per-compass status snapshot.
@@ -288,14 +339,30 @@ impl MagCalibration {
     pub fn accept(&self) -> Task<CommandOutcome> {
         let (conn, mask) = (self.conn.clone(), self.mask);
         self.stop.store(true, Ordering::SeqCst);
-        Task::spawn("magcal-accept", move |ctx| send_command_long(&conn, ctx, &CommandConfig::default(), MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL, [mask as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+        Task::spawn("magcal-accept", move |ctx| {
+            send_command_long(
+                &conn,
+                ctx,
+                &CommandConfig::default(),
+                MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL,
+                [mask as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            )
+        })
     }
 
     /// Cancel the calibration.
     pub fn cancel(&self) -> Task<CommandOutcome> {
         let (conn, mask) = (self.conn.clone(), self.mask);
         self.stop.store(true, Ordering::SeqCst);
-        Task::spawn("magcal-cancel", move |ctx| send_command_long(&conn, ctx, &CommandConfig::default(), MavCmd::MAV_CMD_DO_CANCEL_MAG_CAL, [mask as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
+        Task::spawn("magcal-cancel", move |ctx| {
+            send_command_long(
+                &conn,
+                ctx,
+                &CommandConfig::default(),
+                MavCmd::MAV_CMD_DO_CANCEL_MAG_CAL,
+                [mask as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            )
+        })
     }
 }
 
@@ -328,25 +395,43 @@ impl RadioCalibration {
         let stop = Arc::new(AtomicBool::new(false));
         let frames = conn.subscribe();
         let (d2, s2) = (data.clone(), stop.clone());
-        let spawned = std::thread::Builder::new().name("mp-core:radiocal".into()).spawn(move || {
-            while !s2.load(Ordering::SeqCst) {
-                let f = match frames.recv_timeout(Duration::from_millis(100)) {
-                    Ok(f) => f,
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
-                    Err(_) => break,
-                };
-                if !conn.from_target_system(&f) {
-                    continue;
+        let spawned = std::thread::Builder::new()
+            .name("mp-core:radiocal".into())
+            .spawn(move || {
+                while !s2.load(Ordering::SeqCst) {
+                    let f = match frames.recv_timeout(Duration::from_millis(100)) {
+                        Ok(f) => f,
+                        Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+                        Err(_) => break,
+                    };
+                    if !conn.from_target_system(&f) {
+                        continue;
+                    }
+                    if let MavMessage::RC_CHANNELS(r) = &f.msg {
+                        let vals = [
+                            r.chan1_raw,
+                            r.chan2_raw,
+                            r.chan3_raw,
+                            r.chan4_raw,
+                            r.chan5_raw,
+                            r.chan6_raw,
+                            r.chan7_raw,
+                            r.chan8_raw,
+                            r.chan9_raw,
+                            r.chan10_raw,
+                            r.chan11_raw,
+                            r.chan12_raw,
+                            r.chan13_raw,
+                            r.chan14_raw,
+                            r.chan15_raw,
+                            r.chan16_raw,
+                            r.chan17_raw,
+                            r.chan18_raw,
+                        ];
+                        RadioCalibration::feed(&d2, &vals);
+                    }
                 }
-                if let MavMessage::RC_CHANNELS(r) = &f.msg {
-                    let vals = [
-                        r.chan1_raw, r.chan2_raw, r.chan3_raw, r.chan4_raw, r.chan5_raw, r.chan6_raw, r.chan7_raw, r.chan8_raw, r.chan9_raw,
-                        r.chan10_raw, r.chan11_raw, r.chan12_raw, r.chan13_raw, r.chan14_raw, r.chan15_raw, r.chan16_raw, r.chan17_raw, r.chan18_raw,
-                    ];
-                    RadioCalibration::feed(&d2, &vals);
-                }
-            }
-        });
+            });
         if let Err(e) = spawned {
             log::error!("radio cal thread: {e}");
         }
@@ -361,7 +446,12 @@ impl RadioCalibration {
                 continue;
             }
             let ch = i as u8 + 1;
-            let e = d.entry(ch).or_insert(RcChannelCal { channel: ch, min: v, max: v, trim: v });
+            let e = d.entry(ch).or_insert(RcChannelCal {
+                channel: ch,
+                min: v,
+                max: v,
+                trim: v,
+            });
             e.min = e.min.min(v);
             e.max = e.max.max(v);
             e.trim = v;
@@ -386,7 +476,10 @@ impl RadioCalibration {
         for c in cals.iter().filter(|c| c.max.saturating_sub(c.min) > 100) {
             out.push((format!("RC{}_MIN", c.channel), c.min as f64));
             out.push((format!("RC{}_MAX", c.channel), c.max as f64));
-            out.push((format!("RC{}_TRIM", c.channel), c.trim.clamp(c.min, c.max) as f64));
+            out.push((
+                format!("RC{}_TRIM", c.channel),
+                c.trim.clamp(c.min, c.max) as f64,
+            ));
         }
         out
     }
@@ -417,8 +510,17 @@ the autopilot will calibrate all ESCs (listen for the tones). Disconnect the bat
 pub fn run_simple_calibration(conn: &Conn, which: PreflightCalibration) -> Task<CommandOutcome> {
     let conn = conn.clone();
     Task::spawn("calibration", move |ctx| {
-        let cfg = CommandConfig { in_progress_timeout: Duration::from_secs(60), ..Default::default() };
-        send_command_long(&conn, ctx, &cfg, MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION, which.params())
+        let cfg = CommandConfig {
+            in_progress_timeout: Duration::from_secs(60),
+            ..Default::default()
+        };
+        send_command_long(
+            &conn,
+            ctx,
+            &cfg,
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION,
+            which.params(),
+        )
     })
 }
 
@@ -428,7 +530,14 @@ mod tests {
 
     #[test]
     fn accel_pos_values() {
-        for p in [AccelPos::Level, AccelPos::Left, AccelPos::Right, AccelPos::NoseDown, AccelPos::NoseUp, AccelPos::Back] {
+        for p in [
+            AccelPos::Level,
+            AccelPos::Left,
+            AccelPos::Right,
+            AccelPos::NoseDown,
+            AccelPos::NoseUp,
+            AccelPos::Back,
+        ] {
             assert_eq!(AccelPos::from_value(p as u8 as f32), Some(p));
             assert!(!p.instruction().is_empty());
         }
@@ -444,7 +553,15 @@ mod tests {
         RadioCalibration::feed(&d, &[1500, 1500, 1000, 0]);
         let cals: Vec<_> = d.lock().values().copied().collect();
         assert_eq!(cals.len(), 3);
-        assert_eq!(cals[0], RcChannelCal { channel: 1, min: 1100, max: 1900, trim: 1500 });
+        assert_eq!(
+            cals[0],
+            RcChannelCal {
+                channel: 1,
+                min: 1100,
+                max: 1900,
+                trim: 1500
+            }
+        );
         let p = RadioCalibration::to_params(&cals);
         assert_eq!(p.len(), 6, "{p:?}"); // channel 3 barely moved
         assert!(p.contains(&("RC2_MAX".to_string(), 1900.0)));
@@ -453,7 +570,10 @@ mod tests {
     fn wait_until(mut f: impl FnMut() -> bool) {
         let start = std::time::Instant::now();
         while !f() {
-            assert!(start.elapsed() < Duration::from_secs(10), "condition not reached");
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "condition not reached"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -469,14 +589,27 @@ mod tests {
             match cal.events().recv_timeout(Duration::from_secs(5)).unwrap() {
                 AccelCalEvent::Place(p) => {
                     seen.push(p);
-                    cal.confirm_position().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+                    cal.confirm_position()
+                        .wait_timeout(Duration::from_secs(5))
+                        .unwrap()
+                        .unwrap();
                 }
                 AccelCalEvent::StatusText(_) => texts += 1,
                 AccelCalEvent::Success => break,
                 AccelCalEvent::Failed(e) => panic!("{e}"),
             }
         }
-        assert_eq!(seen, vec![AccelPos::Level, AccelPos::Left, AccelPos::Right, AccelPos::NoseDown, AccelPos::NoseUp, AccelPos::Back]);
+        assert_eq!(
+            seen,
+            vec![
+                AccelPos::Level,
+                AccelPos::Left,
+                AccelPos::Right,
+                AccelPos::NoseDown,
+                AccelPos::NoseUp,
+                AccelPos::Back
+            ]
+        );
         assert!(texts > 0);
         assert_eq!(cal.finished(), Some(true));
     }
@@ -484,12 +617,23 @@ mod tests {
     #[test]
     fn accel_start_rejected() {
         let mut cfg = crate::testing::FakeConfig::default();
-        cfg.command_results.insert(MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION as u16, Some(mavlink::dialects::ardupilotmega::MavResult::MAV_RESULT_DENIED));
+        cfg.command_results.insert(
+            MavCmd::MAV_CMD_PREFLIGHT_CALIBRATION as u16,
+            Some(mavlink::dialects::ardupilotmega::MavResult::MAV_RESULT_DENIED),
+        );
         let (conn, _fake) = crate::testing::conn_pair(cfg);
         let cal = AccelCalibration::start(conn);
-        assert!(matches!(cal.events().recv_timeout(Duration::from_secs(5)).unwrap(), AccelCalEvent::Failed(_)));
+        assert!(matches!(
+            cal.events().recv_timeout(Duration::from_secs(5)).unwrap(),
+            AccelCalEvent::Failed(_)
+        ));
         assert_eq!(cal.finished(), Some(false));
-        assert!(cal.confirm_position().wait_timeout(Duration::from_secs(1)).unwrap().is_err());
+        assert!(
+            cal.confirm_position()
+                .wait_timeout(Duration::from_secs(1))
+                .unwrap()
+                .is_err()
+        );
     }
 
     #[test]
@@ -503,10 +647,16 @@ mod tests {
         let st = cal.status();
         assert!(st[0].succeeded());
         assert_eq!(st[0].offsets, [10.0, -20.0, 30.0]);
-        cal.accept().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        cal.accept()
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
         let cal2 = MagCalibration::start(conn, 1);
         wait_until(|| cal2.start_result().is_some());
-        cal2.cancel().wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        cal2.cancel()
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
         let cmds: Vec<_> = fake.state().commands.iter().map(|c| c.command).collect();
         assert!(cmds.contains(&MavCmd::MAV_CMD_DO_ACCEPT_MAG_CAL));
         assert!(cmds.contains(&MavCmd::MAV_CMD_DO_CANCEL_MAG_CAL));
@@ -516,22 +666,57 @@ mod tests {
     fn radio_capture_and_write() {
         let (conn, fake) = crate::testing::conn_pair(crate::testing::FakeConfig::default());
         let params = ParamManager::new(conn.clone());
-        params.set_config(crate::params::ParamConfig { use_ftp: false, gap_timeout: Duration::from_millis(150), ack_timeout: Duration::from_millis(200), ..Default::default() });
-        params.fetch_all().wait_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        params.set_config(crate::params::ParamConfig {
+            use_ftp: false,
+            gap_timeout: Duration::from_millis(150),
+            ack_timeout: Duration::from_millis(200),
+            ..Default::default()
+        });
+        params
+            .fetch_all()
+            .wait_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         let rc = RadioCalibration::start(conn);
         wait_until(|| rc.snapshot().len() >= 4);
         // simulate the sticks moving
         for v in [1000u16, 2000] {
-            fake.inject(&MavMessage::RC_CHANNELS(mavlink::dialects::ardupilotmega::RC_CHANNELS_DATA { chan1_raw: v, chan2_raw: v, chan3_raw: v, chan4_raw: v, chancount: 4, ..Default::default() }));
+            fake.inject(&MavMessage::RC_CHANNELS(
+                mavlink::dialects::ardupilotmega::RC_CHANNELS_DATA {
+                    chan1_raw: v,
+                    chan2_raw: v,
+                    chan3_raw: v,
+                    chan4_raw: v,
+                    chancount: 4,
+                    ..Default::default()
+                },
+            ));
         }
-        wait_until(|| rc.snapshot().first().is_some_and(|c| c.min == 1000 && c.max == 2000));
+        wait_until(|| {
+            rc.snapshot()
+                .first()
+                .is_some_and(|c| c.min == 1000 && c.max == 2000)
+        });
         let cals = rc.finish();
-        let rep = RadioCalibration::write(&cals, &params).wait_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        let rep = RadioCalibration::write(&cals, &params)
+            .wait_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         assert!(rep.failed.is_empty(), "{:?}", rep.failed);
-        assert!(fake.state().params.iter().any(|(n, v)| n == "RC1_MIN" && *v == ParamValue::I16(1000)));
-        let v = start_esc_calibration(&params).wait_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        assert!(
+            fake.state()
+                .params
+                .iter()
+                .any(|(n, v)| n == "RC1_MIN" && *v == ParamValue::I16(1000))
+        );
+        let v = start_esc_calibration(&params)
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
         assert_eq!(v, ParamValue::I8(3));
-        let o = run_simple_calibration(params_conn(&params), PreflightCalibration::Gyro).wait_timeout(Duration::from_secs(5)).unwrap();
+        let o = run_simple_calibration(params_conn(&params), PreflightCalibration::Gyro)
+            .wait_timeout(Duration::from_secs(5))
+            .unwrap();
         assert!(o.is_ok());
     }
 

@@ -21,8 +21,18 @@ pub struct ScriptManager {
 }
 
 fn check_name(name: &str) -> Result<()> {
-    let ok = !name.is_empty() && name.len() <= 64 && name.ends_with(".lua") && !name.contains(['/', '\\', '\0']) && name != ".lua";
-    if ok { Ok(()) } else { Err(CoreError::InvalidArgument(format!("bad script name {name:?} (want NAME.lua)"))) }
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name.ends_with(".lua")
+        && !name.contains(['/', '\\', '\0'])
+        && name != ".lua";
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::InvalidArgument(format!(
+            "bad script name {name:?} (want NAME.lua)"
+        )))
+    }
 }
 
 impl ScriptManager {
@@ -33,7 +43,10 @@ impl ScriptManager {
 
     /// Manager for another directory (e.g. `/APM/scripts/modules`).
     pub fn with_dir(ftp: FtpClient, dir: &str) -> Self {
-        ScriptManager { ftp, dir: dir.trim_end_matches('/').to_string() }
+        ScriptManager {
+            ftp,
+            dir: dir.trim_end_matches('/').to_string(),
+        }
     }
 
     /// Directory managed.
@@ -49,7 +62,10 @@ impl ScriptManager {
     /// `.lua` files in the directory (missing directory ⇒ empty list) (blocking).
     pub fn list_blocking(&self, ctx: &TaskCtx) -> Result<Vec<DirEntry>> {
         match self.ftp.list_blocking(ctx, &self.dir) {
-            Ok(v) => Ok(v.into_iter().filter(|e| e.kind == EntryKind::File && e.name.ends_with(".lua")).collect()),
+            Ok(v) => Ok(v
+                .into_iter()
+                .filter(|e| e.kind == EntryKind::File && e.name.ends_with(".lua"))
+                .collect()),
             Err(CoreError::Ftp(m)) if m.contains("not found") => Ok(Vec::new()),
             Err(e) => Err(e),
         }
@@ -73,7 +89,9 @@ impl ScriptManager {
         // verify by CRC
         let crc = self.ftp.crc32_blocking(ctx, &path)?;
         if crc != crate::ftp::crc32_of(source) {
-            return Err(CoreError::Ftp(format!("CRC mismatch after uploading {name}")));
+            return Err(CoreError::Ftp(format!(
+                "CRC mismatch after uploading {name}"
+            )));
         }
         Ok(())
     }
@@ -97,7 +115,9 @@ impl ScriptManager {
     /// Task wrapper.
     pub fn upload(&self, name: &str, source: Vec<u8>) -> Task<()> {
         let (me, n) = (self.clone(), name.to_string());
-        Task::spawn("scripts-upload", move |ctx| me.upload_blocking(ctx, &n, &source))
+        Task::spawn("scripts-upload", move |ctx| {
+            me.upload_blocking(ctx, &n, &source)
+        })
     }
 
     /// Task wrapper.
@@ -115,7 +135,10 @@ impl ScriptManager {
 
 /// Restart the Lua scripting engine (reloads all scripts).
 pub fn restart_scripting(commands: &Commands) -> Task<CommandOutcome> {
-    commands.long(MavCmd::MAV_CMD_SCRIPTING, [SCRIPTING_CMD_STOP_AND_RESTART, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    commands.long(
+        MavCmd::MAV_CMD_SCRIPTING,
+        [SCRIPTING_CMD_STOP_AND_RESTART, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    )
 }
 
 #[cfg(test)]
@@ -132,21 +155,59 @@ mod tests {
         let sm = ScriptManager::new(FtpClient::new(conn.clone()));
         assert_eq!(sm.dir(), "/APM/scripts");
         assert!(sm.list().wait_timeout(T).unwrap().unwrap().is_empty());
-        let src = b"function update() gcs:send_text(6, 'hi') return update, 1000 end\nreturn update()\n".repeat(10);
-        sm.upload("hello.lua", src.clone()).wait_timeout(T).unwrap().unwrap();
-        sm.upload("other.lua", b"return".to_vec()).wait_timeout(T).unwrap().unwrap();
-        fake.with_state(|s| s.files.insert("/APM/scripts/readme.txt".into(), b"x".to_vec()));
-        let names: Vec<String> = sm.list().wait_timeout(T).unwrap().unwrap().into_iter().map(|e| e.name).collect();
-        assert_eq!(names, vec!["hello.lua".to_string(), "other.lua".to_string()]);
-        assert_eq!(sm.download("hello.lua").wait_timeout(T).unwrap().unwrap(), src);
+        let src =
+            b"function update() gcs:send_text(6, 'hi') return update, 1000 end\nreturn update()\n"
+                .repeat(10);
+        sm.upload("hello.lua", src.clone())
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
+        sm.upload("other.lua", b"return".to_vec())
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
+        fake.with_state(|s| {
+            s.files
+                .insert("/APM/scripts/readme.txt".into(), b"x".to_vec())
+        });
+        let names: Vec<String> = sm
+            .list()
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(
+            names,
+            vec!["hello.lua".to_string(), "other.lua".to_string()]
+        );
+        assert_eq!(
+            sm.download("hello.lua").wait_timeout(T).unwrap().unwrap(),
+            src
+        );
         sm.delete("other.lua").wait_timeout(T).unwrap().unwrap();
         assert!(!fake.state().files.contains_key("/APM/scripts/other.lua"));
         assert!(sm.delete("other.lua").wait_timeout(T).unwrap().is_err());
         for bad in ["", "x.txt", "../x.lua", "a/b.lua", ".lua"] {
-            assert!(sm.upload(bad, vec![]).wait_timeout(T).unwrap().is_err(), "{bad}");
+            assert!(
+                sm.upload(bad, vec![]).wait_timeout(T).unwrap().is_err(),
+                "{bad}"
+            );
         }
-        let out = restart_scripting(&Commands::new(conn, None)).wait_timeout(T).unwrap().unwrap();
-        assert_eq!(out.result, mavlink::dialects::ardupilotmega::MavResult::MAV_RESULT_ACCEPTED);
-        assert!(fake.state().commands.iter().any(|c| c.command == MavCmd::MAV_CMD_SCRIPTING && c.param1 == 3.0));
+        let out = restart_scripting(&Commands::new(conn, None))
+            .wait_timeout(T)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            out.result,
+            mavlink::dialects::ardupilotmega::MavResult::MAV_RESULT_ACCEPTED
+        );
+        assert!(
+            fake.state()
+                .commands
+                .iter()
+                .any(|c| c.command == MavCmd::MAV_CMD_SCRIPTING && c.param1 == 3.0)
+        );
     }
 }

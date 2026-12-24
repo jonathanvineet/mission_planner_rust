@@ -24,7 +24,10 @@ pub struct MissionFile {
 }
 
 fn ext(path: &Path) -> String {
-    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
+    path.extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
 }
 
 /// Parse mission text; `kind_hint` is the file extension (`waypoints`, `txt`, `plan`, `poly`).
@@ -32,23 +35,44 @@ pub fn parse_mission(text: &str, kind_hint: &str) -> Result<MissionFile, String>
     match kind_hint {
         "plan" => {
             let p = plan::parse_plan(text).map_err(|e| e.to_string())?;
-            Ok(MissionFile { rows: p.mission.iter().map(row_from_wp).collect(), home: p.home.map(geo) })
+            Ok(MissionFile {
+                rows: p.mission.iter().map(row_from_wp).collect(),
+                home: p.home.map(geo),
+            })
         }
         "poly" => {
             let pts = poly::parse_poly(text).map_err(|e| e.to_string())?;
             let n = pts.len() as f32;
             let rows = pts
                 .iter()
-                .map(|p| MissionRow { command: FENCE_INCLUSION, frame: 3, p1: n, p2: 0.0, p3: 0.0, p4: 0.0, lat: p.lat, lon: p.lon, alt: 0.0, autocontinue: true })
+                .map(|p| MissionRow {
+                    command: FENCE_INCLUSION,
+                    frame: 3,
+                    p1: n,
+                    p2: 0.0,
+                    p3: 0.0,
+                    p4: 0.0,
+                    lat: p.lat,
+                    lon: p.lon,
+                    alt: 0.0,
+                    autocontinue: true,
+                })
                 .collect();
             Ok(MissionFile { rows, home: None })
         }
         _ => {
             let rows = wpl::parse_wpl110(text).map_err(|e| e.to_string())?;
             // Mission Planner files carry home as row 0.
-            let home = rows.first().filter(|r| r.seq == 0).map(|h| GeoPoint { lat: h.lat, lon: h.lon, alt: f64::from(h.alt) });
+            let home = rows.first().filter(|r| r.seq == 0).map(|h| GeoPoint {
+                lat: h.lat,
+                lon: h.lon,
+                alt: f64::from(h.alt),
+            });
             let skip = usize::from(home.is_some());
-            Ok(MissionFile { rows: rows.iter().skip(skip).map(row_from_wp).collect(), home })
+            Ok(MissionFile {
+                rows: rows.iter().skip(skip).map(row_from_wp).collect(),
+                home,
+            })
         }
     }
 }
@@ -57,18 +81,47 @@ pub fn parse_mission(text: &str, kind_hint: &str) -> Result<MissionFile, String>
 pub fn format_mission(path: &Path, m: &MissionFile) -> String {
     let mut wps: Vec<mp_geo::WpRow> = Vec::with_capacity(m.rows.len() + 1);
     let h = m.home.unwrap_or_default();
-    wps.push(mp_geo::WpRow { seq: 0, current: true, frame: 0, command: 16, lat: h.lat, lon: h.lon, alt: h.alt as f32, autocontinue: true, ..Default::default() });
+    wps.push(mp_geo::WpRow {
+        seq: 0,
+        current: true,
+        frame: 0,
+        command: 16,
+        lat: h.lat,
+        lon: h.lon,
+        alt: h.alt as f32,
+        autocontinue: true,
+        ..Default::default()
+    });
     for (i, r) in m.rows.iter().enumerate() {
         wps.push(wp_from_row(u16::try_from(i + 1).unwrap_or(u16::MAX), r));
     }
     match ext(path).as_str() {
         "plan" => {
-            let pf = plan::PlanFile { home: m.home.map(lla), mission: wps.iter().skip(1).copied().collect(), firmware_type: 3, vehicle_type: 2, ..Default::default() };
+            let pf = plan::PlanFile {
+                home: m.home.map(lla),
+                mission: wps.iter().skip(1).copied().collect(),
+                firmware_type: 3,
+                vehicle_type: 2,
+                ..Default::default()
+            };
             plan::write_plan(&pf)
         }
-        "kml" => kml::export_mission_kml("Mission", &wps[1..], m.home.map(lla), kml::KmlAltitudeMode::RelativeToGround),
+        "kml" => kml::export_mission_kml(
+            "Mission",
+            &wps[1..],
+            m.home.map(lla),
+            kml::KmlAltitudeMode::RelativeToGround,
+        ),
         "poly" => {
-            let pts: Vec<Lla> = m.rows.iter().map(|r| Lla { lat: r.lat, lon: r.lon, alt: f64::from(r.alt) }).collect();
+            let pts: Vec<Lla> = m
+                .rows
+                .iter()
+                .map(|r| Lla {
+                    lat: r.lat,
+                    lon: r.lon,
+                    alt: f64::from(r.alt),
+                })
+                .collect();
             poly::write_poly(&pts)
         }
         _ => wpl::write_wpl110(&wps),
@@ -87,11 +140,19 @@ pub fn save_mission(path: &Path, m: &MissionFile) -> Result<(), String> {
 }
 
 fn geo(l: Lla) -> GeoPoint {
-    GeoPoint { lat: l.lat, lon: l.lon, alt: l.alt }
+    GeoPoint {
+        lat: l.lat,
+        lon: l.lon,
+        alt: l.alt,
+    }
 }
 
 fn lla(g: GeoPoint) -> Lla {
-    Lla { lat: g.lat, lon: g.lon, alt: g.alt }
+    Lla {
+        lat: g.lat,
+        lon: g.lon,
+        alt: g.alt,
+    }
 }
 
 /// Places searched for `apm.pdef.xml`, in order: `$MP_PARAM_METADATA`, the OS cache dir, the OS
@@ -108,7 +169,11 @@ pub fn metadata_search_paths() -> Vec<PathBuf> {
         v.push(d.join("apm.pdef.xml"));
     }
     v.push(PathBuf::from("apm.pdef.xml"));
-    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(Path::parent)
+    {
         v.push(dir.join("apm.pdef.xml"));
     }
     v
@@ -118,7 +183,9 @@ pub fn metadata_search_paths() -> Vec<PathBuf> {
 /// (parameters are then shown without documentation).
 pub fn load_metadata(paths: &[PathBuf]) -> Option<(PathBuf, ParamMetadata)> {
     for p in paths {
-        let Ok(text) = std::fs::read_to_string(p) else { continue };
+        let Ok(text) = std::fs::read_to_string(p) else {
+            continue;
+        };
         match ParamMetadata::parse_pdef_xml(&text) {
             Ok(md) if !md.is_empty() => {
                 log::info!("parameter metadata: {} ({} entries)", p.display(), md.len());
@@ -137,8 +204,30 @@ mod tests {
 
     fn rows() -> Vec<MissionRow> {
         vec![
-            MissionRow { command: 22, frame: 3, p1: 0.0, p2: 0.0, p3: 0.0, p4: 0.0, lat: 0.0, lon: 0.0, alt: 15.0, autocontinue: true },
-            MissionRow { command: 16, frame: 3, p1: 0.0, p2: 0.0, p3: 0.0, p4: 0.0, lat: -35.36, lon: 149.16, alt: 40.0, autocontinue: true },
+            MissionRow {
+                command: 22,
+                frame: 3,
+                p1: 0.0,
+                p2: 0.0,
+                p3: 0.0,
+                p4: 0.0,
+                lat: 0.0,
+                lon: 0.0,
+                alt: 15.0,
+                autocontinue: true,
+            },
+            MissionRow {
+                command: 16,
+                frame: 3,
+                p1: 0.0,
+                p2: 0.0,
+                p3: 0.0,
+                p4: 0.0,
+                lat: -35.36,
+                lon: 149.16,
+                alt: 40.0,
+                autocontinue: true,
+            },
         ]
     }
 
@@ -150,7 +239,14 @@ mod tests {
 
     #[test]
     fn wpl_and_plan_round_trip() {
-        let m = MissionFile { rows: rows(), home: Some(GeoPoint { lat: -35.0, lon: 149.0, alt: 584.0 }) };
+        let m = MissionFile {
+            rows: rows(),
+            home: Some(GeoPoint {
+                lat: -35.0,
+                lon: 149.0,
+                alt: 584.0,
+            }),
+        };
         for name in ["m.waypoints", "m.plan"] {
             let p = tmp(name);
             save_mission(&p, &m).unwrap();
@@ -168,11 +264,18 @@ mod tests {
 
     #[test]
     fn poly_becomes_fence_rows() {
-        let m = MissionFile { rows: rows(), home: None };
+        let m = MissionFile {
+            rows: rows(),
+            home: None,
+        };
         let text = format_mission(Path::new("f.poly"), &m);
         let back = parse_mission(&text, "poly").unwrap();
         assert_eq!(back.rows.len(), 2);
-        assert!(back.rows.iter().all(|r| r.command == FENCE_INCLUSION && r.p1 == 2.0));
+        assert!(
+            back.rows
+                .iter()
+                .all(|r| r.command == FENCE_INCLUSION && r.p1 == 2.0)
+        );
     }
 
     #[test]
@@ -187,6 +290,10 @@ mod tests {
             assert_eq!(path, p);
             assert!(!md.is_empty());
         }
-        assert!(metadata_search_paths().iter().any(|p| p.ends_with("apm.pdef.xml")));
+        assert!(
+            metadata_search_paths()
+                .iter()
+                .any(|p| p.ends_with("apm.pdef.xml"))
+        );
     }
 }

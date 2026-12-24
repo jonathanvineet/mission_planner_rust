@@ -29,8 +29,18 @@ pub struct Conn {
 
 impl Conn {
     /// New connection; `target` may be `None` until the first heartbeat is seen (see [`Conn::set_target`]).
-    pub fn new(transport: Arc<dyn MavTransport>, gcs_sysid: u8, gcs_compid: u8, target: Option<Target>) -> Conn {
-        let c = Conn { transport, gcs_sysid, gcs_compid, target: Arc::new(AtomicU16::new(0)) };
+    pub fn new(
+        transport: Arc<dyn MavTransport>,
+        gcs_sysid: u8,
+        gcs_compid: u8,
+        target: Option<Target>,
+    ) -> Conn {
+        let c = Conn {
+            transport,
+            gcs_sysid,
+            gcs_compid,
+            target: Arc::new(AtomicU16::new(0)),
+        };
         if let Some(t) = target {
             c.set_target(t);
         }
@@ -39,13 +49,21 @@ impl Conn {
 
     /// Set (or change) the target vehicle. Shared by all clones.
     pub fn set_target(&self, t: Target) {
-        self.target.store(((t.sysid as u16) << 8) | t.compid as u16, Ordering::SeqCst);
+        self.target
+            .store(((t.sysid as u16) << 8) | t.compid as u16, Ordering::SeqCst);
     }
 
     /// The current target, if known.
     pub fn target(&self) -> Option<Target> {
         let v = self.target.load(Ordering::SeqCst);
-        if v == 0 { None } else { Some(Target { sysid: (v >> 8) as u8, compid: (v & 0xff) as u8 }) }
+        if v == 0 {
+            None
+        } else {
+            Some(Target {
+                sysid: (v >> 8) as u8,
+                compid: (v & 0xff) as u8,
+            })
+        }
     }
 
     /// The current target or `Err(NoTarget)`.
@@ -70,7 +88,11 @@ impl Conn {
 
     /// Send a message with our GCS header.
     pub fn send(&self, msg: &MavMsg) -> Result<()> {
-        let h = MavHeader { system_id: self.gcs_sysid as u32, component_id: self.gcs_compid, sequence: 0 };
+        let h = MavHeader {
+            system_id: self.gcs_sysid as u32,
+            component_id: self.gcs_compid,
+            sequence: 0,
+        };
         self.transport.send(h, msg)?;
         Ok(())
     }
@@ -82,7 +104,8 @@ impl Conn {
 
     /// Is this frame from our target system (any component)?
     pub fn from_target_system(&self, f: &Frame) -> bool {
-        self.target().is_some_and(|t| t.sysid as u32 == f.header.system_id)
+        self.target()
+            .is_some_and(|t| t.sysid as u32 == f.header.system_id)
     }
 }
 
@@ -126,11 +149,21 @@ mod tests {
         let c = Conn::new(Arc::new(a), 255, 190, None);
         assert!(c.target().is_none());
         assert!(matches!(c.require_target(), Err(CoreError::NoTarget)));
-        c.set_target(Target { sysid: 1, compid: 1 });
-        assert_eq!(c.require_target().unwrap(), Target { sysid: 1, compid: 1 });
+        c.set_target(Target {
+            sysid: 1,
+            compid: 1,
+        });
+        assert_eq!(
+            c.require_target().unwrap(),
+            Target {
+                sysid: 1,
+                compid: 1
+            }
+        );
         assert_eq!((c.gcs_sysid(), c.gcs_compid()), (255, 190));
         let rx = b.subscribe();
-        c.send(&MavMsg::HEARTBEAT(HEARTBEAT_DATA::default())).unwrap();
+        c.send(&MavMsg::HEARTBEAT(HEARTBEAT_DATA::default()))
+            .unwrap();
         let f = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(f.header.system_id, 255);
         assert!(!c.from_target_system(&f));
@@ -145,8 +178,15 @@ mod tests {
         let ctx = TaskCtx::detached();
         let r: Option<()> = wait_for(&rx, &ctx, Duration::from_millis(30), |_| Some(())).unwrap();
         assert!(r.is_none());
-        b.send(MavHeader::default(), &MavMsg::HEARTBEAT(HEARTBEAT_DATA::default())).unwrap();
-        let r = wait_for(&rx, &ctx, Duration::from_millis(500), |f| Some(f.header.sequence)).unwrap();
+        b.send(
+            MavHeader::default(),
+            &MavMsg::HEARTBEAT(HEARTBEAT_DATA::default()),
+        )
+        .unwrap();
+        let r = wait_for(&rx, &ctx, Duration::from_millis(500), |f| {
+            Some(f.header.sequence)
+        })
+        .unwrap();
         assert_eq!(r, Some(0));
     }
 }
