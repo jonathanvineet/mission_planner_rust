@@ -117,7 +117,7 @@ impl QuickTracker {
             .battery_remaining
             .and_then(|r| u8::try_from(r).ok()));
         let eff =
-            (self.distance_traveled_m > 0.0).then(|| used / (self.distance_traveled_m / 1000.0));
+            (self.distance_traveled_m > 0.0).then_some(used / (self.distance_traveled_m / 1000.0));
         let km_left = match (eff, remaining) {
             (Some(e), Some(r)) if e > 0.0 && r < 100 => {
                 Some((100.0 / (100.0 - r as f64) * used - used) / e)

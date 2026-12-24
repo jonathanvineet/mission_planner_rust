@@ -1930,9 +1930,9 @@ impl QuickDerived {
     ) -> (Option<f32>, Option<f32>, Option<f32>) {
         let left_mah = capacity_mah * remaining_pct.clamp(0.0, 100.0) / 100.0;
         let per_km =
-            (distance_m > 100.0 && mah_used > 1.0).then(|| mah_used / (distance_m / 1000.0));
+            (distance_m > 100.0 && mah_used > 1.0).then_some(mah_used / (distance_m / 1000.0));
         let range = per_km.filter(|p| *p > 0.0).map(|p| left_mah / p * 1000.0);
-        let time = (current_a > 0.5).then(|| left_mah / (current_a * 1000.0) * 3600.0);
+        let time = (current_a > 0.5).then_some(left_mah / (current_a * 1000.0) * 3600.0);
         (per_km, range, time)
     }
 }
