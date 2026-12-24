@@ -807,6 +807,18 @@ impl Inner {
                 self.ftp_sessions.insert(sid, FtpSession { path, data: Vec::new(), write: true });
                 self.ack_data(&req, sid, 0, Vec::new());
             }
+            ftpop::OPEN_FILE_WO => match self.file_bytes(&path) {
+                Some(data) => {
+                    let sid = (1..=255u8).find(|i| !self.ftp_sessions.contains_key(i)).unwrap_or(1);
+                    self.ftp_sessions.insert(sid, FtpSession { path, data, write: true });
+                    self.ack_data(&req, sid, 0, Vec::new());
+                }
+                None => self.nak(&req, ftperr::FILE_NOT_FOUND),
+            },
+            ftpop::TRUNCATE_FILE => {
+                let done = self.state.lock().files.get_mut(&path).map(|d| d.resize(req.offset as usize, 0)).is_some();
+                if done { self.ack_data(&req, 0, 0, Vec::new()) } else { self.nak(&req, ftperr::FILE_NOT_FOUND) }
+            }
             ftpop::READ_FILE => {
                 let Some(s) = self.ftp_sessions.get(&req.session) else { return self.nak(&req, ftperr::INVALID_SESSION) };
                 let want = req.data.first().copied().unwrap_or(FTP_DATA_LEN as u8) as usize;

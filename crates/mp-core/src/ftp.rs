@@ -190,11 +190,13 @@ pub struct FtpConfig {
     pub retries: u32,
     /// Use BurstReadFile for reads (falls back to ReadFile for gaps).
     pub burst: bool,
+    /// Burst write: number of WriteFile requests kept in flight (1 = stop-and-wait).
+    pub write_window: usize,
 }
 
 impl Default for FtpConfig {
     fn default() -> Self {
-        FtpConfig { timeout: Duration::from_millis(1000), retries: 5, burst: true }
+        FtpConfig { timeout: Duration::from_millis(1000), retries: 5, burst: true, write_window: 8 }
     }
 }
 
@@ -430,22 +432,93 @@ impl FtpClient {
         Ok(out)
     }
 
-    /// Write (create/overwrite) a file (blocking).
+    /// Write (create/overwrite) a file (blocking). Uses pipelined ("burst") WriteFile when
+    /// `write_window > 1`.
     pub fn write_file_blocking(&self, ctx: &TaskCtx, path: &str, data: &[u8]) -> Result<()> {
         let s = self.session(ctx)?;
         let open = s.request_ack(op::CREATE_FILE, 0, 0, path_bytes(path)?)?;
         let session = open.session;
-        let total = data.len() as u64;
-        let r = (|| {
-            for (i, chunk) in data.chunks(FTP_DATA_LEN).enumerate() {
-                let off = (i * FTP_DATA_LEN) as u32;
-                s.request_ack(op::WRITE_FILE, session, off, chunk.to_vec())?;
-                ctx.progress(off as u64 + chunk.len() as u64, total, "Writing");
-            }
-            Ok(())
-        })();
+        let r = self.write_chunks(&s, session, 0, data);
         s.terminate(session);
         r
+    }
+
+    /// Open an existing file write-only (OpenFileWO) and write `data` at `offset` (blocking).
+    /// Bytes outside the written range are kept.
+    pub fn write_at_blocking(&self, ctx: &TaskCtx, path: &str, offset: u32, data: &[u8]) -> Result<()> {
+        let s = self.session(ctx)?;
+        let open = s.request_ack(op::OPEN_FILE_WO, 0, 0, path_bytes(path)?)?;
+        let session = open.session;
+        let r = self.write_chunks(&s, session, offset, data);
+        s.terminate(session);
+        r
+    }
+
+    /// Truncate a remote file to `len` bytes (TruncateFile) (blocking).
+    pub fn truncate_blocking(&self, ctx: &TaskCtx, path: &str, len: u32) -> Result<()> {
+        let s = self.session(ctx)?;
+        s.request_ack(op::TRUNCATE_FILE, 0, len, path_bytes(path)?).map(|_| ())
+    }
+
+    /// Write `data` at `base` in an open session: stop-and-wait or a sliding window of WriteFile
+    /// requests (each with its own sequence number; timed-out ones are resent with the same seq).
+    fn write_chunks(&self, s: &Session<'_>, session: u8, base: u32, data: &[u8]) -> Result<()> {
+        let total = data.len() as u64;
+        let chunks: Vec<(u32, &[u8])> = data.chunks(FTP_DATA_LEN).enumerate().map(|(i, c)| (base.saturating_add((i * FTP_DATA_LEN) as u32), c)).collect();
+        let window = self.cfg.write_window.max(1);
+        if window == 1 {
+            let mut written = 0u64;
+            for (off, chunk) in chunks {
+                s.request_ack(op::WRITE_FILE, session, off, chunk.to_vec())?;
+                written += chunk.len() as u64;
+                s.ctx.progress(written, total, "Writing");
+            }
+            return Ok(());
+        }
+        struct Pending {
+            req: FtpPayload,
+            sent: Instant,
+            tries: u32,
+        }
+        let mut next = 0usize;
+        let mut written = 0u64;
+        let mut pending: Vec<Pending> = Vec::new();
+        loop {
+            while pending.len() < window && next < chunks.len() {
+                let (off, chunk) = chunks[next];
+                let seq = self.seq.fetch_add(1, Ordering::SeqCst);
+                let req = FtpPayload { seq, session, opcode: op::WRITE_FILE, offset: off, data: chunk.to_vec(), ..Default::default() };
+                s.send(&req)?;
+                pending.push(Pending { req, sent: Instant::now(), tries: 0 });
+                next += 1;
+            }
+            if pending.is_empty() {
+                return Ok(());
+            }
+            let now = Instant::now();
+            let earliest = pending.iter().map(|p| p.sent + self.cfg.timeout).min().unwrap_or(now);
+            if let Some(r) = s.recv(earliest.saturating_duration_since(now))? {
+                if r.req_opcode == op::WRITE_FILE && (r.opcode == op::ACK || r.opcode == op::NAK) {
+                    if let Some(i) = pending.iter().position(|p| p.req.seq.wrapping_add(1) == r.seq) {
+                        if r.opcode == op::NAK {
+                            return Err(r.to_error());
+                        }
+                        let p = pending.swap_remove(i);
+                        written += p.req.data.len() as u64;
+                        s.ctx.progress(written, total, "Writing");
+                    }
+                }
+            }
+            let now = Instant::now();
+            for p in pending.iter_mut().filter(|p| now >= p.sent + self.cfg.timeout) {
+                if p.tries >= self.cfg.retries {
+                    return Err(CoreError::Timeout(format!("FTP write at offset {} no reply", p.req.offset)));
+                }
+                p.tries += 1;
+                p.sent = now;
+                s.send(&p.req)?;
+            }
+        }
     }
 
     fn simple(&self, ctx: &TaskCtx, opcode: u8, data: Vec<u8>) -> Result<FtpPayload> {
@@ -517,6 +590,20 @@ impl FtpClient {
     pub fn write_file(&self, path: &str, data: Vec<u8>) -> Task<()> {
         let (me, p) = (self.clone(), path.to_string());
         Task::spawn("ftp-write", move |ctx| me.write_file_blocking(ctx, &p, &data))
+    }
+
+    /// Write `data` at `offset` into an existing file (OpenFileWO).
+    pub fn write_at(&self, path: &str, offset: u32, data: Vec<u8>) -> Task<()> {
+        let me = self.clone();
+        let path = path.to_string();
+        Task::spawn("ftp-write-at", move |ctx| me.write_at_blocking(ctx, &path, offset, &data))
+    }
+
+    /// Truncate a file to `len` bytes.
+    pub fn truncate(&self, path: &str, len: u32) -> Task<()> {
+        let me = self.clone();
+        let path = path.to_string();
+        Task::spawn("ftp-truncate", move |ctx| me.truncate_blocking(ctx, &path, len))
     }
 
     /// Remove a file.

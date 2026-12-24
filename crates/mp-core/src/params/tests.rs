@@ -7,7 +7,7 @@ fn fast_cfg(use_ftp: bool) -> ParamConfig {
         ack_timeout: Duration::from_millis(150),
         max_rounds: 40,
         use_ftp,
-        ftp: FtpConfig { timeout: Duration::from_millis(150), retries: 8, burst: true },
+        ftp: FtpConfig { timeout: Duration::from_millis(150), retries: 8, burst: true, ..Default::default() },
         ..Default::default()
     }
 }

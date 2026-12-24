@@ -5,7 +5,7 @@ use proptest::prelude::*;
 const T: Duration = Duration::from_secs(30);
 
 fn cfg(burst: bool) -> FtpConfig {
-    FtpConfig { timeout: Duration::from_millis(120), retries: 10, burst }
+    FtpConfig { timeout: Duration::from_millis(120), retries: 10, burst, ..Default::default() }
 }
 
 fn blob(n: usize) -> Vec<u8> {
@@ -115,7 +115,7 @@ fn disabled_and_silent() {
     let ftp = FtpClient::with_config(conn.clone(), cfg(true));
     assert!(matches!(ftp.read_file("/x").wait_timeout(T).unwrap(), Err(CoreError::Ftp(_))));
     fake.set_silent(true);
-    let ftp = FtpClient::with_config(conn, FtpConfig { timeout: Duration::from_millis(30), retries: 1, burst: true });
+    let ftp = FtpClient::with_config(conn, FtpConfig { timeout: Duration::from_millis(30), retries: 1, burst: true, ..Default::default() });
     assert!(matches!(ftp.list("/").wait_timeout(T).unwrap(), Err(CoreError::Timeout(_))));
     let (a, _b) = mp_mavlink::memory_pair();
     let none = FtpClient::new(Conn::new(std::sync::Arc::new(a), 255, 190, None));
@@ -127,5 +127,38 @@ proptest! {
     fn decode_never_panics(b in proptest::collection::vec(any::<u8>(), 0..260)) {
         let _ = FtpPayload::decode(&b);
         let _ = parse_dir_listing(&b);
+    }
+}
+
+#[test]
+fn open_wo_write_at_and_truncate() {
+    let (conn, fake) = conn_pair(FakeConfig::default());
+    let ftp = FtpClient::with_config(conn, cfg(true));
+    let data = blob(1000);
+    ftp.write_file("/APM/a.bin", data.clone()).wait_timeout(T).unwrap().unwrap();
+    ftp.write_at("/APM/a.bin", 500, vec![0xAA; 600]).wait_timeout(T).unwrap().unwrap();
+    let f = fake.state().files["/APM/a.bin"].clone();
+    assert_eq!(f.len(), 1100);
+    assert_eq!(&f[..500], &data[..500]);
+    assert!(f[500..].iter().all(|b| *b == 0xAA));
+    ftp.truncate("/APM/a.bin", 300).wait_timeout(T).unwrap().unwrap();
+    assert_eq!(fake.state().files["/APM/a.bin"], data[..300].to_vec());
+    assert!(ftp.write_at("/APM/missing.bin", 0, vec![1]).wait_timeout(T).unwrap().is_err());
+    assert!(ftp.truncate("/APM/missing.bin", 0).wait_timeout(T).unwrap().is_err());
+}
+
+#[test]
+fn burst_write_lossy_and_stop_and_wait() {
+    for window in [1usize, 8] {
+        let (conn, fake) = conn_pair(FakeConfig { faults: Faults { drop: 0.15, duplicate: 0.1, reorder: 0.1, drop_incoming: 0.1, seed: 7 + window as u64 }, ..Default::default() });
+        let ftp = FtpClient::with_config(conn, FtpConfig { write_window: window, ..cfg(true) });
+        let data = blob(239 * 20 + 17);
+        ftp.write_file("/APM/big.bin", data.clone()).wait_timeout(T).unwrap().unwrap();
+        let mut tries = 0;
+        while fake.state().files.get("/APM/big.bin") != Some(&data) && tries < 50 {
+            std::thread::sleep(Duration::from_millis(20));
+            tries += 1;
+        }
+        assert_eq!(fake.state().files["/APM/big.bin"], data, "window {window}");
     }
 }
