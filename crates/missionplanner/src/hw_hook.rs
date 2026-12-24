@@ -14,11 +14,13 @@ use mp_app::backend::{
     self as app, AdsbTarget, BackendSnapshot, CanNode, Command, ConnectionKind, DroneCanStatus, FirmwareOption, FirmwareStatus, JoyButtonAction, JoystickDevice,
     JoystickMapping, JoystickStatus, SikRadio, SikRssi, SikStatus, ThreatLevel, ToastLevel, TrackerStatus,
 };
-use mp_core::dialect::MavMessage;
+use mp_core::dialect::{MavCmd, MavMessage};
 use mp_core::{Frame, MavTransport, Vehicle};
 use mp_hw::adsb::{AdsbTable, FeedWorker, Ownship, SbsFeed, ThreatConfig};
 use mp_hw::camera::{CameraRegistry, VideoStream};
 use mp_hw::dronecan::monitor::{DroneCanMonitor, MonitorConfig};
+use mp_hw::dronecan::param::{GetSetRequest, GetSetResponse, ParamValue as CanParamValue};
+use mp_hw::dronecan::{FirmwareUpdateEvent, FirmwareUpdateJob, ServiceClient};
 use mp_hw::firmware::{self, BoardQuery, Fetcher, FirmwareQuery, FlashEvent, Manifest, ReleaseType};
 use mp_hw::joystick::{ButtonAction, ButtonMapping, ChannelMapping, GilrsBackend, InputSource, JoystickBackend, JoystickConfig, JoystickWorker, OutputMode};
 use mp_hw::sik::{ParamKind, RadioIdentity, Side, SikConfig, SikParams, SikSession, param_meta};
@@ -33,8 +35,61 @@ impl<T: Read + Write + Send + ?Sized> DevicePort for T {}
 /// Opens a device port by name and baud (default: `mp_hw::port::open_serial`).
 pub type PortOpener = Arc<dyn Fn(&str, u32) -> std::io::Result<Box<dyn DevicePort>> + Send + Sync>;
 
-/// Lists candidate bootloader ports (default: USB serial ports that look like ArduPilot boards).
-pub type PortLister = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+/// A serial port as seen by the firmware installer.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PortCandidate {
+    pub name: String,
+    /// USB VID/PID/product identify an ArduPilot/PX4 bootloader.
+    pub bootloader: bool,
+    pub serial_number: Option<String>,
+}
+
+impl PortCandidate {
+    pub fn named(name: &str) -> PortCandidate {
+        PortCandidate { name: name.to_string(), ..Default::default() }
+    }
+}
+
+/// Lists candidate bootloader ports (default: USB serial ports).
+pub type PortLister = Arc<dyn Fn() -> Vec<PortCandidate> + Send + Sync>;
+
+/// What the installer should do with the ports it currently sees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PortPick {
+    Use(String),
+    /// Several plausible ports: ask the user.
+    Ask(Vec<String>),
+    /// Nothing suitable yet.
+    Wait,
+}
+
+/// Choose the bootloader port: a port identified as a bootloader by USB ids, else the port with the
+/// same USB serial number (or name) as the link that was just rebooted, else the only port that
+/// appeared since `before`; several new ports mean asking the user.
+pub fn pick_bootloader_port(now: &[PortCandidate], before: &[String], last_name: Option<&str>, last_serial: Option<&str>) -> PortPick {
+    let bl: Vec<&PortCandidate> = now.iter().filter(|p| p.bootloader).collect();
+    match bl.len() {
+        1 => return PortPick::Use(bl[0].name.clone()),
+        n if n > 1 => return PortPick::Ask(bl.iter().map(|p| p.name.clone()).collect()),
+        _ => {}
+    }
+    if let Some(sn) = last_serial.filter(|s| !s.is_empty()) {
+        if let Some(p) = now.iter().find(|p| p.serial_number.as_deref() == Some(sn)) {
+            return PortPick::Use(p.name.clone());
+        }
+    }
+    if let Some(n) = last_name {
+        if now.iter().any(|p| p.name == n) {
+            return PortPick::Use(n.to_string());
+        }
+    }
+    let new: Vec<String> = now.iter().filter(|p| !before.contains(&p.name)).map(|p| p.name.clone()).collect();
+    match new.len() {
+        0 => PortPick::Wait,
+        1 => PortPick::Use(new[0].clone()),
+        _ => PortPick::Ask(new),
+    }
+}
 
 pub fn serial_opener() -> PortOpener {
     Arc::new(|name: &str, baud: u32| {
@@ -44,7 +99,13 @@ pub fn serial_opener() -> PortOpener {
 }
 
 pub fn usb_lister() -> PortLister {
-    Arc::new(|| mp_mavlink::list_serial_ports().into_iter().filter(|p| p.likely_ardupilot || p.vid.is_some()).map(|p| p.name).collect())
+    Arc::new(|| {
+        mp_mavlink::list_serial_ports()
+            .into_iter()
+            .filter(|p| p.likely_ardupilot || p.vid.is_some())
+            .map(|p| PortCandidate { bootloader: p.hint == mp_mavlink::DeviceHint::Bootloader, serial_number: p.serial_number, name: p.name })
+            .collect()
+    })
 }
 
 /// Configuration of the hardware hook.
@@ -90,6 +151,42 @@ enum FwMsg {
     Done(Result<String, String>),
     /// Request: reboot the connected vehicle into its bootloader and free the port.
     RebootRequest,
+    /// Ask the user which port is the bootloader.
+    AskPort(Vec<String>),
+}
+
+/// DroneCAN service results.
+enum CanMsg {
+    Params(u8, Vec<GetSetResponse>),
+    Param(u8, GetSetResponse),
+    Done(String, Result<String, String>),
+}
+
+/// uavcan.protocol.RestartNode (service 5).
+pub const RESTART_NODE_ID: u8 = 5;
+pub const RESTART_NODE_SIGNATURE: u64 = 0x569E_0539_4A30_17F0;
+/// RestartNode magic number (40 bits).
+pub const RESTART_MAGIC: u64 = 0xAC_CE55_1B1E;
+
+/// RestartNode request payload.
+pub fn restart_node_payload() -> Vec<u8> {
+    let mut w = mp_hw::dronecan::bits::BitWriter::new();
+    w.write(RESTART_MAGIC, 40);
+    w.finish()
+}
+
+/// A new value with the parameter's existing DroneCAN type.
+pub fn can_value_like(current: &CanParamValue, v: f64) -> CanParamValue {
+    match current {
+        CanParamValue::Integer(_) => CanParamValue::Integer(v.round() as i64),
+        CanParamValue::Boolean(_) => CanParamValue::Boolean(v != 0.0),
+        _ => CanParamValue::Real(v as f32),
+    }
+}
+
+/// Node param list → GUI (name, value) rows (string/empty params are skipped).
+pub fn can_param_rows(list: &[GetSetResponse]) -> Vec<(String, f64)> {
+    list.iter().filter_map(|r| r.value.as_f64().map(|v| (r.name.clone(), v))).collect()
 }
 
 enum SikMsg {
@@ -127,6 +224,7 @@ pub struct HwHook {
     firmware: FirmwareStatus,
     board_id: Option<u32>,
     fw_rx: Option<Receiver<FwMsg>>,
+    fw_answer: Option<crossbeam_channel::Sender<String>>,
     // SiK
     sik: SikStatus,
     sik_rx: Option<Receiver<SikMsg>>,
@@ -144,6 +242,14 @@ pub struct HwHook {
     // DroneCAN
     can: Option<DroneCanMonitor>,
     can_bus: Option<u8>,
+    can_cfg: Option<MonitorConfig>,
+    can_rx: Option<Receiver<CanMsg>>,
+    can_busy: Option<String>,
+    can_params: Option<(u8, Vec<GetSetResponse>)>,
+    can_fw: Option<(u8, FirmwareUpdateJob)>,
+    can_fw_progress: Option<(u8, f32)>,
+    images_captured: u32,
+    recording: bool,
     // cameras
     cameras: CameraRegistry,
     streams: CameraStreams,
@@ -181,6 +287,7 @@ impl HwHook {
             firmware: FirmwareStatus::default(),
             board_id: None,
             fw_rx: None,
+            fw_answer: None,
             sik: SikStatus::default(),
             sik_rx: None,
             joy,
@@ -193,6 +300,14 @@ impl HwHook {
             tracker_rx: None,
             can: None,
             can_bus: None,
+            can_cfg: None,
+            can_rx: None,
+            can_busy: None,
+            can_params: None,
+            can_fw: None,
+            can_fw_progress: None,
+            images_captured: 0,
+            recording: false,
             cameras: CameraRegistry::new(),
             streams: Arc::default(),
         }
@@ -251,6 +366,7 @@ impl HwHook {
         let connected = self.vehicle_target.is_some();
         let preferred = self.last_serial.as_ref().map(|(p, _)| p.clone());
         let (tx, rx) = crossbeam_channel::unbounded();
+        let (answer_tx, answer_rx) = crossbeam_channel::bounded::<String>(1);
         let spawned = std::thread::Builder::new().name("mp:fw-install".into()).spawn(move || {
             let send = |m: FwMsg| {
                 let _ = tx.send(m);
@@ -276,29 +392,50 @@ impl HwHook {
                 Ok(i) => i,
                 Err(e) => return send(FwMsg::Done(Err(e))),
             };
+            // ports present before the reboot (a board plugged in later shows up as new)
+            let initial = list();
+            let last_serial = preferred.as_deref().and_then(|n| initial.iter().find(|p| p.name == n)).and_then(|p| p.serial_number.clone());
+            let before: Vec<String> = if connected { initial.iter().map(|p| p.name.clone()).collect() } else { Vec::new() };
             if connected {
                 send(FwMsg::RebootRequest);
                 std::thread::sleep(Duration::from_millis(1500));
             }
             send(FwMsg::Progress(0.0, "Waiting for the bootloader (plug the board in)".into()));
             let t0 = Instant::now();
+            let mut asked = false;
             let port = loop {
-                let mut names = list();
-                if let Some(p) = &preferred {
-                    if let Some(i) = names.iter().position(|n| n == p) {
-                        let n = names.remove(i);
-                        names.insert(0, n);
+                let now = list();
+                let pick = if asked {
+                    // the user decides; keep waiting for the answer
+                    match answer_rx.recv_timeout(Duration::from_millis(250)) {
+                        Ok(name) => PortPick::Use(name),
+                        Err(_) => PortPick::Wait,
                     }
+                } else {
+                    pick_bootloader_port(&now, &before, if connected { preferred.as_deref() } else { None }, last_serial.as_deref())
+                };
+                match pick {
+                    PortPick::Use(name) => {
+                        if let Ok(p) = open(&name, 115_200) {
+                            break Some(p);
+                        }
+                    }
+                    PortPick::Ask(names) => {
+                        asked = true;
+                        send(FwMsg::AskPort(names));
+                    }
+                    PortPick::Wait => {}
                 }
-                if let Some(p) = names.iter().find_map(|n| open(n, 115_200).ok()) {
-                    break Some(p);
-                }
-                if t0.elapsed() > wait {
+                let limit = if asked { wait.max(Duration::from_secs(120)) } else { wait };
+                if t0.elapsed() > limit {
                     break None;
                 }
-                std::thread::sleep(Duration::from_millis(250));
+                if !asked {
+                    std::thread::sleep(Duration::from_millis(250));
+                }
             };
             let Some(port) = port else { return send(FwMsg::Done(Err("no bootloader port found".into()))) };
+            send(FwMsg::AskPort(Vec::new()));
             let job = firmware::spawn_upload(port, image, firmware::BootloaderConfig::default(), firmware::UploadOptions::default());
             for ev in job.events.iter() {
                 match ev {
@@ -315,6 +452,7 @@ impl HwHook {
             Ok(_) => {
                 self.firmware.install_progress = Some((0.0, "Starting".into()));
                 self.fw_rx = Some(rx);
+                self.fw_answer = Some(answer_tx);
             }
             Err(e) => ctx.result("Install firmware", false, e.to_string()),
         }
@@ -348,6 +486,7 @@ impl HwHook {
                     self.firmware.install_progress = Some((f.clamp(0.0, 1.0), msg));
                 }
                 FwMsg::RebootRequest => reboot = true,
+                FwMsg::AskPort(names) => self.firmware.port_choices = names,
                 FwMsg::Done(r) => finished = Some(r),
             }
         }
@@ -361,6 +500,8 @@ impl HwHook {
         }
         if let Some(r) = finished {
             self.fw_rx = None;
+            self.fw_answer = None;
+            self.firmware.port_choices.clear();
             self.firmware.install_progress = None;
             match r {
                 Ok(t) => {
@@ -644,6 +785,8 @@ impl HwHook {
             adsb.handle_frame(&f);
             streams_changed |= self.cameras.handle_frame(&f);
             match &f.msg {
+                MavMessage::CAMERA_IMAGE_CAPTURED(_) => self.images_captured = self.images_captured.saturating_add(1),
+                MavMessage::CAMERA_CAPTURE_STATUS(d) => self.recording = d.video_status == 1,
                 MavMessage::RADIO_STATUS(d) => {
                     if self.sik_rx.is_none() {
                         self.sik.rssi = Some(SikRssi {
@@ -678,6 +821,160 @@ impl HwHook {
                 v.extend(self.cameras.streams_for(s, c).into_iter().cloned());
             }
             *self.streams.lock() = v;
+        }
+    }
+
+    fn camera_status(&self) -> app::CameraStatus {
+        app::CameraStatus {
+            cameras: self
+                .cameras
+                .cameras
+                .values()
+                .map(|c| app::CameraDevice {
+                    sysid: c.sysid,
+                    compid: c.compid,
+                    vendor: c.vendor.clone(),
+                    model: c.model.clone(),
+                    firmware: c.firmware_version.clone(),
+                    resolution: c.resolution,
+                    can_capture_image: c.can_capture_image,
+                    can_capture_video: c.can_capture_video,
+                })
+                .collect(),
+            streams: self.cameras.streams.values().map(app_stream).collect(),
+            recording: self.recording,
+            images_captured: self.images_captured,
+        }
+    }
+
+    /// Send a camera COMMAND_LONG to the vehicle.
+    fn camera_cmd(&mut self, ctx: &mut HookContext<'_>, what: &str, cmd: MavCmd, p: [f32; 7]) -> bool {
+        match &ctx.vehicle {
+            Some(v) => {
+                drop(v.commands().long(cmd, p));
+                ctx.result(what, true, "sent");
+                true
+            }
+            None => {
+                ctx.result(what, false, "connect to a vehicle first");
+                false
+            }
+        }
+    }
+
+    /// DroneCAN service config: the running monitor's, else CAN1 on the connected autopilot.
+    fn can_config(&self) -> Option<(Arc<dyn MavTransport>, MonitorConfig)> {
+        let t = self.transport.clone()?;
+        let cfg = match &self.can_cfg {
+            Some(c) => c.clone(),
+            None => {
+                let (s, c) = self.vehicle_target?;
+                MonitorConfig { target_system: s, target_component: c, ..Default::default() }
+            }
+        };
+        Some((t, cfg))
+    }
+
+    fn can_job(&mut self, what: &str, busy: String, ctx: &mut HookContext<'_>, f: impl FnOnce(&mut ServiceClient) -> Result<CanMsg, String> + Send + 'static) {
+        if self.can_rx.is_some() {
+            ctx.result(what, false, "a DroneCAN request is already running");
+            return;
+        }
+        let Some((t, cfg)) = self.can_config() else {
+            ctx.result(what, false, "connect to a vehicle first");
+            return;
+        };
+        let header = self.gcs();
+        let what2 = what.to_string();
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let spawned = std::thread::Builder::new().name("mp:dronecan-svc".into()).spawn(move || {
+            let mut client = ServiceClient::new(t, header, cfg);
+            let r = f(&mut client).unwrap_or_else(|e| CanMsg::Done(what2, Err(e)));
+            let _ = tx.send(r);
+        });
+        match spawned {
+            Ok(_) => {
+                self.can_busy = Some(busy);
+                self.can_rx = Some(rx);
+            }
+            Err(e) => ctx.result(what, false, e.to_string()),
+        }
+    }
+
+    fn can_update(&mut self, node: u8, path: String, ctx: &mut HookContext<'_>) {
+        if self.can_fw.is_some() {
+            ctx.result("CAN firmware", false, "a node update is already running");
+            return;
+        }
+        let Some((t, cfg)) = self.can_config() else {
+            ctx.result("CAN firmware", false, "connect to a vehicle first");
+            return;
+        };
+        let image = match std::fs::read(&path) {
+            Ok(b) if !b.is_empty() => b,
+            Ok(_) => return ctx.result("CAN firmware", false, format!("{path} is empty")),
+            Err(e) => return ctx.result("CAN firmware", false, format!("{path}: {e}")),
+        };
+        let job = mp_hw::dronecan::spawn_firmware_update(t, self.gcs(), cfg, node, image, "fw.bin", Duration::from_secs(30));
+        self.can_fw = Some((node, job));
+        self.can_fw_progress = Some((node, 0.0));
+    }
+
+    fn poll_can(&mut self, ctx: &mut HookContext<'_>) {
+        if let Some(rx) = &self.can_rx {
+            let msg = match rx.try_recv() {
+                Ok(m) => Some(m),
+                Err(TryRecvError::Empty) => return self.poll_can_fw(ctx),
+                Err(TryRecvError::Disconnected) => None,
+            };
+            self.can_rx = None;
+            self.can_busy = None;
+            match msg {
+                Some(CanMsg::Params(n, l)) => {
+                    ctx.result("CAN params", true, format!("{} parameters", l.len()));
+                    self.can_params = Some((n, l));
+                }
+                Some(CanMsg::Param(n, r)) => {
+                    if let Some((pn, l)) = &mut self.can_params {
+                        if *pn == n {
+                            if let Some(p) = l.iter_mut().find(|p| p.name == r.name) {
+                                *p = r.clone();
+                            }
+                        }
+                    }
+                    ctx.result("CAN param", !r.name.is_empty(), format!("{} = {:?}", r.name, r.value));
+                }
+                Some(CanMsg::Done(what, r)) => match r {
+                    Ok(t) => ctx.result(what, true, t),
+                    Err(e) => ctx.result(what, false, e),
+                },
+                None => ctx.result("DroneCAN", false, "service thread ended"),
+            }
+        }
+        self.poll_can_fw(ctx);
+    }
+
+    fn poll_can_fw(&mut self, ctx: &mut HookContext<'_>) {
+        let Some((node, job)) = &self.can_fw else { return };
+        let node = *node;
+        let mut done = None;
+        while let Ok(ev) = job.events.try_recv() {
+            match ev {
+                FirmwareUpdateEvent::Accepted => ctx.toast(ToastLevel::Info, format!("Node {node} accepted the update")),
+                FirmwareUpdateEvent::Progress { offset, size } => {
+                    let f = if size > 0 { (offset as f64 / size as f64) as f32 } else { 0.0 };
+                    self.can_fw_progress = Some((node, f.clamp(0.0, 1.0)));
+                }
+                FirmwareUpdateEvent::Finished(r) => done = Some(r),
+            }
+        }
+        if let Some(r) = done {
+            self.can_fw = None;
+            self.can_fw_progress = None;
+            match r {
+                Ok(()) => ctx.result("CAN firmware", true, format!("node {node} updated")),
+                Err(e) => ctx.result("CAN firmware", false, format!("node {node}: {e}")),
+            }
         }
     }
 
@@ -725,6 +1022,26 @@ pub fn firmware_options(m: &Manifest, board: &BoardQuery) -> Vec<FirmwareOption>
         }
     }
     by_type.into_values().collect()
+}
+
+/// mp-hw video stream → GUI stream.
+pub fn app_stream(s: &VideoStream) -> app::CameraStream {
+    app::CameraStream {
+        sysid: s.sysid,
+        compid: s.compid,
+        stream_id: s.stream_id,
+        name: s.name.clone(),
+        uri: s.uri.clone(),
+        playback_url: s.playback_url(),
+        kind: format!("{:?}", s.kind),
+        encoding: format!("{:?}", s.encoding),
+        resolution: s.resolution,
+        framerate: s.framerate,
+        bitrate_bps: s.bitrate_bps,
+        hfov_deg: s.hfov_deg,
+        running: s.running,
+        thermal: s.thermal,
+    }
 }
 
 /// mp-hw SiK params + identity → GUI radio.
@@ -862,6 +1179,13 @@ impl BackendHook for HwHook {
                 | C::CanReadNodeParams(_)
                 | C::CanSetNodeParam { .. }
                 | C::CanUpdateFirmware { .. }
+                | C::CanSaveNodeParams(_)
+                | C::CanEraseNodeParams(_)
+                | C::FirmwareSelectPort(_)
+                | C::CameraRefresh
+                | C::CameraCapture
+                | C::CameraTrigger
+                | C::CameraRecord(_)
                 | C::TrackerConnect(_)
                 | C::TrackerDisconnect
                 | C::TrackerSetMode(_)
@@ -943,13 +1267,61 @@ impl BackendHook for HwHook {
                     m.stop();
                 }
                 let cfg = MonitorConfig { target_system: s, target_component: c, bus: bus.saturating_sub(1), ..Default::default() };
-                self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg));
+                self.can = Some(DroneCanMonitor::spawn(t, self.gcs(), cfg.clone()));
+                self.can_cfg = Some(cfg);
                 self.can_bus = Some(bus);
                 ctx.result("DroneCAN", true, format!("forwarding bus {bus}"));
             }
             C::CanRefreshNodes => ctx.result("DroneCAN", self.can.is_some(), if self.can.is_some() { "node list refreshes continuously" } else { "start MAVCAN first" }),
-            C::CanRestartNode(_) | C::CanReadNodeParams(_) | C::CanSetNodeParam { .. } | C::CanUpdateFirmware { .. } => {
-                ctx.result("DroneCAN", false, "DroneCAN parameter / restart / firmware services are not implemented yet")
+            C::CanRestartNode(node) => self.can_job("CAN restart", format!("Restarting node {node}…"), ctx, move |c| {
+                let t = c.call(node, RESTART_NODE_ID, RESTART_NODE_SIGNATURE, &restart_node_payload(), Duration::from_secs(2)).map_err(|e| e.to_string())?;
+                // response: bool ok (first bit)
+                let ok = t.payload.first().is_some_and(|b| b & 0x80 != 0);
+                Ok(CanMsg::Done("CAN restart".into(), if ok { Ok(format!("node {node} restarting")) } else { Err(format!("node {node} refused to restart")) }))
+            }),
+            C::CanReadNodeParams(node) => self.can_job("CAN params", format!("Reading node {node} parameters…"), ctx, move |c| {
+                c.param_list(node, Duration::from_millis(500)).map(|l| CanMsg::Params(node, l)).map_err(|e| e.to_string())
+            }),
+            C::CanSetNodeParam { node, name, value } => {
+                let current = self.can_params.as_ref().filter(|(n, _)| *n == node).and_then(|(_, l)| l.iter().find(|p| p.name == name)).map(|p| p.value.clone()).unwrap_or(CanParamValue::Real(0.0));
+                let v = can_value_like(&current, value);
+                self.can_job("CAN param", format!("Setting {name}…"), ctx, move |c| {
+                    c.param_get_set(node, &GetSetRequest::set(&name, v), Duration::from_secs(1)).map(|r| CanMsg::Param(node, r)).map_err(|e| e.to_string())
+                })
+            }
+            C::CanSaveNodeParams(node) => self.can_job("CAN save", format!("Saving node {node} parameters…"), ctx, move |c| {
+                c.param_save(node, Duration::from_secs(2)).map(|_| CanMsg::Done("CAN save".into(), Ok(format!("node {node} parameters saved")))).map_err(|e| e.to_string())
+            }),
+            C::CanEraseNodeParams(node) => self.can_job("CAN erase", format!("Erasing node {node} parameters…"), ctx, move |c| {
+                c.param_erase(node, Duration::from_secs(2)).map(|_| CanMsg::Done("CAN erase".into(), Ok(format!("node {node} parameters erased; restart the node")))).map_err(|e| e.to_string())
+            }),
+            C::CanUpdateFirmware { node, path } => self.can_update(node, path, ctx),
+            C::FirmwareSelectPort(name) => match &self.fw_answer {
+                Some(tx) => {
+                    let _ = tx.try_send(name);
+                    self.firmware.port_choices.clear();
+                }
+                None => ctx.result("Install firmware", false, "no installation is waiting for a port"),
+            },
+            C::CameraRefresh => match (&self.transport, self.vehicle_target) {
+                (Some(t), Some((s, _))) => {
+                    let h = self.gcs();
+                    let _ = t.send(h, &mp_hw::camera::request_camera_information(s, 0));
+                    let _ = t.send(h, &mp_hw::camera::request_video_streams(s, 0, 0));
+                }
+                _ => ctx.result("Camera", false, "connect to a vehicle first"),
+            },
+            C::CameraCapture => {
+                self.camera_cmd(ctx, "Camera capture", MavCmd::MAV_CMD_IMAGE_START_CAPTURE, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+            }
+            C::CameraTrigger => {
+                self.camera_cmd(ctx, "Camera trigger", MavCmd::MAV_CMD_DO_DIGICAM_CONTROL, [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            }
+            C::CameraRecord(on) => {
+                let cmd = if on { MavCmd::MAV_CMD_VIDEO_START_CAPTURE } else { MavCmd::MAV_CMD_VIDEO_STOP_CAPTURE };
+                if self.camera_cmd(ctx, "Camera video", cmd, [0.0; 7]) {
+                    self.recording = on;
+                }
             }
             C::TrackerConnect(kind) => self.tracker_connect(kind, ctx),
             C::TrackerDisconnect => self.tracker_disconnect(),
@@ -1012,6 +1384,7 @@ impl BackendHook for HwHook {
         self.poll_firmware(ctx);
         self.poll_sik(ctx);
         self.poll_tracker(ctx);
+        self.poll_can(ctx);
         if let Some(rx) = &self.joy_scan {
             match rx.try_recv() {
                 Ok(Ok(devs)) => {
@@ -1051,8 +1424,12 @@ impl BackendHook for HwHook {
         snap.sik = self.sik.clone();
         snap.joystick = self.joy.clone();
         snap.tracker = self.tracker_status();
+        snap.camera = self.camera_status();
         snap.dronecan = DroneCanStatus {
             active_bus: self.can_bus,
+            node_params: self.can_params.as_ref().map(|(n, l)| (*n, can_param_rows(l))),
+            update_progress: self.can_fw_progress,
+            busy: self.can_busy.clone(),
             nodes: self
                 .can
                 .as_ref()
@@ -1236,7 +1613,7 @@ mod tests {
             ("/dev/fake-bl", Some(f)) => Ok(Box::new(f) as Box<dyn DevicePort>),
             _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such port")),
         });
-        let list: PortLister = Arc::new(|| vec!["/dev/fake-bl".to_string()]);
+        let list: PortLister = Arc::new(|| vec![PortCandidate::named("/dev/fake-bl")]);
         let mut h = hook_with(MapFetcher(files), open, list);
         h.board_id = Some(9);
         h.start_manifest();
@@ -1326,6 +1703,93 @@ mod tests {
     }
 
     #[test]
+    fn bootloader_port_choice() {
+        let c = |n: &str, bl: bool, sn: Option<&str>| PortCandidate { name: n.into(), bootloader: bl, serial_number: sn.map(String::from) };
+        let before = vec!["/dev/a".to_string()];
+        // USB ids say bootloader
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/b", true, None)], &before, None, None), PortPick::Use("/dev/b".into()));
+        assert_eq!(pick_bootloader_port(&[c("/dev/b", true, None), c("/dev/c", true, None)], &before, None, None), PortPick::Ask(vec!["/dev/b".into(), "/dev/c".into()]));
+        // same USB serial number as the rebooted link, even under a new name
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, Some("X")), c("/dev/z", false, Some("SN1"))], &before, Some("/dev/old"), Some("SN1")), PortPick::Use("/dev/z".into()));
+        // same name comes back
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None)], &before, Some("/dev/a"), None), PortPick::Use("/dev/a".into()));
+        // one new port / several new ports / none
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/n", false, None)], &before, None, None), PortPick::Use("/dev/n".into()));
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None), c("/dev/n", false, None), c("/dev/m", false, None)], &before, None, None), PortPick::Ask(vec!["/dev/n".into(), "/dev/m".into()]));
+        assert_eq!(pick_bootloader_port(&[c("/dev/a", false, None)], &before, None, None), PortPick::Wait);
+    }
+
+    #[test]
+    fn firmware_install_asks_for_the_port() {
+        let apj = firmware::encode_apj(9, &[0x5A; 4096], &[]);
+        let mut files = HashMap::new();
+        files.insert("https://fw/copter.apj".to_string(), apj.into_bytes());
+        let bl = Arc::new(Mutex::new(Some(mp_hw::fakes::FakeBootloader::new(9, 64 * 1024))));
+        let b2 = bl.clone();
+        let open: PortOpener = Arc::new(move |name: &str, _baud| match (name, b2.lock().take()) {
+            ("/dev/two", Some(f)) => Ok(Box::new(f) as Box<dyn DevicePort>),
+            _ => Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no such port")),
+        });
+        let list: PortLister = Arc::new(|| vec![PortCandidate::named("/dev/one"), PortCandidate::named("/dev/two")]);
+        let mut h = hook_with(MapFetcher(files), open, list);
+        h.board_id = Some(9);
+        h.manifest = Some(Arc::new(firmware::parse_manifest(&manifest_json()).unwrap()));
+        h.refresh_options();
+        let opt = h.firmware.available[0].clone();
+        let mut ev = Vec::new();
+        run(&mut h, &mut ev, |h, ctx| h.handle(Command::InstallFirmware(opt.clone()), ctx));
+        let t0 = Instant::now();
+        while h.firmware.port_choices.is_empty() && t0.elapsed() < Duration::from_secs(20) {
+            run(&mut h, &mut ev, |h, ctx| h.tick(ctx));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut snap = BackendSnapshot::default();
+        h.fill_snapshot(&mut snap);
+        assert_eq!(snap.firmware.port_choices, vec!["/dev/one".to_string(), "/dev/two".to_string()]);
+        run(&mut h, &mut ev, |h, ctx| h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx));
+        let (ok, text) = wait_result(&mut h, "Install firmware");
+        assert!(ok, "{text}");
+        assert!(h.firmware.port_choices.is_empty());
+        // nothing waiting any more
+        run(&mut h, &mut ev, |h, ctx| h.handle(Command::FirmwareSelectPort("/dev/two".into()), ctx));
+        assert!(matches!(ev.last(), Some(app::BackendEvent::CommandResult { ok: false, .. })));
+    }
+
+    #[test]
+    fn dronecan_helpers_and_camera_mapping() {
+        assert_eq!(restart_node_payload().len(), 5);
+        assert_eq!(can_value_like(&CanParamValue::Integer(3), 4.6), CanParamValue::Integer(5));
+        assert_eq!(can_value_like(&CanParamValue::Boolean(false), 1.0), CanParamValue::Boolean(true));
+        assert_eq!(can_value_like(&CanParamValue::Real(1.0), 2.5), CanParamValue::Real(2.5));
+        let rows = can_param_rows(&[
+            GetSetResponse { name: "A".into(), value: CanParamValue::Integer(2), ..Default::default() },
+            GetSetResponse { name: "S".into(), value: CanParamValue::String("x".into()), ..Default::default() },
+        ]);
+        assert_eq!(rows, vec![("A".to_string(), 2.0)]);
+        // camera frames → snapshot slot
+        let mut h = hook_with(MapFetcher(HashMap::new()), serial_opener(), Arc::new(Vec::new));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        h.frames = Some(rx);
+        let hdr = MavHeader { system_id: 1, component_id: 100, sequence: 0 };
+        let mut d = mp_core::dialect::VIDEO_STREAM_INFORMATION_DATA::default();
+        d.stream_id = 1;
+        d.uri = {
+            let mut b = [0u8; 160];
+            b[..20].copy_from_slice(b"rtsp://10.0.0.1/main");
+            b.into()
+        };
+        tx.send(Frame { header: hdr, msg: MavMessage::VIDEO_STREAM_INFORMATION(d), link_id: 0, rx_time: Instant::now() }).unwrap();
+        tx.send(Frame { header: hdr, msg: MavMessage::CAMERA_IMAGE_CAPTURED(Default::default()), link_id: 0, rx_time: Instant::now() }).unwrap();
+        h.drain_frames();
+        let mut snap = BackendSnapshot::default();
+        h.fill_snapshot(&mut snap);
+        assert_eq!(snap.camera.streams.len(), 1);
+        assert_eq!(snap.camera.streams[0].uri, "rtsp://10.0.0.1/main");
+        assert_eq!(snap.camera.images_captured, 1);
+        assert_eq!(h.camera_streams().lock().len(), 1);
+    }
+
+    #[test]
     fn commands_without_link_fail_cleanly() {
         let mut h = hook_with(MapFetcher(HashMap::new()), serial_opener(), Arc::new(Vec::new));
         let mut ev = Vec::new();
@@ -1337,11 +1801,20 @@ mod tests {
             Command::TrackerSetMode("Auto".into()),
             Command::TrackerServoTest { yaw_pwm: 1500, pitch_pwm: 1500 },
             Command::InstallFirmware(FirmwareOption { vehicle: "Copter".into(), version: "4.5".into(), frame: String::new() }),
+            Command::CanReadNodeParams(3),
+            Command::CanSaveNodeParams(3),
+            Command::CanEraseNodeParams(3),
+            Command::CanSetNodeParam { node: 3, name: "X".into(), value: 1.0 },
+            Command::CanUpdateFirmware { node: 3, path: "/nonexistent.bin".into() },
+            Command::CameraRefresh,
+            Command::CameraCapture,
+            Command::CameraRecord(true),
+            Command::CameraTrigger,
         ] {
             assert!(h.handles(&c));
             run(&mut h, &mut ev, |h, ctx| h.handle(c.clone(), ctx));
         }
-        assert_eq!(ev.iter().filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. })).count(), 7);
+        assert_eq!(ev.iter().filter(|e| matches!(e, app::BackendEvent::CommandResult { ok: false, .. })).count(), 16);
         assert!(!h.handles(&Command::Land));
         let mut snap = BackendSnapshot::default();
         h.fill_snapshot(&mut snap);

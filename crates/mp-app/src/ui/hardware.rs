@@ -656,6 +656,25 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
     }
     if let Some((node, params)) = &st.node_params {
         common::section(ui, &format!("Node {node} parameters"));
+        ui.horizontal(|ui| {
+            if ui.button("Refresh").clicked() {
+                app.send(Command::CanReadNodeParams(*node));
+            }
+            if ui
+                .button("Save to node")
+                .on_hover_text("ExecuteOpcode SAVE: keep the values after a restart")
+                .clicked()
+            {
+                app.send(Command::CanSaveNodeParams(*node));
+            }
+            if ui
+                .button("Reset to defaults")
+                .on_hover_text("ExecuteOpcode ERASE: defaults apply after the node restarts")
+                .clicked()
+            {
+                app.send(Command::CanEraseNodeParams(*node));
+            }
+        });
         if app.setup.hw.can_param_edit.len() != params.len() {
             app.setup.hw.can_param_edit = params.clone();
         }

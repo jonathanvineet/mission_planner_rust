@@ -278,6 +278,17 @@ impl DemoHw {
                     &format!("Node {node}: {name} = {value} saved"),
                 )
             }
+            Command::CanSaveNodeParams(node) | Command::CanEraseNodeParams(node) => {
+                let what = if matches!(cmd, Command::CanSaveNodeParams(_)) {
+                    "saved"
+                } else {
+                    "erased"
+                };
+                toast(
+                    ToastLevel::Success,
+                    &format!("Node {node} parameters {what}"),
+                )
+            }
             Command::CanUpdateFirmware { node, .. } => {
                 self.can_update_t0 = Some((*node, t));
                 if let Some(n) = self.can.nodes.iter_mut().find(|n| n.id == *node) {

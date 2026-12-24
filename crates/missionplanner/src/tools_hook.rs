@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, TryRecvError};
 use mp_app::backend::{
-    BackendSnapshot, Command, FollowMeConfig, FollowMeStatus, Formation, GeoPoint, GeotagMatch, GeotagRow, GeotagStatus, NmeaSource, SwarmStatus, SwarmVehicle,
+    BackendSnapshot, Command, FollowMeConfig, FollowMeStatus, Formation, GeoPoint, GeotagMatch, GeotagRow, GeotagStatus, NmeaOutStatus, NmeaOutput, NmeaSource, SwarmStatus, SwarmVehicle,
     ToastLevel,
 };
 use mp_core::Vehicle;
@@ -53,6 +53,64 @@ pub struct GeotagData {
     pub photos: Vec<Photo>,
 }
 
+/// NMEA output period (MP sends at 2–5 Hz).
+pub const NMEA_OUT_PERIOD: Duration = Duration::from_millis(200);
+
+struct NmeaOutRun {
+    tx: crossbeam_channel::Sender<Vec<u8>>,
+    stop: Arc<AtomicBool>,
+    target: NmeaOutput,
+    sent: u64,
+    error: Arc<parking_lot::Mutex<Option<String>>>,
+    last: Option<Instant>,
+}
+
+impl Drop for NmeaOutRun {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Background writer for NMEA output to a serial port or UDP target.
+fn spawn_nmea_writer(target: &NmeaOutput) -> Result<NmeaOutRun, String> {
+    let (tx, rx) = crossbeam_channel::bounded::<Vec<u8>>(16);
+    let stop = Arc::new(AtomicBool::new(false));
+    let error: Arc<parking_lot::Mutex<Option<String>>> = Arc::default();
+    let (s2, e2) = (stop.clone(), error.clone());
+    let mut sink: Box<dyn FnMut(&[u8]) -> std::io::Result<()> + Send> = match target.clone() {
+        NmeaOutput::Serial { port, baud } => {
+            if port.is_empty() {
+                return Err("choose the output serial port".into());
+            }
+            let mut p = mp_hw::port::open_serial(&port, baud, Duration::from_millis(200)).map_err(|e| format!("{port}: {e}"))?;
+            Box::new(move |b: &[u8]| std::io::Write::write_all(&mut p, b))
+        }
+        NmeaOutput::Udp { host, port } => {
+            let sock = std::net::UdpSocket::bind(("0.0.0.0", 0)).map_err(|e| e.to_string())?;
+            sock.connect((host.as_str(), port)).map_err(|e| format!("{host}:{port}: {e}"))?;
+            Box::new(move |b: &[u8]| sock.send(b).map(|_| ()))
+        }
+    };
+    std::thread::Builder::new()
+        .name("mp:nmea-out".into())
+        .spawn(move || {
+            while !s2.load(Ordering::Relaxed) {
+                match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(b) => *e2.lock() = sink(&b).err().map(|e| e.to_string()),
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(NmeaOutRun { tx, stop, target: target.clone(), sent: 0, error, last: None })
+}
+
+/// NMEA sentences for the vehicle state (None without a position).
+pub fn nmea_burst(st: &mp_core::VehicleState, unix_s: f64) -> Option<String> {
+    mp_core::nmea::NmeaPosition::from_state(st).map(|p| mp_core::nmea::output_burst(&p, unix_s))
+}
+
 /// The tools hook (installed in `HookSet::extra`).
 #[derive(Default)]
 pub struct ToolsHook {
@@ -68,6 +126,9 @@ pub struct ToolsHook {
     geo_data: GeotagData,
     geo_tags: Vec<GeoTag>,
     geo_rx: Option<Receiver<Result<GeotagData, String>>>,
+    // NMEA output
+    nmea_out: Option<NmeaOutRun>,
+    nmea_out_last: NmeaOutStatus,
 }
 
 impl ToolsHook {
@@ -132,6 +193,34 @@ impl ToolsHook {
             self.follow_last.active = false;
             self.follow = None;
             ctx.toast(ToastLevel::Warning, "Follow-Me stopped: GPS source closed");
+        }
+    }
+
+    fn nmea_out_tick(&mut self, ctx: &mut HookContext<'_>) {
+        let Some(run) = &mut self.nmea_out else { return };
+        let now = Instant::now();
+        if run.last.is_some_and(|t| now.duration_since(t) < NMEA_OUT_PERIOD) {
+            return;
+        }
+        run.last = Some(now);
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let Some(burst) = ctx.vehicle.as_ref().and_then(|v| nmea_burst(&v.state(), unix)) else { return };
+        let lines = burst.matches('\n').count() as u64;
+        match run.tx.try_send(burst.into_bytes()) {
+            Ok(()) => run.sent += lines,
+            Err(crossbeam_channel::TrySendError::Full(_)) => {}
+            Err(crossbeam_channel::TrySendError::Disconnected(_)) => {
+                self.nmea_out_last = self.nmea_out_status();
+                self.nmea_out_last.active = false;
+                self.nmea_out = None;
+            }
+        }
+    }
+
+    fn nmea_out_status(&self) -> NmeaOutStatus {
+        match &self.nmea_out {
+            Some(r) => NmeaOutStatus { active: true, target: Some(r.target.clone()), sentences_sent: r.sent, error: r.error.lock().clone() },
+            None => self.nmea_out_last.clone(),
         }
     }
 
@@ -574,6 +663,8 @@ impl BackendHook for ToolsHook {
                 | C::GeotagSetOffset(_)
                 | C::GeotagSetMode(_)
                 | C::GeotagExport(_)
+                | C::NmeaOutStart(_)
+                | C::NmeaOutStop
         )
     }
 
@@ -653,6 +744,26 @@ impl BackendHook for ToolsHook {
                 self.geotag_recompute();
             }
             C::GeotagExport(dest) => self.geotag_export(dest, ctx),
+            C::NmeaOutStart(target) => {
+                self.nmea_out = None;
+                match spawn_nmea_writer(&target) {
+                    Ok(run) => {
+                        self.nmea_out = Some(run);
+                        ctx.result("NMEA output", true, format!("sending to {}", target.describe()));
+                    }
+                    Err(e) => {
+                        self.nmea_out_last = NmeaOutStatus { active: false, target: Some(target), sentences_sent: 0, error: Some(e.clone()) };
+                        ctx.result("NMEA output", false, e);
+                    }
+                }
+            }
+            C::NmeaOutStop => {
+                if self.nmea_out.is_some() {
+                    self.nmea_out_last = self.nmea_out_status();
+                    self.nmea_out_last.active = false;
+                }
+                self.nmea_out = None;
+            }
             _ => {}
         }
     }
@@ -661,12 +772,14 @@ impl BackendHook for ToolsHook {
         self.follow_tick(ctx);
         self.swarm_tick(ctx);
         self.geotag_tick(ctx);
+        self.nmea_out_tick(ctx);
     }
 
     fn fill_snapshot(&self, snap: &mut BackendSnapshot) {
         snap.follow_me = self.follow_status();
         snap.swarm = self.swarm.clone();
         snap.geotag = self.geotag.clone();
+        snap.nmea_out = self.nmea_out_status();
     }
 
     fn on_link_changed(&mut self, connected: bool) {
@@ -678,6 +791,7 @@ impl BackendHook for ToolsHook {
 
     fn shutdown(&mut self) {
         self.follow = None;
+        self.nmea_out = None;
     }
 }
 

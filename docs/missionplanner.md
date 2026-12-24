@@ -157,13 +157,13 @@ pub trait BackendHook: Send {
 
 | page | wiring |
 |---|---|
-| Firmware | Fetches the manifest in the background with `net::Http` (ureq, rustls, 60 s timeout, 64 MiB cap). Options are filtered by the board id from AUTOPILOT_VERSION. `InstallFirmware` runs these steps on a thread: download (or local `.apj`/`.px4`/`.hex` path) → `request_reboot_to_bootloader` → disconnect → wait up to 30 s for a bootloader USB port → `spawn_upload`. `FlashEvent` maps to `install_progress`. |
+| Firmware | Fetches the manifest in the background with `net::Http` (ureq, rustls, 60 s timeout, 64 MiB cap). Options are filtered by the board id from AUTOPILOT_VERSION. `InstallFirmware` runs these steps on a thread: download (or local `.apj`/`.px4`/`.hex` path) → `request_reboot_to_bootloader` → disconnect → find the bootloader port → `spawn_upload`. `FlashEvent` maps to `install_progress`. Port choice (`pick_bootloader_port`): a port whose USB ids say bootloader (`DeviceHint::Bootloader`), else the port with the same USB serial number or name as the rebooted link, else the only port that appeared since the reboot. When several ports qualify, `firmware.port_choices` asks the user, who answers with `FirmwareSelectPort` (waits up to 120 s). |
 | SiK radio | `SikSession` runs on a thread against the serial port last used to Connect; that link is released first. Supports Load (local and remote identity, params with metadata, RSSI), Save (diff-apply, `AT&W`, reboot), ResetDefaults and **firmware upload** (`AT&UPDATE`, then `SikUploader` at 115200 with progress). RADIO_STATUS feeds `rssi` while idle. |
 | Joystick | Devices are scanned on a thread with gilrs. `JoystickWorker` sends RC_OVERRIDE or MANUAL_CONTROL plus button actions. The GUI mapping maps to and from `JoystickConfig`, which persists to `<config>/joystick.json`. |
 | ADS-B | `AdsbTable` is fed from vehicle frames, plus an optional SBS-1 feed (`HwConfig::sbs_address`). CPA threat levels map Advisory to Low and Warning/Danger to High. |
 | Tracker | `TrackerConnect` opens a second link (thread) with its own `Vehicle`. `TrackerForwarder` relays the vehicle's GLOBAL_POSITION_INT. Supports mode, set-home-here, servo test and params. Target pan and tilt come from `TrackerConfig::compute`. |
-| DroneCAN | `CanStartBus(n)` starts `DroneCanMonitor` (MAV_CMD_CAN_FORWARD and CAN_FRAME). The node table becomes `DroneCanStatus`. |
-| Camera | `CameraRegistry` is fed from frames. `HwHook::camera_streams()` exposes VIDEO_STREAM_INFORMATION; there is no GUI slot. |
+| DroneCAN | `CanStartBus(n)` starts `DroneCanMonitor` (MAV_CMD_CAN_FORWARD and CAN_FRAME). The node table becomes `DroneCanStatus`. Node services run on a thread through `ServiceClient`: restart (uavcan.protocol.RestartNode), read the param list, set one param (keeping its DroneCAN type), save and erase (ExecuteOpcode). `CanUpdateFirmware` uses `spawn_firmware_update` (BeginFirmwareUpdate plus a file.Read server), with progress in `update_progress`. |
+| Camera | `CameraRegistry` is fed from frames and fills `snap.camera` (cameras, streams with playback URL, recording state, CAMERA_IMAGE_CAPTURED count). `CameraRefresh` requests CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION. Capture, Record and Trigger send IMAGE_START_CAPTURE, VIDEO_START/STOP_CAPTURE and DO_DIGICAM_CONTROL. |
 
 ### Tools (`tools_hook::ToolsHook`, in `extra`)
 
@@ -172,6 +172,7 @@ pub trait BackendHook: Send {
   - The vehicle table comes from every `Vehicle` on the link.
   - Arm/Disarm all, Set mode all and Takeoff all run on a thread and report each member's result.
   - Leader/follower formation (line abreast, column, vee, ring) sends a `follow_leader_step` every 200 ms. Each follower's slot error is shown.
+- **NMEA output**: `NmeaOutStart` opens a serial port or UDP socket on a writer thread. Every 200 ms the hook sends mp-core's `output_burst` (GGA, RMC, VTG, GLL, HDG) for the selected vehicle. Status shows sentences sent and the last write error.
 - **Geotag**
   - Loading reads CAM/TRIG events and the GPS track from a dataflash log, and photo times from a folder. Photo time is the JPEG EXIF DateTimeOriginal, read as UTC by a built-in parser; it falls back to the file mtime.
   - Matching modes: sequential, by time (±2 s) or by GPS track with an offset. EstimateOffset uses the median.
@@ -201,9 +202,7 @@ pub trait BackendHook: Send {
 ## Gaps
 
 - **Not checked against real devices.** Real hardware has not been exercised: boards in the bootloader, SiK radios, gamepads, SBS receivers, trackers, DroneCAN buses and cameras were only tested against mp-hw fakes or by building.
-- DroneCAN: node restart, node params and node firmware update return a failed `CommandResult`. mp-hw has the services, but they are not wired here yet.
-- Camera streams have no snapshot or GUI slot; they are only available via `HwHook::camera_streams()`.
 - Geotag writes `location.txt` only; it does not write EXIF GPS tags back into the JPEGs. EXIF times are read as UTC, and the offset absorbs any camera timezone.
-- NMEA output (vehicle position to other apps) is not wired. Follow-Me input is.
-- Firmware install picks the first port that opens during the bootloader wait. When several USB serial devices are attached, unplug the others or connect over that board's port first so it is preferred.
+- DroneCAN node services and node firmware update are only checked by building and by their no-link refusals; no fake DroneCAN node exists to test against.
+- The camera page does not play video; it lists stream URIs to copy into a player.
 - The firmware manifest (about 1 MB gz) is fetched once per run, 2 s after start-up.

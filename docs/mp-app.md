@@ -61,7 +61,7 @@ them `PartialEq`). None of them refer to MAVLink types, so the adapter does the 
 | `checklist` | GNSS-denied pre-arm checks (`CheckState` + detail + fix hint) |
 | `wizard` | setup-wizard steps with findings and `SuggestedFix{id, description, params}` |
 | `calibration` | accel (6-position), compass (per compass progress/fitness/offsets), radio min/max, ESC/level/motor-test messages |
-| `firmware` | board, installed version, available builds, install progress |
+| `firmware` | board, installed version, available builds, install progress, `port_choices` (non-empty while the installer asks which new serial port is the bootloader; answer with `FirmwareSelectPort`) |
 | `sim` | `mp-sim` status: running, vehicle, scenario, speed, sim time, active injections |
 | `tlog` | recording/playback status |
 | `scripts` | Lua scripts on the vehicle |
@@ -77,6 +77,8 @@ them `PartialEq`). None of them refer to MAVLink types, so the adapter does the 
 | `swarm: SwarmStatus` | `mp-core::swarm`: `SwarmVehicle` per sysid (position, alt, mode, armed, battery, GPS, `slot_error_m` for followers), `leader`, `formation` (`Formation::offsets(n, spacing)` = same layout as `swarm::formation_offsets`), `spacing_m`, `following` |
 | `geotag: GeotagStatus` | `mp-core::geotag`: picked log/folder, CAM event and photo counts, `offset_s` and the last `estimated_offset_s`, `GeotagMatch` mode (CAM sequence / CAM by time / GPS track), `GeotagRow`s (file, photo time, matched, lat/lon/alt, yaw/pitch/roll), busy, exported path. `location_txt(rows)` gives MP's location.txt |
 | `quick: QuickDerived` | `mp-core::quick::QuickTracker`: dist to home/WP, time in air, distance travelled, mAh used, mAh/km, range left, battery time left (Options until there is enough data). `QuickDerived::estimates` is the pure formula |
+| `camera: CameraStatus` | `mp-hw::camera::CameraRegistry`: `CameraDevice`s (CAMERA_INFORMATION: vendor, model, firmware, resolution, photo/video capability), `CameraStream`s (VIDEO_STREAM_INFORMATION: name, URI, `playback_url`, type, encoding, resolution, fps, bitrate, HFOV, running, thermal), `recording`, `images_captured` (CAMERA_IMAGE_CAPTURED count) |
+| `nmea_out: NmeaOutStatus` | NMEA output writer: `active`, `target` (`NmeaOutput::Serial{port, baud}` / `Udp{host, port}`), sentences sent, `error` |
 | `terrain: TerrainServerStatus` | `mp-core::terrain::TerrainServer`: enabled, requests served, grid blocks sent, requests dropped while busy, TERRAIN_CHECKs, last request position, source, tiles cached |
 
 ## Commands (`Command`)
@@ -123,12 +125,14 @@ Tools: `InspectorPause(bool)`, `InspectorClear`; `FollowMeStart(FollowMeConfig)`
 formation on the leader), `SwarmArmAll(bool)`, `SwarmSetModeAll(mode)`, `SwarmTakeoffAll(alt)`;
 `GeotagLoad{log, folder}`, `GeotagEstimateOffset`, `GeotagSetOffset(s)`,
 `GeotagSetMode(GeotagMatch)`, `GeotagExport(path)` (write location.txt);
-`TerrainServerEnable(bool)`.
+`TerrainServerEnable(bool)`; `NmeaOutStart(NmeaOutput)` (vehicle position as GGA/RMC/VTG/GLL/HDG at 5 Hz), `NmeaOutStop`.
+
+Camera: `CameraRefresh` (MAV_CMD_REQUEST_MESSAGE for CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION), `CameraCapture` (IMAGE_START_CAPTURE, one shot), `CameraRecord(bool)` (VIDEO_START/STOP_CAPTURE), `CameraTrigger` (DO_DIGICAM_CONTROL).
 
 Peripherals (mp-hw): `JoystickRefresh`, `JoystickSelect(Option<id>)`, `JoystickEnable(bool)`,
 `JoystickSetMapping`; `SikLoad`, `SikSave{local, remote}`, `SikResetDefaults`,
 `SikUploadFirmware(path)`; `CanStartBus(bus)`, `CanRefreshNodes`, `CanRestartNode`,
-`CanReadNodeParams`, `CanSetNodeParam{node, name, value}`, `CanUpdateFirmware{node, path}`;
+`CanReadNodeParams`, `CanSetNodeParam{node, name, value}`, `CanSaveNodeParams(node)`, `CanEraseNodeParams(node)`, `CanUpdateFirmware{node, path}`; `FirmwareSelectPort(port)`;
 `TrackerConnect(ConnectionKind)`, `TrackerDisconnect`, `TrackerSetMode`, `TrackerSetHomeHere`,
 `TrackerServoTest{yaw_pwm, pitch_pwm}`, `TrackerSetParam`.
 
@@ -195,7 +199,7 @@ headless tests drive it.
   rate, start/stop), Swarm / Formation (vehicle table with leader radio, formation + spacing,
   arm/disarm/mode/takeoff all, hold formation, top-down preview), Geotag Images (log + photo
   folder, match mode, clock offset + estimate, preview table, export location.txt) and Terrain
-  Server (enable, counters). The DATA Quick tab picker also offers the `QuickDerived` values,
+  Server (enable, counters), Camera / Video (camera and stream tables, copy stream URI, capture, record, shutter trigger) and NMEA Output (UDP host/port or serial port/baud, start/stop, counters). The firmware page shows a port picker when `port_choices` is set, and the DroneCAN node parameter view has Refresh, Save to node and Reset to defaults. The DATA Quick tab picker also offers the `QuickDerived` values,
   and the Scripts tab has Upload…, Restart scripting and Delete.
 * Pure logic with unit tests: `frames.rs` (motor layouts), `speech.rs`, `mission.rs` (editor with undo/redo, stats, WPL 110 / .plan /
   KML / .poly, survey grid, fence normalisation), `mavcmd.rs` (the embedded `mavcmd.xml` parameter

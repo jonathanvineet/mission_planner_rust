@@ -920,6 +920,9 @@ pub struct FirmwareStatus {
     pub available: Vec<FirmwareOption>,
     /// Some((fraction, message)) while an install runs.
     pub install_progress: Option<(f32, String)>,
+    /// Non-empty while an install waits for the user to pick the bootloader port (send
+    /// [`Command::FirmwareSelectPort`]).
+    pub port_choices: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1072,6 +1075,8 @@ pub struct BackendSnapshot {
     pub geotag: GeotagStatus,
     pub quick: QuickDerived,
     pub terrain: TerrainServerStatus,
+    pub camera: CameraStatus,
+    pub nmea_out: NmeaOutStatus,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1209,6 +1214,10 @@ pub enum Command {
         node: u8,
         path: String,
     },
+    /// uavcan.protocol.param.ExecuteOpcode SAVE (persist the node's parameters).
+    CanSaveNodeParams(u8),
+    /// ExecuteOpcode ERASE (factory defaults after the node restarts).
+    CanEraseNodeParams(u8),
     // antenna tracker
     TrackerConnect(ConnectionKind),
     TrackerDisconnect,
@@ -1261,6 +1270,22 @@ pub enum Command {
     GeotagExport(String),
     // terrain server
     TerrainServerEnable(bool),
+    // firmware install
+    /// Answer to [`FirmwareStatus::port_choices`]: flash through this port.
+    FirmwareSelectPort(String),
+    // camera
+    /// Request CAMERA_INFORMATION and VIDEO_STREAM_INFORMATION from the vehicle's cameras.
+    CameraRefresh,
+    /// Take one picture (MAV_CMD_IMAGE_START_CAPTURE, single shot).
+    CameraCapture,
+    /// Start / stop video recording (MAV_CMD_VIDEO_START_CAPTURE / STOP_CAPTURE).
+    CameraRecord(bool),
+    /// Trigger the camera through the shutter servo / relay (MAV_CMD_DO_DIGICAM_CONTROL).
+    CameraTrigger,
+    // NMEA output
+    /// Send the vehicle position as NMEA (GGA/RMC/VTG/GLL/HDG) to a serial port or UDP target.
+    NmeaOutStart(NmeaOutput),
+    NmeaOutStop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1772,6 +1797,81 @@ pub struct GeotagStatus {
 }
 
 /// `location.txt` in Mission Planner's format: `name lat lon alt yaw pitch roll` per matched photo.
+/// One camera announced with CAMERA_INFORMATION.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CameraDevice {
+    pub sysid: u8,
+    pub compid: u8,
+    pub vendor: String,
+    pub model: String,
+    pub firmware: String,
+    pub resolution: (u16, u16),
+    pub can_capture_image: bool,
+    pub can_capture_video: bool,
+}
+
+/// One video stream announced with VIDEO_STREAM_INFORMATION.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CameraStream {
+    pub sysid: u8,
+    pub compid: u8,
+    pub stream_id: u8,
+    pub name: String,
+    /// RTSP / RTP / MPEG-TS URI as reported by the camera.
+    pub uri: String,
+    /// URL a video player can open (e.g. `udp://@:5600` for plain RTP), if known.
+    pub playback_url: Option<String>,
+    pub kind: String,
+    pub encoding: String,
+    pub resolution: (u16, u16),
+    pub framerate: f32,
+    pub bitrate_bps: u32,
+    pub hfov_deg: u16,
+    pub running: bool,
+    pub thermal: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CameraStatus {
+    pub cameras: Vec<CameraDevice>,
+    pub streams: Vec<CameraStream>,
+    pub recording: bool,
+    pub images_captured: u32,
+}
+
+/// Where NMEA output goes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NmeaOutput {
+    Serial { port: String, baud: u32 },
+    Udp { host: String, port: u16 },
+}
+
+impl Default for NmeaOutput {
+    fn default() -> Self {
+        NmeaOutput::Udp {
+            host: "127.0.0.1".into(),
+            port: 10110,
+        }
+    }
+}
+
+impl NmeaOutput {
+    pub fn describe(&self) -> String {
+        match self {
+            NmeaOutput::Serial { port, baud } => format!("{port} @ {baud}"),
+            NmeaOutput::Udp { host, port } => format!("UDP {host}:{port}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NmeaOutStatus {
+    pub active: bool,
+    pub target: Option<NmeaOutput>,
+    pub sentences_sent: u64,
+    pub error: Option<String>,
+}
+
 pub fn location_txt(rows: &[GeotagRow]) -> String {
     let mut s = String::from("#name latitude/Y longitude/X height/Z yaw pitch roll\n");
     for r in rows.iter().filter(|r| r.matched) {

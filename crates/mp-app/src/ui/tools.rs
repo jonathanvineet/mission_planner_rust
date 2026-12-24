@@ -5,7 +5,7 @@
 
 use super::common::{self, BAD, FilePurpose, FileResult, INFO, MP_GREEN, MUTED, OK, WARN};
 use crate::app::{BAUDS, MpApp};
-use crate::backend::{Command, FollowMeConfig, Formation, GeotagMatch, NmeaSource};
+use crate::backend::{Command, FollowMeConfig, Formation, GeotagMatch, NmeaOutput, NmeaSource};
 use crate::units::Quantity;
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2, vec2};
 
@@ -17,15 +17,19 @@ pub enum ToolsPage {
     Swarm,
     Geotag,
     Terrain,
+    Camera,
+    NmeaOut,
 }
 
 impl ToolsPage {
-    pub const ALL: [ToolsPage; 5] = [
+    pub const ALL: [ToolsPage; 7] = [
         ToolsPage::Inspector,
         ToolsPage::FollowMe,
         ToolsPage::Swarm,
         ToolsPage::Geotag,
         ToolsPage::Terrain,
+        ToolsPage::Camera,
+        ToolsPage::NmeaOut,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -34,6 +38,8 @@ impl ToolsPage {
             ToolsPage::Swarm => "Swarm / Formation",
             ToolsPage::Geotag => "Geotag Images",
             ToolsPage::Terrain => "Terrain Server",
+            ToolsPage::Camera => "Camera / Video",
+            ToolsPage::NmeaOut => "NMEA Output",
         }
     }
 }
@@ -54,6 +60,8 @@ pub struct ToolsState {
     pub geotag_log: String,
     pub geotag_folder: String,
     pub geotag_offset: f64,
+    pub nmea_out: NmeaOutput,
+    pub nmea_out_serial: bool,
 }
 
 impl Default for ToolsState {
@@ -72,6 +80,8 @@ impl Default for ToolsState {
             geotag_log: String::new(),
             geotag_folder: String::new(),
             geotag_offset: 0.0,
+            nmea_out: NmeaOutput::default(),
+            nmea_out_serial: false,
         }
     }
 }
@@ -138,6 +148,8 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                 ToolsPage::Swarm => swarm(ui, app),
                 ToolsPage::Geotag => geotag(ui, app),
                 ToolsPage::Terrain => terrain(ui, app),
+                ToolsPage::Camera => camera(ui, app),
+                ToolsPage::NmeaOut => nmea_out(ui, app),
             });
     });
 }
@@ -745,6 +757,193 @@ fn terrain(ui: &mut Ui, app: &mut MpApp) {
         });
 }
 
+// ---------------------------------------------------------------------------------------------
+
+fn camera(ui: &mut Ui, app: &mut MpApp) {
+    common::section(ui, "Camera / Video");
+    ui.label(
+        RichText::new(
+            "MAVLink cameras (CAMERA_INFORMATION) and their video streams. Open a stream URI in a \
+             video player (VLC, GStreamer, QGroundControl).",
+        )
+        .color(MUTED),
+    );
+    not_connected(ui, app);
+    let st = app.snap.camera.clone();
+    ui.horizontal(|ui| {
+        if ui.button("Refresh cameras").clicked() {
+            app.send(Command::CameraRefresh);
+        }
+        if ui.button("📷 Capture").clicked() {
+            app.send(Command::CameraCapture);
+        }
+        if ui
+            .button("Trigger shutter")
+            .on_hover_text("DO_DIGICAM_CONTROL (servo/relay triggered cameras)")
+            .clicked()
+        {
+            app.send(Command::CameraTrigger);
+        }
+        let rec = if st.recording {
+            "⏹ Stop recording"
+        } else {
+            "⏺ Record"
+        };
+        if ui.button(rec).clicked() {
+            app.send(Command::CameraRecord(!st.recording));
+        }
+        ui.label(RichText::new(format!("{} images", st.images_captured)).color(MUTED));
+    });
+    if st.cameras.is_empty() {
+        ui.label(RichText::new("No MAVLink camera has announced itself yet").color(MUTED));
+    } else {
+        egui::Grid::new("cameras")
+            .num_columns(5)
+            .striped(true)
+            .show(ui, |ui| {
+                for h in ["ID", "Vendor / model", "Firmware", "Resolution", "Modes"] {
+                    ui.label(RichText::new(h).strong());
+                }
+                ui.end_row();
+                for c in &st.cameras {
+                    ui.label(format!("{}/{}", c.sysid, c.compid));
+                    ui.label(format!("{} {}", c.vendor, c.model));
+                    ui.label(&c.firmware);
+                    ui.label(format!("{}×{}", c.resolution.0, c.resolution.1));
+                    let mut m = Vec::new();
+                    if c.can_capture_image {
+                        m.push("photo");
+                    }
+                    if c.can_capture_video {
+                        m.push("video");
+                    }
+                    ui.label(m.join(", "));
+                    ui.end_row();
+                }
+            });
+    }
+    common::section(ui, "Video streams");
+    if st.streams.is_empty() {
+        ui.label(RichText::new("No video streams reported").color(MUTED));
+        return;
+    }
+    egui::Grid::new("camera_streams")
+        .num_columns(6)
+        .striped(true)
+        .show(ui, |ui| {
+            for h in ["Stream", "Type", "Format", "URI", "", "State"] {
+                ui.label(RichText::new(h).strong());
+            }
+            ui.end_row();
+            for s in &st.streams {
+                ui.label(format!("{} #{}", s.name, s.stream_id));
+                ui.label(if s.thermal {
+                    format!("{} (thermal)", s.kind)
+                } else {
+                    s.kind.clone()
+                });
+                ui.label(format!(
+                    "{} {}×{} {:.0} fps",
+                    s.encoding, s.resolution.0, s.resolution.1, s.framerate
+                ));
+                let url = s.playback_url.clone().unwrap_or_else(|| s.uri.clone());
+                ui.label(RichText::new(&url).monospace());
+                if ui.small_button("Copy").clicked() {
+                    ui.ctx().copy_text(url);
+                }
+                ui.label(if s.running {
+                    RichText::new("streaming").color(OK)
+                } else {
+                    RichText::new("stopped").color(MUTED)
+                });
+                ui.end_row();
+            }
+        });
+}
+
+fn nmea_out(ui: &mut Ui, app: &mut MpApp) {
+    common::section(ui, "NMEA Output");
+    ui.label(
+        RichText::new(
+            "Sends the vehicle position as NMEA (GGA, RMC, VTG, GLL, HDG) at 5 Hz, for chart \
+             plotters, trackers or other apps.",
+        )
+        .color(MUTED),
+    );
+    not_connected(ui, app);
+    let st = app.snap.nmea_out.clone();
+    let ports = app.snap.serial_ports.clone();
+    let t = &mut app.tools;
+    ui.add_enabled_ui(!st.active, |ui| {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut t.nmea_out_serial, false, "UDP");
+            ui.radio_value(&mut t.nmea_out_serial, true, "Serial");
+        });
+        match (&mut t.nmea_out, t.nmea_out_serial) {
+            (NmeaOutput::Udp { host, port }, false) => {
+                ui.horizontal(|ui| {
+                    ui.label("Host");
+                    ui.add(egui::TextEdit::singleline(host).desired_width(140.0));
+                    ui.label("Port");
+                    ui.add(egui::DragValue::new(port).range(1..=65535));
+                });
+            }
+            (NmeaOutput::Serial { port, baud }, true) => {
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("nmea_out_port")
+                        .selected_text(if port.is_empty() {
+                            "port".to_owned()
+                        } else {
+                            port.clone()
+                        })
+                        .show_ui(ui, |ui| {
+                            for p in &ports {
+                                ui.selectable_value(
+                                    port,
+                                    p.name.clone(),
+                                    format!("{}  {}", p.name, p.description),
+                                );
+                            }
+                        });
+                    egui::ComboBox::from_id_salt("nmea_out_baud")
+                        .selected_text(baud.to_string())
+                        .show_ui(ui, |ui| {
+                            for b in BAUDS.iter().filter(|b| **b > 0) {
+                                ui.selectable_value(baud, *b, b.to_string());
+                            }
+                        });
+                });
+            }
+            (target, serial) => {
+                *target = if serial {
+                    NmeaOutput::Serial {
+                        port: String::new(),
+                        baud: 4800,
+                    }
+                } else {
+                    NmeaOutput::default()
+                };
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if st.active {
+            if ui.button("⏹ Stop").clicked() {
+                app.send(Command::NmeaOutStop);
+            }
+            let to = st.target.as_ref().map(|t| t.describe()).unwrap_or_default();
+            common::badge(ui, &format!("sending to {to}"), OK);
+        } else if ui.button("▶ Start").clicked() {
+            let target = app.tools.nmea_out.clone();
+            app.send(Command::NmeaOutStart(target));
+        }
+        ui.label(RichText::new(format!("{} sentences", st.sentences_sent)).color(MUTED));
+    });
+    if let Some(e) = &st.error {
+        ui.label(RichText::new(e).color(BAD));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +957,6 @@ mod tests {
         ));
         t.follow_udp = true;
         assert_eq!(t.follow_config().source, NmeaSource::Udp { port: 10110 });
-        assert_eq!(ToolsPage::ALL.len(), 5);
+        assert_eq!(ToolsPage::ALL.len(), 7);
     }
 }

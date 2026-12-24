@@ -60,6 +60,8 @@ pub(super) struct DemoTools {
     last_pos: Option<(f64, f64)>,
     pub terrain: TerrainServerStatus,
     terrain_next: f64,
+    pub camera: CameraStatus,
+    pub nmea_out: NmeaOutStatus,
 }
 
 impl DemoTools {
@@ -87,6 +89,8 @@ impl DemoTools {
                 ..Default::default()
             },
             terrain_next: 0.0,
+            camera: CameraStatus::default(),
+            nmea_out: NmeaOutStatus::default(),
         }
     }
 
@@ -250,6 +254,69 @@ impl DemoTools {
             }
             Command::TerrainServerEnable(on) => {
                 self.terrain.enabled = *on;
+                vec![]
+            }
+            Command::CameraRefresh => {
+                if !connected {
+                    return Some(result("Camera", false, "not connected".into()));
+                }
+                self.camera.cameras = vec![CameraDevice {
+                    sysid: 1,
+                    compid: 100,
+                    vendor: "Demo".into(),
+                    model: "Gimbal cam".into(),
+                    firmware: "1.0.0".into(),
+                    resolution: (1920, 1080),
+                    can_capture_image: true,
+                    can_capture_video: true,
+                }];
+                self.camera.streams = vec![CameraStream {
+                    sysid: 1,
+                    compid: 100,
+                    stream_id: 1,
+                    name: "Main".into(),
+                    uri: "rtsp://192.168.144.25:8554/main.264".into(),
+                    playback_url: Some("rtsp://192.168.144.25:8554/main.264".into()),
+                    kind: "RTSP".into(),
+                    encoding: "H264".into(),
+                    resolution: (1920, 1080),
+                    framerate: 30.0,
+                    bitrate_bps: 4_000_000,
+                    hfov_deg: 80,
+                    running: true,
+                    thermal: false,
+                }];
+                vec![]
+            }
+            Command::CameraCapture | Command::CameraTrigger => {
+                self.camera.images_captured += 1;
+                result(
+                    "Camera capture",
+                    connected,
+                    if connected {
+                        "image captured".into()
+                    } else {
+                        "not connected".into()
+                    },
+                )
+            }
+            Command::CameraRecord(on) => {
+                self.camera.recording = *on && connected;
+                vec![]
+            }
+            Command::NmeaOutStart(target) => {
+                self.nmea_out = NmeaOutStatus {
+                    active: true,
+                    target: Some(target.clone()),
+                    ..Default::default()
+                };
+                toast(
+                    ToastLevel::Info,
+                    format!("NMEA output to {}", target.describe()),
+                )
+            }
+            Command::NmeaOutStop => {
+                self.nmea_out.active = false;
                 vec![]
             }
             _ => return None,

@@ -299,6 +299,23 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
                 .animate(true),
         );
     }
+    if !fw.port_choices.is_empty() {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Several serial ports appeared — which one is the board's bootloader?",
+                )
+                .color(WARN),
+            );
+            ui.horizontal_wrapped(|ui| {
+                for p in &fw.port_choices {
+                    if ui.button(p).clicked() {
+                        app.send(Command::FirmwareSelectPort(p.clone()));
+                    }
+                }
+            });
+        });
+    }
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         for opt in fw.available.clone() {

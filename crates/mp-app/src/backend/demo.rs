@@ -2356,6 +2356,7 @@ impl DemoCore {
                 },
             ],
             install_progress: None,
+            port_choices: Vec::new(),
         };
         if let FirmwareJob::Running { started, total } = self.firmware {
             let f = ((self.t - started) / total).clamp(0.0, 1.0) as f32;
@@ -2457,6 +2458,8 @@ impl DemoCore {
             geotag: self.tools.geotag.clone(),
             quick: self.tools.quick,
             terrain: self.tools.terrain.clone(),
+            camera: self.tools.camera.clone(),
+            nmea_out: self.tools.nmea_out.clone(),
         }
     }
 }

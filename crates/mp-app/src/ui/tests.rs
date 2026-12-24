@@ -705,6 +705,47 @@ fn tools_pages_flow() {
 }
 
 #[test]
+fn camera_nmea_out_and_firmware_port_prompt() {
+    let mut h = Harness::connected();
+    h.app.tab = Tab::Tools;
+    h.app.tools.page = super::tools::ToolsPage::Camera;
+    h.frames(2);
+    h.app.send(Command::CameraRefresh);
+    h.advance(0.3);
+    assert_eq!(h.app.snap.camera.streams.len(), 1);
+    h.app.send(Command::CameraCapture);
+    h.app.send(Command::CameraRecord(true));
+    h.advance(0.3);
+    assert!(h.app.snap.camera.recording && h.app.snap.camera.images_captured == 1);
+    h.frames(2);
+    h.app.tools.page = super::tools::ToolsPage::NmeaOut;
+    h.frames(2);
+    h.app.tools.nmea_out_serial = true;
+    h.frames(2);
+    assert!(matches!(
+        h.app.tools.nmea_out,
+        crate::backend::NmeaOutput::Serial { .. }
+    ));
+    h.app.tools.nmea_out_serial = false;
+    h.frames(2);
+    h.app
+        .send(Command::NmeaOutStart(h.app.tools.nmea_out.clone()));
+    h.advance(0.3);
+    assert!(h.app.snap.nmea_out.active);
+    h.frames(2);
+    h.app.send(Command::NmeaOutStop);
+    h.advance(0.3);
+    assert!(!h.app.snap.nmea_out.active);
+    // DroneCAN save/erase
+    h.app.tab = Tab::Setup;
+    h.app.setup.page = setup::SetupPage::DroneCan;
+    h.app.send(Command::CanSaveNodeParams(10));
+    h.app.send(Command::CanEraseNodeParams(10));
+    h.advance(0.3);
+    h.frames(2);
+}
+
+#[test]
 fn quick_derived_values_and_script_commands() {
     let mut h = Harness::connected();
     h.advance(20.0);

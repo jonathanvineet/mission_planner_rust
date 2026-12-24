@@ -341,5 +341,19 @@ fn tools_swarm_against_fake_autopilot() {
     b.send(Command::SwarmSetLeader(1));
     b.send(Command::SwarmFollow(true));
     assert!(b.wait_snapshot(T, |s| s.swarm.following && s.swarm.leader == Some(1)));
+    // NMEA output to a local UDP listener
+    let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let port = sock.local_addr().unwrap().port();
+    b.send(Command::NmeaOutStart(mp_app::backend::NmeaOutput::Udp { host: "127.0.0.1".into(), port }));
+    let (ok, text) = result_for(&b, "NMEA output");
+    assert!(ok, "{text}");
+    let mut buf = [0u8; 2048];
+    let (n, _) = sock.recv_from(&mut buf).unwrap();
+    let got = String::from_utf8_lossy(&buf[..n]).to_string();
+    assert!(got.contains("$GPGGA") && got.contains("$GPRMC"), "{got}");
+    assert!(b.wait_snapshot(T, |s| s.nmea_out.active && s.nmea_out.sentences_sent > 0));
+    b.send(Command::NmeaOutStop);
+    assert!(b.wait_snapshot(T, |s| !s.nmea_out.active));
     drop(fake);
 }
