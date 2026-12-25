@@ -3,6 +3,7 @@
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, grade_color};
 use crate::app::{MpApp, Tab};
 use crate::backend::{Command, Injection, SCENARIOS, VehicleType};
+use crate::i18n::tr;
 use egui::{RichText, Ui};
 
 pub struct SimState {
@@ -22,30 +23,30 @@ impl Default for SimState {
 pub fn show(ui: &mut Ui, app: &mut MpApp) {
     let st = app.snap.sim.clone();
     egui::ScrollArea::vertical().show(ui, |ui| {
-        common::section(ui, "Simulator");
+        common::section(ui, tr("Simulator"));
         ui.horizontal_wrapped(|ui| {
-            ui.label("Vehicle");
+            ui.label(tr("Vehicle"));
             egui::ComboBox::from_id_salt("sim_vehicle").selected_text(app.sim.vehicle.label()).show_ui(ui, |ui| {
                 for v in VehicleType::ALL {
                     ui.selectable_value(&mut app.sim.vehicle, v, v.label());
                 }
             });
             if st.running {
-                if ui.button(RichText::new("⏹ Stop simulator").color(BAD)).clicked() {
+                if ui.button(RichText::new(tr("⏹ Stop simulator")).color(BAD)).clicked() {
                     app.send(Command::SimStop);
                 }
-            } else if common::action_button(ui, "▶ Start simulator").clicked() {
+            } else if common::action_button(ui, tr("▶ Start simulator")).clicked() {
                 app.send(Command::SimStart(app.sim.vehicle));
             }
             ui.separator();
-            ui.label("Speed");
+            ui.label(tr("Speed"));
             let r = ui.add(egui::Slider::new(&mut app.sim.speed, 0.1..=10.0).logarithmic(true).suffix("×"));
             if r.drag_stopped() || r.lost_focus() {
                 app.send(Command::SimSpeed(app.sim.speed));
             }
         });
         ui.horizontal(|ui| {
-            let (t, c) = if st.running { ("running", OK) } else { ("stopped", MUTED) };
+            let (t, c) = if st.running { (tr("running"), OK) } else { (tr("stopped"), MUTED) };
             ui.label(RichText::new(format!("● {t}")).color(c).strong());
             if st.running {
                 ui.label(format!("{}  sim time {}  speed {:.1}×", st.vehicle_type.label(), crate::units::format_duration(st.sim_time_s), st.speed));
@@ -54,9 +55,9 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                 ui.label(RichText::new(format!("scenario: {s}")).color(MP_GREEN));
             }
         });
-        ui.label(RichText::new("The simulator speaks MAVLink over UDP 14550 / TCP 5760, so external GCSs (or real Mission Planner) can connect too.").color(MUTED));
+        ui.label(RichText::new(tr("The simulator speaks MAVLink over UDP 14550 / TCP 5760, so external GCSs (or real Mission Planner) can connect too.")).color(MUTED));
 
-        common::section(ui, "GNSS-denied scenarios");
+        common::section(ui, tr("GNSS-denied scenarios"));
         for (name, desc) in SCENARIOS {
             egui::Frame::new().fill(common::DARKER).corner_radius(6.0).inner_margin(8.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -66,7 +67,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                         ui.label(RichText::new(name).strong().monospace().color(if active { MP_GREEN } else { egui::Color32::WHITE }));
                         ui.label(RichText::new(desc).color(egui::Color32::LIGHT_GRAY));
                     });
-                    if common::action_button(ui, if active { "Restart" } else { "Run" }).clicked() {
+                    if common::action_button(ui, if active { tr("Restart") } else { tr("Run") }).clicked() {
                         if !st.running {
                             app.send(Command::SimStart(app.sim.vehicle));
                         }
@@ -77,7 +78,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
             ui.add_space(4.0);
         }
 
-        common::section(ui, "Live injection");
+        common::section(ui, tr("Live injection"));
         ui.horizontal_wrapped(|ui| {
             for inj in [Injection::JamGps, Injection::SpoofGps, Injection::VioLoss, Injection::Wind, Injection::ClearAll] {
                 let b = egui::Button::new(RichText::new(inj.label()).strong()).min_size(egui::vec2(150.0, 32.0));
@@ -90,27 +91,27 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
             ui.label(format!("Active: {}", st.active_injections.join(", ")));
         }
 
-        common::section(ui, "Effect on navigation (live)");
+        common::section(ui, tr("Effect on navigation (live)"));
         let v = &app.snap.vehicle;
         let g = &app.snap.gnss;
         egui::Grid::new("sim_live").num_columns(2).show(ui, |ui| {
             ui.label("GPS");
             ui.label(RichText::new(format!("{} — {} sats, HDOP {:.1}", v.gps[0].fix_label(), v.gps[0].satellites, v.gps[0].hdop)).color(grade_color(g.gnss_level)));
             ui.end_row();
-            ui.label("Active source set");
+            ui.label(tr("Active source set"));
             ui.label(format!("{} — {}", g.active_set, g.source_sets.get((g.active_set.clamp(1, 3) - 1) as usize).map(|s| s.describe()).unwrap_or_default()));
             ui.end_row();
-            ui.label("Estimator");
+            ui.label(tr("Estimator"));
             ui.label(RichText::new(g.estimator_grade.label()).color(grade_color(g.estimator_grade)).strong());
             ui.end_row();
             ui.label("VIO");
             ui.label(format!("{} quality {:.0}%, drift {}", if g.vio.tracking { "tracking" } else { "LOST" }, g.vio.quality_pct, app.settings.units.dist(g.vio.drift_m as f64)));
             ui.end_row();
-            ui.label("Fallback");
+            ui.label(tr("Fallback"));
             ui.label(&g.fallback_state);
             ui.end_row();
         });
-        if ui.button("Open GNSS-DENIED view →").clicked() {
+        if ui.button(tr("Open GNSS-DENIED view →")).clicked() {
             app.tab = Tab::GnssDenied;
         }
     });

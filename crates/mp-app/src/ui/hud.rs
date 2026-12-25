@@ -2,6 +2,7 @@
 
 use super::common::{BAD, OK, WARN};
 use crate::backend::VehicleSnapshot;
+use crate::i18n::tr;
 use crate::units::{Units, wrap_360};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
@@ -307,9 +308,9 @@ pub fn show(ui: &mut Ui, v: &VehicleSnapshot, units: &Units, badges: bool, now_s
     // --- bottom info
     let big_font = FontId::proportional(16.0);
     let (armed_txt, armed_col) = if v.armed {
-        ("ARMED", BAD)
+        (tr("ARMED"), BAD)
     } else {
-        ("DISARMED", OK)
+        (tr("DISARMED"), OK)
     };
     painter.text(
         pos2(c.x, rect.bottom() - 52.0),
@@ -419,7 +420,7 @@ pub fn show(ui: &mut Ui, v: &VehicleSnapshot, units: &Units, badges: bool, now_s
             painter.text(
                 pos2(c.x, c.y + rect.height() * 0.22),
                 Align2::CENTER_CENTER,
-                "PREARM CHECKS FAILING",
+                tr("PREARM CHECKS FAILING"),
                 big_font.clone(),
                 BAD,
             );
@@ -445,7 +446,7 @@ pub fn show(ui: &mut Ui, v: &VehicleSnapshot, units: &Units, badges: bool, now_s
         painter.text(
             c,
             Align2::CENTER_CENTER,
-            "NO VEHICLE",
+            tr("NO VEHICLE"),
             FontId::proportional(24.0),
             Color32::from_gray(220),
         );

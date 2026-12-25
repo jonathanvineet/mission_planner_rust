@@ -2,6 +2,7 @@
 
 use super::common::{DARKER, MP_GREEN, MP_GREEN_DARK, MUTED};
 use crate::frames::{FrameLayout, MotorRole, Rotation};
+use crate::i18n::tr;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 pub const CW_COLOR: Color32 = Color32::from_rgb(0x50, 0x9A, 0xE6);
@@ -203,7 +204,7 @@ pub fn legend(ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("● CCW").color(CCW_COLOR));
         ui.label(egui::RichText::new("● CW").color(CW_COLOR));
-        ui.label(egui::RichText::new("Number = output, letter = test order").color(MUTED));
+        ui.label(egui::RichText::new(tr("Number = output, letter = test order")).color(MUTED));
     });
 }
 

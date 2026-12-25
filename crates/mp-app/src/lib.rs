@@ -8,6 +8,7 @@ pub mod backend;
 pub mod frames;
 pub mod geo;
 pub mod gnss_logic;
+pub mod i18n;
 pub mod icon;
 pub mod mavcmd;
 pub mod mission;

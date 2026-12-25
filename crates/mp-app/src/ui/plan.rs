@@ -5,6 +5,7 @@ use super::common::{self, BAD, FilePurpose, FileResult, MP_GREEN, MUTED, OK, WAR
 use super::map;
 use crate::app::MpApp;
 use crate::backend::{Command, GeoPoint, MissionKind, MissionRow};
+use crate::i18n::tr;
 use crate::mavcmd::{self, CmdFamily};
 use crate::mission::{self, MissionEditor, SurveyPlan};
 use crate::settings::Settings;
@@ -28,7 +29,7 @@ pub fn frame_label(f: u8) -> &'static str {
         .iter()
         .find(|(v, _)| *v == f)
         .map(|(_, l)| *l)
-        .unwrap_or("Other")
+        .unwrap_or(tr("Other"))
 }
 
 pub struct PlanState {
@@ -230,7 +231,7 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
         for k in [MissionKind::Mission, MissionKind::Fence, MissionKind::Rally] {
             if ui
-                .selectable_label(app.plan.kind == k, RichText::new(k.label()).strong())
+                .selectable_label(app.plan.kind == k, RichText::new(tr(k.label())).strong())
                 .clicked()
             {
                 app.plan.kind = k;
@@ -238,48 +239,48 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
             }
         }
         ui.separator();
-        ui.label("Click:");
-        ui.selectable_value(&mut app.plan.draw, DrawMode::Add, "Add item");
-        ui.selectable_value(&mut app.plan.draw, DrawMode::Polygon, "Draw polygon");
-        ui.selectable_value(&mut app.plan.draw, DrawMode::Pan, "Pan only");
+        ui.label(tr("Click:"));
+        ui.selectable_value(&mut app.plan.draw, DrawMode::Add, tr("Add item"));
+        ui.selectable_value(&mut app.plan.draw, DrawMode::Polygon, tr("Draw polygon"));
+        ui.selectable_value(&mut app.plan.draw, DrawMode::Pan, tr("Pan only"));
         ui.separator();
         let k = app.plan.kind;
-        if common::action_button(ui, "Read")
-            .on_hover_text("Read from vehicle (Ctrl+R)")
+        if common::action_button(ui, tr("Read"))
+            .on_hover_text(tr("Read from vehicle (Ctrl+R)"))
             .clicked()
         {
             app.send(Command::ReadMission(k));
         }
-        if common::action_button(ui, "Write")
-            .on_hover_text("Write to vehicle")
+        if common::action_button(ui, tr("Write"))
+            .on_hover_text(tr("Write to vehicle"))
             .clicked()
         {
             let rows = app.plan.editor.rows(k).to_vec();
             if rows.is_empty() {
                 app.ask(
                     format!("Write empty {}", k.label()),
-                    "This clears the list on the vehicle. Continue?",
+                    tr("This clears the list on the vehicle. Continue?"),
                     vec![Command::WriteMission { kind: k, rows }],
                 );
             } else {
                 app.send(Command::WriteMission { kind: k, rows });
             }
         }
-        ui.menu_button("📂 File", |ui| {
-            if ui.button("Load WP file (.waypoints)…").clicked() {
+        ui.menu_button(tr("📂 File"), |ui| {
+            if ui.button(tr("Load WP file (.waypoints)…")).clicked() {
                 load_mission(app);
                 ui.close();
             }
-            if ui.button("Save WP file…").clicked() {
+            if ui.button(tr("Save WP file…")).clicked() {
                 save_mission(app);
                 ui.close();
             }
             ui.separator();
-            if ui.button("Load QGC plan (.plan)…").clicked() {
+            if ui.button(tr("Load QGC plan (.plan)…")).clicked() {
                 app.files.open(FilePurpose::LoadPlan, common::PLAN_FILTERS);
                 ui.close();
             }
-            if ui.button("Save QGC plan…").clicked() {
+            if ui.button(tr("Save QGC plan…")).clicked() {
                 let e = &app.plan.editor;
                 let txt = mission::write_plan(
                     e.home(),
@@ -297,11 +298,11 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
                 ui.close();
             }
             ui.separator();
-            if ui.button("Import KML…").clicked() {
+            if ui.button(tr("Import KML…")).clicked() {
                 app.files.open(FilePurpose::LoadKml, common::KML_FILTERS);
                 ui.close();
             }
-            if ui.button("Export KML…").clicked() {
+            if ui.button(tr("Export KML…")).clicked() {
                 let e = &app.plan.editor;
                 let txt = mission::write_kml("Mission", e.home(), e.rows(MissionKind::Mission));
                 app.files.save(
@@ -313,11 +314,11 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
                 ui.close();
             }
             ui.separator();
-            if ui.button("Load polygon (.poly)…").clicked() {
+            if ui.button(tr("Load polygon (.poly)…")).clicked() {
                 app.files.open(FilePurpose::LoadPoly, common::POLY_FILTERS);
                 ui.close();
             }
-            if ui.button("Save polygon…").clicked() {
+            if ui.button(tr("Save polygon…")).clicked() {
                 let txt = mission::write_poly(&app.plan.polygon);
                 app.files.save(
                     FilePurpose::SavePoly,
@@ -327,11 +328,11 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
                 );
                 ui.close();
             }
-            if ui.button("Load fence from .poly…").clicked() {
+            if ui.button(tr("Load fence from .poly…")).clicked() {
                 app.files.open(FilePurpose::LoadFence, common::POLY_FILTERS);
                 ui.close();
             }
-            if ui.button("Save fence as .poly…").clicked() {
+            if ui.button(tr("Save fence as .poly…")).clicked() {
                 let (polys, _) = mission::fence_shapes(app.plan.editor.rows(MissionKind::Fence));
                 let pts = polys.into_iter().next().map(|p| p.1).unwrap_or_default();
                 app.files.save(
@@ -344,39 +345,39 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
             }
         });
         if ui
-            .add_enabled(app.plan.editor.can_undo(), egui::Button::new("↶ Undo"))
+            .add_enabled(app.plan.editor.can_undo(), egui::Button::new(tr("↶ Undo")))
             .on_hover_text("Ctrl+Z")
             .clicked()
         {
             app.plan.editor.undo();
         }
         if ui
-            .add_enabled(app.plan.editor.can_redo(), egui::Button::new("↷ Redo"))
+            .add_enabled(app.plan.editor.can_redo(), egui::Button::new(tr("↷ Redo")))
             .on_hover_text("Ctrl+Y")
             .clicked()
         {
             app.plan.editor.redo();
         }
         if ui
-            .button("🗑 Clear")
-            .on_hover_text("Clear this list (undo with Ctrl+Z)")
+            .button(tr("🗑 Clear"))
+            .on_hover_text(tr("Clear this list (undo with Ctrl+Z)"))
             .clicked()
         {
             app.plan.editor.clear(k);
             app.toasts
                 .info(format!("{} cleared — Ctrl+Z to undo", k.label()));
         }
-        if ui.button("⇅ Reverse").clicked() {
+        if ui.button(tr("⇅ Reverse")).clicked() {
             app.plan.editor.reverse(k);
         }
-        if ui.button("▦ Survey (Grid)").clicked() {
+        if ui.button(tr("▦ Survey (Grid)")).clicked() {
             app.plan.show_survey = true;
         }
-        ui.toggle_value(&mut app.plan.show_terrain, "⛰ Terrain");
+        ui.toggle_value(&mut app.plan.show_terrain, tr("⛰ Terrain"));
     });
     ui.horizontal_wrapped(|ui| {
         let s = &mut app.settings;
-        ui.label("Default alt");
+        ui.label(tr("Default alt"));
         let u = s.units;
         common::unit_drag(
             ui,
@@ -387,17 +388,17 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
         );
         egui::ComboBox::from_id_salt("alt_frame")
             .width(90.0)
-            .selected_text(frame_label(s.alt_frame))
+            .selected_text(tr(frame_label(s.alt_frame)))
             .show_ui(ui, |ui| {
                 for (v, l) in FRAMES {
-                    ui.selectable_value(&mut s.alt_frame, v, l);
+                    ui.selectable_value(&mut s.alt_frame, v, tr(l));
                 }
             });
         let alt = s.default_alt;
-        if ui.button("Set all alt").clicked() {
+        if ui.button(tr("Set all alt")).clicked() {
             app.plan.editor.set_all_alt(MissionKind::Mission, alt);
         }
-        ui.label("WP radius");
+        ui.label(tr("WP radius"));
         let u = app.settings.units;
         common::unit_drag(
             ui,
@@ -406,7 +407,7 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
             Quantity::Distance,
             0.1..=500.0,
         );
-        ui.label("Speed");
+        ui.label(tr("Speed"));
         common::unit_drag(
             ui,
             &mut app.settings.planner_speed,
@@ -445,7 +446,7 @@ fn toolbar(ui: &mut Ui, app: &mut MpApp) {
             .color(MUTED),
         );
         if e.dirty {
-            ui.label(RichText::new("● unsaved changes").color(WARN));
+            ui.label(RichText::new(tr("● unsaved changes")).color(WARN));
         }
     });
 }
@@ -593,10 +594,10 @@ fn plan_map(ui: &mut Ui, app: &mut MpApp) {
             ui,
             resp.rect.left_bottom() + vec2(8.0, -70.0),
             &[
-                ("Mission", kind_color(MissionKind::Mission)),
-                ("Fence", kind_color(MissionKind::Fence)),
+                (tr("Mission"), kind_color(MissionKind::Mission)),
+                (tr("Fence"), kind_color(MissionKind::Fence)),
                 ("Rally", kind_color(MissionKind::Rally)),
-                ("Polygon", Color32::from_rgb(0x30, 0xA0, 0xFF)),
+                (tr("Polygon"), Color32::from_rgb(0x30, 0xA0, 0xFF)),
             ],
         );
     });
@@ -706,12 +707,15 @@ fn draw_list(
 
 fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     let Some((lat, lon)) = app.plan.ctx_click else {
-        ui.label("Right-click on the map");
+        ui.label(tr("Right-click on the map"));
         return;
     };
     let kind = app.plan.kind;
     ui.label(RichText::new(format!("{lat:.6}, {lon:.6}")).color(MUTED));
-    if ui.button("➕ Insert item here (before selected)").clicked() {
+    if ui
+        .button(tr("➕ Insert item here (before selected)"))
+        .clicked()
+    {
         let row = app.plan.new_row(lat, lon, &app.settings);
         let at = app
             .plan
@@ -727,27 +731,27 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     if ui
         .add_enabled(
             app.plan.editor.selected.is_some(),
-            egui::Button::new("✖ Delete selected"),
+            egui::Button::new(tr("✖ Delete selected")),
         )
         .clicked()
     {
         delete_selected(app);
         ui.close();
     }
-    if ui.button("🏠 Set home here").clicked() {
+    if ui.button(tr("🏠 Set home here")).clicked() {
         let alt = app.backend.terrain_height(lat, lon).unwrap_or(0.0);
         app.plan.editor.set_home(GeoPoint { lat, lon, alt });
         ui.close();
     }
     ui.separator();
-    if ui.button("⬠ Add polygon point").clicked() {
+    if ui.button(tr("⬠ Add polygon point")).clicked() {
         app.plan.polygon.push((lat, lon));
         ui.close();
     }
     if ui
         .add_enabled(
             !app.plan.polygon.is_empty(),
-            egui::Button::new("Clear polygon"),
+            egui::Button::new(tr("Clear polygon")),
         )
         .clicked()
     {
@@ -757,7 +761,7 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     if ui
         .add_enabled(
             app.plan.polygon.len() >= 3,
-            egui::Button::new("Polygon → inclusion fence"),
+            egui::Button::new(tr("Polygon → inclusion fence")),
         )
         .clicked()
     {
@@ -769,7 +773,7 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     if ui
         .add_enabled(
             app.plan.polygon.len() >= 3,
-            egui::Button::new("Polygon → exclusion fence"),
+            egui::Button::new(tr("Polygon → exclusion fence")),
         )
         .clicked()
     {
@@ -782,7 +786,7 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
     if ui
         .add_enabled(
             app.plan.polygon.len() >= 3,
-            egui::Button::new("Survey (Grid) from polygon…"),
+            egui::Button::new(tr("Survey (Grid) from polygon…")),
         )
         .clicked()
     {
@@ -799,7 +803,7 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
             Quantity::Distance,
             5.0..=10_000.0,
         );
-        if ui.button("Circle fence here").clicked() {
+        if ui.button(tr("Circle fence here")).clicked() {
             let mut r = MissionRow::waypoint(lat, lon, 0.0);
             r.command = 5003;
             r.frame = 0;
@@ -808,7 +812,7 @@ fn plan_context_menu(ui: &mut Ui, app: &mut MpApp) {
             ui.close();
         }
     });
-    if ui.button("Rally point here").clicked() {
+    if ui.button(tr("Rally point here")).clicked() {
         let mut r = MissionRow::waypoint(lat, lon, app.settings.default_alt);
         r.command = 5100;
         app.plan.editor.push(MissionKind::Rally, r);
@@ -847,7 +851,7 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
         if let Some(i) = sel {
             ui.label(RichText::new(format!("selected #{}", i + 1)).color(MP_GREEN));
         }
-        if ui.button("Add below").clicked() {
+        if ui.button(tr("Add below")).clicked() {
             let at = sel.map(|i| i + 1).unwrap_or(rows.len());
             let base = sel
                 .and_then(|i| rows.get(i))
@@ -867,7 +871,7 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
                 .show(ui, |ui| {
                     for h in [
                         "#",
-                        "Command",
+                        tr("Command"),
                         &header_labels[0],
                         &header_labels[1],
                         &header_labels[2],
@@ -875,12 +879,12 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
                         "Lat",
                         "Long",
                         "Alt",
-                        "Frame",
+                        tr("Frame"),
                         "",
                         "",
                         "",
-                        "Grad %",
-                        "Angle",
+                        tr("Grad %"),
+                        tr("Angle"),
                         "Dist",
                         "AZ",
                     ] {
@@ -944,19 +948,23 @@ fn table(ui: &mut Ui, app: &mut MpApp) {
                         }
                         egui::ComboBox::from_id_salt(("frame", kind as u8, i))
                             .width(80.0)
-                            .selected_text(frame_label(row.frame))
+                            .selected_text(tr(frame_label(row.frame)))
                             .show_ui(ui, |ui| {
                                 for (fv, fl) in FRAMES {
-                                    ui.selectable_value(&mut row.frame, fv, fl);
+                                    ui.selectable_value(&mut row.frame, fv, tr(fl));
                                 }
                             });
-                        if ui.small_button("✖").on_hover_text("Delete").clicked() {
+                        if ui.small_button("✖").on_hover_text(tr("Delete")).clicked() {
                             action = Some(("del", i));
                         }
-                        if ui.small_button("▲").on_hover_text("Move up").clicked() {
+                        if ui.small_button("▲").on_hover_text(tr("Move up")).clicked() {
                             action = Some(("up", i));
                         }
-                        if ui.small_button("▼").on_hover_text("Move down").clicked() {
+                        if ui
+                            .small_button("▼")
+                            .on_hover_text(tr("Move down"))
+                            .clicked()
+                        {
                             action = Some(("down", i));
                         }
                         let leg = stats.legs.get(i).cloned().unwrap_or_default();
@@ -1028,7 +1036,7 @@ pub fn profile_points(app: &MpApp) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
 }
 
 fn terrain_profile(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Terrain profile");
+    common::section(ui, tr("Terrain profile"));
     let (path, terrain) = profile_points(app);
     let clearance = path
         .iter()
@@ -1081,31 +1089,31 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
         let u = app.settings.units;
         let c = &mut app.settings.survey;
         if poly.len() < 3 {
-            ui.label(RichText::new("Draw a polygon first: choose “Draw polygon” and click at least 3 points on the map.").color(WARN));
+            ui.label(RichText::new(tr("Draw a polygon first: choose “Draw polygon” and click at least 3 points on the map.")).color(WARN));
         }
         egui::Grid::new("survey_cfg").num_columns(2).show(ui, |ui| {
-            ui.label("Altitude");
+            ui.label(tr("Altitude"));
             common::unit_drag64(ui, &mut c.alt_m, &u, Quantity::Altitude, 5.0..=1000.0);
             ui.end_row();
-            ui.label("Angle");
+            ui.label(tr("Angle"));
             ui.add(egui::DragValue::new(&mut c.angle_deg).range(0.0..=359.0).suffix("°"));
             ui.end_row();
-            ui.label("Overlap");
+            ui.label(tr("Overlap"));
             ui.add(egui::Slider::new(&mut c.overlap_pct, 0.0..=95.0).suffix("%"));
             ui.end_row();
-            ui.label("Sidelap");
+            ui.label(tr("Sidelap"));
             ui.add(egui::Slider::new(&mut c.sidelap_pct, 0.0..=95.0).suffix("%"));
             ui.end_row();
-            ui.label("Sensor W×H");
+            ui.label(tr("Sensor W×H"));
             ui.horizontal(|ui| {
                 ui.add(egui::DragValue::new(&mut c.sensor_w_mm).range(1.0..=100.0).suffix(" mm"));
                 ui.add(egui::DragValue::new(&mut c.sensor_h_mm).range(1.0..=100.0).suffix(" mm"));
             });
             ui.end_row();
-            ui.label("Focal length");
+            ui.label(tr("Focal length"));
             ui.add(egui::DragValue::new(&mut c.focal_mm).range(1.0..=200.0).suffix(" mm"));
             ui.end_row();
-            ui.label("Spacing override");
+            ui.label(tr("Spacing override"));
             let mut ov = c.spacing_override_m.is_some();
             ui.horizontal(|ui| {
                 ui.checkbox(&mut ov, "");
@@ -1114,10 +1122,10 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
                 c.spacing_override_m = ov.then_some(v);
             });
             ui.end_row();
-            ui.label("Overshoot");
+            ui.label(tr("Overshoot"));
             common::unit_drag64(ui, &mut c.overshoot_m, &u, Quantity::Distance, 0.0..=200.0);
             ui.end_row();
-            ui.label("Camera trigger");
+            ui.label(tr("Camera trigger"));
             ui.checkbox(&mut c.add_camera_trigger, "DO_SET_CAM_TRIGG_DIST");
             ui.end_row();
         });
@@ -1136,7 +1144,7 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
         let ok = res.is_ok();
         app.plan.survey_preview = Some(res);
         ui.horizontal(|ui| {
-            if ui.add_enabled(ok, egui::Button::new(RichText::new("Accept").strong())).clicked() {
+            if ui.add_enabled(ok, egui::Button::new(RichText::new(tr("Accept")).strong())).clicked() {
                 if let Some(Ok(p)) = &app.plan.survey_preview {
                     let rows = mission::survey_rows(p, &app.settings.survey);
                     let mut all = app.plan.editor.rows(MissionKind::Mission).to_vec();
@@ -1149,10 +1157,10 @@ fn survey_window(ctx: &egui::Context, app: &mut MpApp) {
                     app.plan.editor.replace_all(MissionKind::Mission, all);
                     app.plan.kind = MissionKind::Mission;
                     app.plan.show_survey = false;
-                    app.toasts.ok("Survey added to mission");
+                    app.toasts.ok(tr("Survey added to mission"));
                 }
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(tr("Cancel")).clicked() {
                 app.plan.show_survey = false;
             }
         });

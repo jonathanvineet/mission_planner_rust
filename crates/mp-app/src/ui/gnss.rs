@@ -11,6 +11,7 @@ use crate::backend::{
     SourceSet,
 };
 use crate::gnss_logic::{self, OccupancyGrid};
+use crate::i18n::tr;
 use crate::settings::Settings;
 use crossbeam_channel::Receiver;
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -37,12 +38,12 @@ impl GnssTab {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            GnssTab::Source => "Navigation Source",
-            GnssTab::Health => "Estimator Health",
-            GnssTab::Wizard => "Setup Wizard",
-            GnssTab::Checklist => "Pre-arm Checklist",
-            GnssTab::Planner => "Local-frame Planner",
-            GnssTab::Alerts => "GPS Degradation Alerts",
+            GnssTab::Source => tr("Navigation Source"),
+            GnssTab::Health => tr("Estimator Health"),
+            GnssTab::Wizard => tr("Setup Wizard"),
+            GnssTab::Checklist => tr("Pre-arm Checklist"),
+            GnssTab::Planner => tr("Local-frame Planner"),
+            GnssTab::Alerts => tr("GPS Degradation Alerts"),
         }
     }
 }
@@ -294,9 +295,9 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         common::badge(
             ui,
             if g.vio.tracking {
-                "VIO tracking"
+                tr("VIO tracking")
             } else {
-                "VIO LOST"
+                tr("VIO LOST")
             },
             if g.vio.tracking { OK } else { BAD },
         );
@@ -336,15 +337,15 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
 
 fn kind_short(k: SourceKind) -> &'static str {
     match k {
-        SourceKind::None => "None",
-        SourceKind::Baro => "Baro",
+        SourceKind::None => tr("None"),
+        SourceKind::Baro => tr("Baro"),
         SourceKind::RangeFinder => "RangeFinder",
         SourceKind::Gps => "GPS",
-        SourceKind::Beacon => "Beacon",
+        SourceKind::Beacon => tr("Beacon"),
         SourceKind::OpticalFlow => "OpticalFlow",
         SourceKind::ExternalNav => "ExternalNav",
         SourceKind::WheelEncoder => "WheelEncoder",
-        SourceKind::Compass => "Compass",
+        SourceKind::Compass => tr("Compass"),
         SourceKind::GpsWithCompassFallback => "GPS+Compass",
         SourceKind::Gsf => "GSF",
     }
@@ -368,17 +369,17 @@ fn source_panel(ui: &mut Ui, app: &mut MpApp) {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(format!("Source set {n}")).size(18.0).strong());
                         if active {
-                            common::badge(ui, "ACTIVE", MP_GREEN);
+                            common::badge(ui, tr("ACTIVE"), MP_GREEN);
                         }
                         if set.gnss_free() {
-                            common::badge(ui, "GNSS-free", INFO);
+                            common::badge(ui, tr("GNSS-free"), INFO);
                         }
                     });
                     ui.add_space(4.0);
                     ui.label(RichText::new(set.describe()).size(14.0));
                     ui.add_space(4.0);
                     egui::Grid::new(("srcgrid", i)).num_columns(2).show(ui, |ui| {
-                        for (l, k) in [("Position (horiz)", set.pos_xy), ("Velocity (horiz)", set.vel_xy), ("Height", set.pos_z), ("Vertical speed", set.vel_z), ("Heading", set.yaw)] {
+                        for (l, k) in [("Position (horiz)", set.pos_xy), ("Velocity (horiz)", set.vel_xy), (tr("Height"), set.pos_z), (tr("Vertical speed"), set.vel_z), (tr("Heading"), set.yaw)] {
                             ui.label(RichText::new(l).color(MUTED));
                             ui.label(RichText::new(kind_short(k)).monospace());
                             ui.end_row();
@@ -386,9 +387,9 @@ fn source_panel(ui: &mut Ui, app: &mut MpApp) {
                     });
                     ui.add_space(6.0);
                     let warn = if set.gnss_free() && !g.vio.tracking && set.pos_xy == SourceKind::ExternalNav {
-                        Some("VIO is not tracking — switching to this set now will degrade navigation.")
+                        Some(tr("VIO is not tracking — switching to this set now will degrade navigation."))
                     } else if !set.gnss_free() && g.gnss_level >= crate::backend::Grade::Poor {
-                        Some("GNSS is degraded — this set depends on GPS.")
+                        Some(tr("GNSS is degraded — this set depends on GPS."))
                     } else {
                         None
                     };
@@ -402,7 +403,7 @@ fn source_panel(ui: &mut Ui, app: &mut MpApp) {
                         }
                         app.ask(format!("Switch to source set {n}"), text, vec![Command::SetSourceSet(n)]);
                     }
-                    ui.collapsing("Edit parameters", |ui| {
+                    ui.collapsing(tr("Edit parameters"), |ui| {
                         egui::Grid::new(("srcp", i)).num_columns(3).show(ui, |ui| {
                             for f in ["POSXY", "VELXY", "POSZ", "VELZ", "YAW"] {
                                 super::config::param_row(ui, app, &format!("EK3_SRC{n}_{f}"), true);
@@ -450,7 +451,7 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
                 .color(grade_color(g.estimator_grade)),
         );
         ui.separator();
-        ui.label("Window");
+        ui.label(tr("Window"));
         for w in [30.0, 60.0, 120.0] {
             ui.selectable_value(&mut app.gnss.plot_window_s, w, format!("{w:.0} s"));
         }
@@ -467,7 +468,11 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
         ui.label(format!(
             "VIO: {}  quality {:.0}%  features {}  rate {:.1} Hz  latency {:.0} ms  drift {:.2} m",
-            if g.vio.tracking { "tracking" } else { "LOST" },
+            if g.vio.tracking {
+                "tracking"
+            } else {
+                tr("LOST")
+            },
             g.vio.quality_pct,
             g.vio.features,
             g.vio.rate_hz,
@@ -507,7 +512,7 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
                     Some((60.0, 30.0)),
                 ),
                 (
-                    "Tracked features",
+                    tr("Tracked features"),
                     vec![("features", &s.features, INFO)],
                     Some((40.0, 0.0)),
                 ),
@@ -527,7 +532,7 @@ fn health(ui: &mut Ui, app: &mut MpApp) {
                     Some((2.0, 5.0)),
                 ),
                 (
-                    "GPS satellites",
+                    tr("GPS satellites"),
                     vec![("sats", &s.satellites, MP_GREEN)],
                     Some((6.0, 0.0)),
                 ),
@@ -581,13 +586,13 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
         if ui
             .add_enabled(
                 !all_fixes.is_empty(),
-                egui::Button::new("Apply all suggested fixes"),
+                egui::Button::new(tr("Apply all suggested fixes")),
             )
             .clicked()
         {
             let n = all_fixes.len();
             app.ask(
-                "Apply all fixes",
+                tr("Apply all fixes"),
                 format!("Apply {n} suggested fixes (parameter changes) to the vehicle?"),
                 all_fixes,
             );
@@ -619,12 +624,12 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
         );
         ui.add_space(4.0);
         ui.label(&s.description);
-        common::section(ui, "Findings");
+        common::section(ui, tr("Findings"));
         for f in &s.findings {
             ui.label(format!("• {f}"));
         }
         if !s.fixes.is_empty() {
-            common::section(ui, "Suggested fixes");
+            common::section(ui, tr("Suggested fixes"));
             for fix in &s.fixes {
                 egui::Frame::new()
                     .fill(common::DARKER)
@@ -639,7 +644,7 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
                                     .color(MUTED),
                             );
                         }
-                        if common::action_button(ui, "Apply").clicked() {
+                        if common::action_button(ui, tr("Apply")).clicked() {
                             app.send(Command::ApplyFix(fix.clone()));
                         }
                     });
@@ -648,7 +653,7 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(app.gnss.wizard_sel > 0, egui::Button::new("◀ Previous"))
+                .add_enabled(app.gnss.wizard_sel > 0, egui::Button::new(tr("◀ Previous")))
                 .clicked()
             {
                 app.gnss.wizard_sel -= 1;
@@ -656,7 +661,7 @@ fn wizard(ui: &mut Ui, app: &mut MpApp) {
             if ui
                 .add_enabled(
                     app.gnss.wizard_sel + 1 < steps.len(),
-                    egui::Button::new("Next ▶"),
+                    egui::Button::new(tr("Next ▶")),
                 )
                 .clicked()
             {
@@ -672,16 +677,16 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
     let fails = items.iter().filter(|i| i.state == CheckState::Fail).count();
     ui.horizontal(|ui| {
         let (t, c) = if fails == 0 {
-            ("READY TO ARM (GNSS-denied checks)", OK)
+            (tr("READY TO ARM (GNSS-denied checks)"), OK)
         } else {
-            ("NOT READY", BAD)
+            (tr("NOT READY"), BAD)
         };
         ui.label(RichText::new(t).size(18.0).strong().color(c));
-        if ui.button("⟳ Re-run checks").clicked() {
+        if ui.button(tr("⟳ Re-run checks")).clicked() {
             app.send(Command::RerunChecklist);
         }
         ui.separator();
-        ui.label("Arm policy");
+        ui.label(tr("Arm policy"));
         let mut ap = g.arm_policy;
         egui::ComboBox::from_id_salt("arm_policy")
             .selected_text(ap.label())
@@ -716,21 +721,21 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
             }
         });
         let ui = &mut cols[1];
-        common::section(ui, "Guided “move by hand” test");
-        ui.label("Verifies that the VIO / external-nav axes reach the EKF as North-East-Down. Hold the vehicle level, facing North, and follow the prompts.");
+        common::section(ui, tr("Guided “move by hand” test"));
+        ui.label(tr("Verifies that the VIO / external-nav axes reach the EKF as North-East-Down. Hold the vehicle level, facing North, and follow the prompts."));
         let ht = &g.hand_test;
         let (st, col) = match ht.state {
-            HandTestState::Idle => ("not run", MUTED),
-            HandTestState::WaitingMove { .. } => ("in progress", INFO),
-            HandTestState::Passed => ("PASSED", OK),
-            HandTestState::Failed => ("FAILED", BAD),
+            HandTestState::Idle => (tr("not run"), MUTED),
+            HandTestState::WaitingMove { .. } => (tr("in progress"), INFO),
+            HandTestState::Passed => (tr("PASSED"), OK),
+            HandTestState::Failed => (tr("FAILED"), BAD),
         };
         ui.label(RichText::new(format!("Status: {st}")).strong().color(col));
         if !ht.instruction.is_empty() {
             ui.label(RichText::new(&ht.instruction).size(16.0).strong());
         }
         if let HandTestState::WaitingMove { step } = ht.state {
-            for (i, (axis, v)) in ["North", "East", "Down"].iter().zip(ht.measured).enumerate() {
+            for (i, (axis, v)) in [tr("North"), tr("East"), tr("Down")].iter().zip(ht.measured).enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(format!("{axis:>5}"));
                     let (rect, _) = ui.allocate_exact_size(vec2(240.0, 16.0), Sense::hover());
@@ -744,7 +749,7 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
                     ui.label(format!("{v:+.2} m"));
                 });
             }
-            if common::action_button(ui, "Next ▶").clicked() {
+            if common::action_button(ui, tr("Next ▶")).clicked() {
                 app.send(Command::HandTestNext);
             }
         } else if common::action_button(ui, if ht.state == HandTestState::Idle { "Start hand test" } else { "Run again" }).clicked() {
@@ -755,9 +760,9 @@ fn checklist(ui: &mut Ui, app: &mut MpApp) {
         }
         ui.add_space(10.0);
         let v = &app.snap.vehicle;
-        if !v.armed && ui.add(egui::Button::new(RichText::new("ARM").strong().color(Color32::BLACK)).fill(if fails == 0 { OK } else { BAD })).clicked() {
-            let text = if fails == 0 { "All GNSS-denied checks pass. Arm?".to_owned() } else { format!("{fails} checks are failing. The arm policy may refuse. Arm anyway?") };
-            app.ask("Arm", text, vec![Command::Arm { arm: true, force: false }]);
+        if !v.armed && ui.add(egui::Button::new(RichText::new(tr("ARM")).strong().color(Color32::BLACK)).fill(if fails == 0 { OK } else { BAD })).clicked() {
+            let text = if fails == 0 { tr("All GNSS-denied checks pass. Arm?").to_owned() } else { format!("{fails} checks are failing. The arm policy may refuse. Arm anyway?") };
+            app.ask(tr("Arm"), text, vec![Command::Arm { arm: true, force: false }]);
         }
     });
 }
@@ -802,8 +807,8 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     app.gnss.planner.update_route(here);
     // toolbar
     ui.horizontal_wrapped(|ui| {
-        ui.label("Tool:");
-        ui.selectable_value(&mut app.gnss.tool, PlannerTool::Goal, "🎯 Goal");
+        ui.label(tr("Tool:"));
+        ui.selectable_value(&mut app.gnss.tool, PlannerTool::Goal, tr("🎯 Goal"));
         ui.selectable_value(&mut app.gnss.tool, PlannerTool::Fence, "⬠ Geofence");
         ui.selectable_value(&mut app.gnss.tool, PlannerTool::NoGo, "⛔ No-go zone");
         ui.selectable_value(&mut app.gnss.tool, PlannerTool::Pan, "✋ Pan");
@@ -812,7 +817,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         if ui
             .add_enabled(
                 p.current_nogo.len() >= 3,
-                egui::Button::new("Close no-go zone"),
+                egui::Button::new(tr("Close no-go zone")),
             )
             .clicked()
         {
@@ -820,7 +825,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
             p.nogo.push(z);
             p.mark_dirty();
         }
-        if ui.button("Undo point").clicked() {
+        if ui.button(tr("Undo point")).clicked() {
             match app.gnss.tool {
                 PlannerTool::Goal => {
                     p.goals.pop();
@@ -837,29 +842,29 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
             }
             p.mark_dirty();
         }
-        if ui.button("Clear goals").clicked() {
+        if ui.button(tr("Clear goals")).clicked() {
             p.goals.clear();
             p.mark_dirty();
         }
-        if ui.button("Clear fence").clicked() {
+        if ui.button(tr("Clear fence")).clicked() {
             p.fence.clear();
             p.mark_dirty();
         }
-        if ui.button("Clear no-go").clicked() {
+        if ui.button(tr("Clear no-go")).clicked() {
             p.nogo.clear();
             p.current_nogo.clear();
             p.mark_dirty();
         }
         ui.separator();
-        if ui.button("📂 Floor plan / occupancy image…").clicked() {
+        if ui.button(tr("📂 Floor plan / occupancy image…")).clicked() {
             app.files
                 .open(FilePurpose::FloorPlan, common::IMAGE_FILTERS);
         }
-        if ui.button("⌖ Centre area on vehicle").clicked() {
+        if ui.button(tr("⌖ Centre area on vehicle")).clicked() {
             app.gnss.planner.center_on(here);
             app.gnss.view_center = here;
         }
-        if app.gnss.planner.floor.is_some() && ui.button("Remove image").clicked() {
+        if app.gnss.planner.floor.is_some() && ui.button(tr("Remove image")).clicked() {
             app.gnss.planner.floor = None;
             app.gnss.planner.mark_dirty();
         }
@@ -867,14 +872,14 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
         let p = &mut app.gnss.planner;
         let mut changed = false;
-        ui.label("Area");
+        ui.label(tr("Area"));
         changed |= ui.add(egui::DragValue::new(&mut p.size_m[1]).range(4.0..=100.0).suffix(" m E")).changed();
         changed |= ui.add(egui::DragValue::new(&mut p.size_m[0]).range(4.0..=100.0).suffix(" m N")).changed();
-        ui.label("Resolution");
+        ui.label(tr("Resolution"));
         changed |= ui.add(egui::DragValue::new(&mut p.resolution_m).range(0.1..=2.0).speed(0.01).suffix(" m")).changed();
-        ui.label("Clearance");
+        ui.label(tr("Clearance"));
         changed |= ui.add(egui::DragValue::new(&mut p.inflate_m).range(0.0..=5.0).speed(0.05).suffix(" m")).changed();
-        ui.label("Altitude");
+        ui.label(tr("Altitude"));
         ui.add(egui::DragValue::new(&mut p.alt_m).range(0.3..=50.0).speed(0.1).suffix(" m"));
         if changed {
             p.origin_ne = [-p.size_m[0] / 2.0, -p.size_m[1] / 2.0];
@@ -889,14 +894,14 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                 ui.label(RichText::new(format!("Goal {} is unreachable (blocked or outside the fence)", i + 1)).color(BAD));
             }
             None => {
-                ui.label(RichText::new("Click on the canvas to add goals").color(MUTED));
+                ui.label(RichText::new(tr("Click on the canvas to add goals")).color(MUTED));
             }
         }
         let targets = p.targets();
-        if ui.add_enabled(!targets.is_empty(), egui::Button::new(RichText::new("Send Guided targets").strong().color(Color32::BLACK)).fill(MP_GREEN)).clicked() {
+        if ui.add_enabled(!targets.is_empty(), egui::Button::new(RichText::new(tr("Send Guided targets")).strong().color(Color32::BLACK)).fill(MP_GREEN)).clicked() {
             let n = targets.len();
             app.ask(
-                "Send Guided targets",
+                tr("Send Guided targets"),
                 format!("Switch to GUIDED and fly {n} local-frame targets (SET_POSITION_TARGET_LOCAL_NED) at {:.1} m?", app.gnss.planner.alt_m),
                 vec![Command::GuidedLocalTargets(targets)],
             );
@@ -1045,7 +1050,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
     painter.text(
         rect.left_top() + vec2(8.0, 8.0),
         Align2::LEFT_TOP,
-        "Local NED frame (origin = EKF origin). North up. Scroll to zoom, right-drag to pan.",
+        tr("Local NED frame (origin = EKF origin). North up. Scroll to zoom, right-drag to pan."),
         FontId::proportional(11.0),
         Color32::from_gray(200),
     );
@@ -1103,7 +1108,7 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
         );
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label("Fallback policy");
+        ui.label(tr("Fallback policy"));
         let mut fp = g.fallback_policy;
         egui::ComboBox::from_id_salt("fallback")
             .selected_text(fp.label())
@@ -1116,7 +1121,7 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
             app.settings.fallback = fp;
             app.send(Command::SetFallbackPolicy(fp));
         }
-        ui.label("Arm policy");
+        ui.label(tr("Arm policy"));
         let mut ap = g.arm_policy;
         egui::ComboBox::from_id_salt("arm_policy2")
             .selected_text(ap.label())
@@ -1132,16 +1137,16 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
         ui.label(RichText::new(format!("State: {}", g.fallback_state)).strong());
     });
     ui.horizontal(|ui| {
-        ui.label("Show");
+        ui.label(tr("Show"));
         for l in [AlertLevel::Info, AlertLevel::Warning, AlertLevel::Critical] {
             ui.selectable_value(&mut app.gnss.alert_min, l, format!("≥ {l:?}"));
         }
-        if ui.button("Acknowledge all").clicked() {
+        if ui.button(tr("Acknowledge all")).clicked() {
             for a in app.snap.alerts.iter().filter(|a| !a.acknowledged) {
                 app.backend.send(Command::AcknowledgeAlert(a.id));
             }
         }
-        if ui.button("Clear log").clicked() {
+        if ui.button(tr("Clear log")).clicked() {
             app.send(Command::ClearAlerts);
         }
     });
@@ -1156,14 +1161,14 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
         .cloned()
         .collect();
     if alerts.is_empty() {
-        ui.label(RichText::new("No alerts").color(MUTED));
+        ui.label(RichText::new(tr("No alerts")).color(MUTED));
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Grid::new("alerts")
             .num_columns(5)
             .striped(true)
             .show(ui, |ui| {
-                for h in ["Time", "Level", "Source", "Message", ""] {
+                for h in [tr("Time"), tr("Level"), tr("Source"), tr("Message"), ""] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -1182,7 +1187,7 @@ fn alerts(ui: &mut Ui, app: &mut MpApp) {
                     }));
                     if a.acknowledged {
                         ui.label(RichText::new("ack").color(MUTED));
-                    } else if ui.small_button("Ack").clicked() {
+                    } else if ui.small_button(tr("Ack")).clicked() {
                         app.send(Command::AcknowledgeAlert(a.id));
                     }
                     ui.end_row();

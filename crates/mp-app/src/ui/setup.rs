@@ -1,4 +1,4 @@
-//! SETUP screen (Mission Planner "Initial Setup").
+//! SETUP screen (Mission Planner tr("Initial Setup")).
 
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, WARN, check_icon};
 use super::config::param_row;
@@ -6,6 +6,7 @@ use super::frame_view;
 use crate::app::MpApp;
 use crate::backend::{AccelPosition, CheckState, Command, CompassCalStatus, VehicleType};
 use crate::frames::{self, FrameLayout};
+use crate::i18n::tr;
 use egui::{Align2, Color32, FontId, Pos2, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,27 +61,27 @@ impl SetupPage {
 
     pub fn label(self) -> &'static str {
         match self {
-            SetupPage::Firmware => "Install Firmware",
-            SetupPage::Frame => "Frame Type",
-            SetupPage::HeliSetup => "Heli Setup",
-            SetupPage::Accel => "Accel Calibration",
-            SetupPage::Compass => "Compass",
-            SetupPage::Radio => "Radio Calibration",
-            SetupPage::Esc => "ESC Calibration",
-            SetupPage::FlightModes => "Flight Modes",
-            SetupPage::Failsafe => "FailSafe",
-            SetupPage::Battery => "Battery Monitor",
-            SetupPage::Rangefinder => "Rangefinder",
-            SetupPage::Airspeed => "Airspeed",
-            SetupPage::OpticalFlow => "Optical Flow",
+            SetupPage::Firmware => tr("Install Firmware"),
+            SetupPage::Frame => tr("Frame Type"),
+            SetupPage::HeliSetup => tr("Heli Setup"),
+            SetupPage::Accel => tr("Accel Calibration"),
+            SetupPage::Compass => tr("Compass"),
+            SetupPage::Radio => tr("Radio Calibration"),
+            SetupPage::Esc => tr("ESC Calibration"),
+            SetupPage::FlightModes => tr("Flight Modes"),
+            SetupPage::Failsafe => tr("FailSafe"),
+            SetupPage::Battery => tr("Battery Monitor"),
+            SetupPage::Rangefinder => tr("Rangefinder"),
+            SetupPage::Airspeed => tr("Airspeed"),
+            SetupPage::OpticalFlow => tr("Optical Flow"),
             SetupPage::Gps => "GPS",
-            SetupPage::Serial => "Serial Ports",
+            SetupPage::Serial => tr("Serial Ports"),
             SetupPage::DroneCan => "DroneCAN / UAVCAN",
             SetupPage::Osd => "OSD",
-            SetupPage::Joystick => "Joystick",
+            SetupPage::Joystick => tr("Joystick"),
             SetupPage::SikRadio => "SiK Radio",
-            SetupPage::AntennaTracker => "Antenna Tracker",
-            SetupPage::MotorTest => "Motor Test",
+            SetupPage::AntennaTracker => tr("Antenna Tracker"),
+            SetupPage::MotorTest => tr("Motor Test"),
         }
     }
 
@@ -225,7 +226,11 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                     }
                 }
                 ui.add_space(8.0);
-                ui.label(RichText::new("Optional Hardware").strong().color(MP_GREEN));
+                ui.label(
+                    RichText::new(tr("Optional Hardware"))
+                        .strong()
+                        .color(MP_GREEN),
+                );
                 for p in optional {
                     if ui
                         .add_sized(
@@ -243,7 +248,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         egui::ScrollArea::vertical().id_salt("setup_page").show(ui, |ui| {
             let local_device = matches!(app.setup.page, SetupPage::Firmware | SetupPage::Joystick | SetupPage::SikRadio | SetupPage::AntennaTracker);
             if !app.connected() && !local_device {
-                ui.label(RichText::new("Not connected — values below are not live. Connect to configure the vehicle.").color(WARN));
+                ui.label(RichText::new(tr("Not connected — values below are not live. Connect to configure the vehicle.")).color(WARN));
                 ui.separator();
             }
             match app.setup.page {
@@ -256,10 +261,10 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                 SetupPage::Esc => esc(ui, app),
                 SetupPage::FlightModes => flight_modes(ui, app),
                 SetupPage::Failsafe => failsafe(ui, app),
-                SetupPage::Battery => param_page(ui, app, "Battery Monitor", &["BATT_MONITOR", "BATT_CAPACITY", "BATT_VOLT_PIN", "BATT_CURR_PIN", "BATT_VOLT_MULT", "BATT_AMP_PERVLT", "BATT_ARM_VOLT"], Live::Battery),
-                SetupPage::Rangefinder => param_page(ui, app, "Rangefinder", &["RNGFND1_TYPE", "RNGFND1_MIN_CM", "RNGFND1_MAX_CM", "RNGFND1_ORIENT", "RNGFND1_GNDCLEAR"], Live::Rangefinder),
-                SetupPage::Airspeed => param_page(ui, app, "Airspeed", &["ARSPD_TYPE", "ARSPD_USE", "ARSPD_RATIO", "ARSPD_FBW_MIN", "ARSPD_FBW_MAX"], Live::Airspeed),
-                SetupPage::OpticalFlow => param_page(ui, app, "Optical Flow", &["FLOW_TYPE", "FLOW_FXSCALER", "FLOW_FYSCALER", "FLOW_ORIENT_YAW", "EK3_FLOW_DELAY"], Live::None),
+                SetupPage::Battery => param_page(ui, app, tr("Battery Monitor"), &["BATT_MONITOR", "BATT_CAPACITY", "BATT_VOLT_PIN", "BATT_CURR_PIN", "BATT_VOLT_MULT", "BATT_AMP_PERVLT", "BATT_ARM_VOLT"], Live::Battery),
+                SetupPage::Rangefinder => param_page(ui, app, tr("Rangefinder"), &["RNGFND1_TYPE", "RNGFND1_MIN_CM", "RNGFND1_MAX_CM", "RNGFND1_ORIENT", "RNGFND1_GNDCLEAR"], Live::Rangefinder),
+                SetupPage::Airspeed => param_page(ui, app, tr("Airspeed"), &["ARSPD_TYPE", "ARSPD_USE", "ARSPD_RATIO", "ARSPD_FBW_MIN", "ARSPD_FBW_MAX"], Live::Airspeed),
+                SetupPage::OpticalFlow => param_page(ui, app, tr("Optical Flow"), &["FLOW_TYPE", "FLOW_FXSCALER", "FLOW_FYSCALER", "FLOW_ORIENT_YAW", "EK3_FLOW_DELAY"], Live::None),
                 SetupPage::Gps => param_page(ui, app, "GPS", &["GPS_TYPE", "GPS_TYPE2", "GPS_AUTO_SWITCH", "GPS_GNSS_MODE", "GPS_RATE_MS", "GPS_HDOP_GOOD", "GPS_MIN_ELEV"], Live::Gps),
                 SetupPage::Serial => serial(ui, app),
                 SetupPage::DroneCan => super::hardware::dronecan(ui, app),
@@ -275,16 +280,16 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
 
 fn firmware(ui: &mut Ui, app: &mut MpApp) {
     let fw = app.snap.firmware.clone();
-    common::section(ui, "Install Firmware");
+    common::section(ui, tr("Install Firmware"));
     egui::Grid::new("fw_info").num_columns(2).show(ui, |ui| {
-        ui.label("Board");
+        ui.label(tr("Board"));
         ui.label(if fw.board.is_empty() {
             "unknown (connect via USB)".into()
         } else {
             fw.board.clone()
         });
         ui.end_row();
-        ui.label("Installed");
+        ui.label(tr("Installed"));
         ui.label(if fw.installed.is_empty() {
             "-".into()
         } else {
@@ -302,9 +307,9 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
     if !fw.port_choices.is_empty() {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             ui.label(
-                RichText::new(
+                RichText::new(tr(
                     "Several serial ports appeared — which one is the board's bootloader?",
-                )
+                ))
                 .color(WARN),
             );
             ui.horizontal_wrapped(|ui| {
@@ -337,12 +342,12 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
                         if ui
                             .add_enabled(
                                 fw.install_progress.is_none(),
-                                egui::Button::new("Install"),
+                                egui::Button::new(tr("Install")),
                             )
                             .clicked()
                         {
                             app.ask(
-                                "Install firmware",
+                                tr("Install firmware"),
                                 format!(
                                     "Upload {} {} to the board? Do not unplug until it finishes.",
                                     opt.vehicle, opt.version
@@ -355,7 +360,7 @@ fn firmware(ui: &mut Ui, app: &mut MpApp) {
         }
     });
     ui.add_space(8.0);
-    ui.label(RichText::new("Firmware is downloaded from firmware.ardupilot.org by the backend; the UI never blocks during download or flashing.").color(MUTED));
+    ui.label(RichText::new(tr("Firmware is downloaded from firmware.ardupilot.org by the backend; the UI never blocks during download or flashing.")).color(MUTED));
 }
 
 /// Current layout of the connected vehicle (falls back to Quad X).
@@ -395,7 +400,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
             }
             frame_view::legend(ui);
             if cur.motors.iter().any(|m| m.role == frames::MotorRole::Motor) {
-                ui.label(RichText::new("Check every motor spins the way shown before the first flight (Motor Test page).").color(MUTED));
+                ui.label(RichText::new(tr("Check every motor spins the way shown before the first flight (Motor Test page).")).color(MUTED));
             }
         });
         let (rect, _) = ui.allocate_exact_size(vec2(300.0, 300.0), Sense::hover());
@@ -413,7 +418,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
                 ("FRAME_CLASS", "FRAME_TYPE")
             };
             let class = app.params.value(cp).unwrap_or(1.0) as u8;
-            common::section(ui, "Frame class");
+            common::section(ui, tr("Frame class"));
             ui.horizontal_wrapped(|ui| {
                 let classes: Vec<u8> = frames::layouts_for_vehicle(vt)
                     .iter()
@@ -435,7 +440,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
                             && c != class
                         {
                             app.ask(
-                                "Change frame class",
+                                tr("Change frame class"),
                                 format!("Set {cp} = {c} ({})? A reboot is required.", l.class_name),
                                 vec![Command::SetParam {
                                     name: cp.into(),
@@ -447,7 +452,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
                 }
             });
             if frames::class_uses_type(class) {
-                common::section(ui, "Frame type");
+                common::section(ui, tr("Frame type"));
                 let ft = app.params.value(tp).unwrap_or(1.0) as u8;
                 ui.horizontal_wrapped(|ui| {
                     for (t, _) in frames::types_for_class(class) {
@@ -464,7 +469,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
             }
         }
         VehicleType::Rover | VehicleType::Sub => {
-            common::section(ui, "Available layouts");
+            common::section(ui, tr("Available layouts"));
             let pname = if vt == VehicleType::Sub {
                 "FRAME_CONFIG"
             } else {
@@ -497,7 +502,7 @@ fn frame(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Swashplate");
+    common::section(ui, tr("Swashplate"));
     egui::Grid::new("heli_swash").num_columns(3).show(ui, |ui| {
         for n in [
             "H_SW_TYPE",
@@ -511,12 +516,12 @@ fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Manual servo:");
+        ui.label(tr("Manual servo:"));
         for (v, l) in [
-            (0.0, "Off"),
-            (2.0, "Max collective"),
-            (3.0, "Mid collective"),
-            (4.0, "Min collective"),
+            (0.0, tr("Off")),
+            (2.0, tr("Max collective")),
+            (3.0, tr("Mid collective")),
+            (4.0, tr("Min collective")),
         ] {
             if ui.button(l).clicked() {
                 app.send(Command::SetParam {
@@ -526,7 +531,7 @@ fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
             }
         }
     });
-    common::section(ui, "Rotor speed control & tail");
+    common::section(ui, tr("Rotor speed control & tail"));
     egui::Grid::new("heli_rsc").num_columns(3).show(ui, |ui| {
         for n in [
             "H_RSC_MODE",
@@ -543,9 +548,9 @@ fn heli_setup(ui: &mut Ui, app: &mut MpApp) {
 
 fn accel(ui: &mut Ui, app: &mut MpApp) {
     let cal = app.snap.calibration.accel.clone();
-    common::section(ui, "Accelerometer Calibration");
+    common::section(ui, tr("Accelerometer Calibration"));
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Calibrate Level").clicked() {
+        if common::action_button(ui, tr("Calibrate Level")).clicked() {
             app.send(Command::AccelCalLevelOnly);
         }
         ui.label(RichText::new(&app.snap.calibration.level_message).color(OK));
@@ -553,10 +558,10 @@ fn accel(ui: &mut Ui, app: &mut MpApp) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         if !cal.active {
-            if common::action_button(ui, "Calibrate Accel").clicked() {
+            if common::action_button(ui, tr("Calibrate Accel")).clicked() {
                 app.send(Command::AccelCalStart);
             }
-        } else if common::action_button(ui, "Click when Done").clicked() {
+        } else if common::action_button(ui, tr("Click when Done")).clicked() {
             app.send(Command::AccelCalNext);
         }
         ui.label(RichText::new(&cal.message).size(16.0).strong());
@@ -638,7 +643,7 @@ fn draw_accel_pose(p: &egui::Painter, c: Pos2, pos: AccelPosition) {
 }
 
 fn compass(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Compass");
+    common::section(ui, tr("Compass"));
     egui::Grid::new("compass_params")
         .num_columns(3)
         .show(ui, |ui| {
@@ -655,10 +660,10 @@ fn compass(ui: &mut Ui, app: &mut MpApp) {
                 param_row(ui, app, n, true);
             }
         });
-    common::section(ui, "Onboard Mag Calibration");
+    common::section(ui, tr("Onboard Mag Calibration"));
     let cal = app.snap.calibration.clone();
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Start").clicked() {
+        if common::action_button(ui, tr("Start")).clicked() {
             app.send(Command::CompassCalStart);
         }
         let any_ok = cal
@@ -666,26 +671,32 @@ fn compass(ui: &mut Ui, app: &mut MpApp) {
             .iter()
             .any(|c| c.status == CompassCalStatus::Success);
         if ui
-            .add_enabled(any_ok, egui::Button::new("Accept"))
+            .add_enabled(any_ok, egui::Button::new(tr("Accept")))
             .clicked()
         {
             app.send(Command::CompassCalAccept);
         }
         if ui
-            .add_enabled(cal.compass_active, egui::Button::new("Cancel"))
+            .add_enabled(cal.compass_active, egui::Button::new(tr("Cancel")))
             .clicked()
         {
             app.send(Command::CompassCalCancel);
         }
         if cal.compass_active {
-            ui.label("Rotate the vehicle around all axes…");
+            ui.label(tr("Rotate the vehicle around all axes…"));
         }
     });
     egui::Grid::new("compass_cal")
         .num_columns(5)
         .striped(true)
         .show(ui, |ui| {
-            for h in ["#", "Device", "Progress", "Status", "Fitness / offsets"] {
+            for h in [
+                "#",
+                tr("Device"),
+                tr("Progress"),
+                tr("Status"),
+                tr("Fitness / offsets"),
+            ] {
                 ui.label(RichText::new(h).strong());
             }
             ui.end_row();
@@ -698,10 +709,10 @@ fn compass(ui: &mut Ui, app: &mut MpApp) {
                         .text(format!("{:.0}%", c.progress_pct)),
                 );
                 let (t, col) = match c.status {
-                    CompassCalStatus::NotStarted => ("not started", MUTED),
-                    CompassCalStatus::Running => ("running", common::INFO),
+                    CompassCalStatus::NotStarted => (tr("not started"), MUTED),
+                    CompassCalStatus::Running => (tr("running"), common::INFO),
                     CompassCalStatus::Success => ("success", OK),
-                    CompassCalStatus::Failed => ("FAILED", BAD),
+                    CompassCalStatus::Failed => (tr("FAILED"), BAD),
                 };
                 ui.label(RichText::new(t).color(col));
                 if c.status == CompassCalStatus::Success || c.status == CompassCalStatus::Failed {
@@ -718,24 +729,38 @@ fn compass(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn radio(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Radio Calibration");
+    common::section(ui, tr("Radio Calibration"));
     let rc = app.snap.vehicle.rc_in;
     let cal = app.snap.calibration.radio.clone();
     ui.horizontal(|ui| {
         if !cal.active {
-            if common::action_button(ui, "Calibrate Radio").clicked() {
-                app.ask("Radio calibration", "Make sure the transmitter is on, the receiver is powered and connected, and the motor power is disconnected. Then move all sticks and switches to their extremes.", vec![Command::RadioCalStart]);
+            if common::action_button(ui, tr("Calibrate Radio")).clicked() {
+                app.ask(tr("Radio calibration"), "Make sure the transmitter is on, the receiver is powered and connected, and the motor power is disconnected. Then move all sticks and switches to their extremes.", vec![Command::RadioCalStart]);
             }
-        } else if common::action_button(ui, "Click when Done").clicked() {
+        } else if common::action_button(ui, tr("Click when Done")).clicked() {
             app.send(Command::RadioCalFinish);
         }
         if cal.active {
-            ui.label(RichText::new("Move all sticks and switches to their extreme positions").color(WARN));
+            ui.label(RichText::new(tr("Move all sticks and switches to their extreme positions")).color(WARN));
         }
     });
     let names = [
-        "Roll", "Pitch", "Throttle", "Yaw", "Radio 5", "Radio 6", "Radio 7", "Radio 8", "Radio 9",
-        "Radio 10", "Radio 11", "Radio 12", "Radio 13", "Radio 14", "Radio 15", "Radio 16",
+        tr("Roll"),
+        tr("Pitch"),
+        tr("Throttle"),
+        tr("Yaw"),
+        "Radio 5",
+        "Radio 6",
+        "Radio 7",
+        "Radio 8",
+        "Radio 9",
+        "Radio 10",
+        "Radio 11",
+        "Radio 12",
+        "Radio 13",
+        "Radio 14",
+        "Radio 15",
+        "Radio 16",
     ];
     egui::Grid::new("rc_bars").num_columns(3).show(ui, |ui| {
         for i in 0..16 {
@@ -786,12 +811,12 @@ fn radio(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn esc(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "ESC Calibration");
-    ui.label("1. Remove props.  2. Press Calibrate ESCs.  3. Disconnect battery and USB.  4. Reconnect the battery — ESCs learn max then min throttle.  5. Reboot.");
+    common::section(ui, tr("ESC Calibration"));
+    ui.label(tr("1. Remove props.  2. Press Calibrate ESCs.  3. Disconnect battery and USB.  4. Reconnect the battery — ESCs learn max then min throttle.  5. Reboot."));
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Calibrate ESCs").clicked() {
+        if common::action_button(ui, tr("Calibrate ESCs")).clicked() {
             app.ask(
-                "ESC calibration",
+                tr("ESC calibration"),
                 "Props removed? The vehicle will enter ESC calibration on next power-up.",
                 vec![Command::EscCalStart],
             );
@@ -813,10 +838,10 @@ fn esc(ui: &mut Ui, app: &mut MpApp) {
 
 fn flight_modes(ui: &mut Ui, app: &mut MpApp) {
     let vt = app.snap.vehicle.vehicle_type;
-    common::section(ui, "Flight Modes");
+    common::section(ui, tr("Flight Modes"));
     let Some((prefix, ch_param)) = vt.mode_param_prefix() else {
         ui.label("ArduSub selects modes with joystick buttons (BTNn_FUNCTION). See Joystick.");
-        if ui.button("Open Joystick setup").clicked() {
+        if ui.button(tr("Open Joystick setup")).clicked() {
             app.setup.page = SetupPage::Joystick;
         }
         return;
@@ -926,7 +951,7 @@ fn failsafe(ui: &mut Ui, app: &mut MpApp) {
         ui.label(format!(
             "Mode {}  {}",
             v.mode,
-            if v.armed { "ARMED" } else { "Disarmed" }
+            if v.armed { tr("ARMED") } else { tr("Disarmed") }
         ));
     });
     egui::Grid::new("fs")
@@ -987,7 +1012,7 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
                             .units
                             .fmt(crate::units::Quantity::Altitude, r as f64, 2)
                     ),
-                    None => "Live distance: out of range / no sensor".into(),
+                    None => tr("Live distance: out of range / no sensor").into(),
                 })
                 .strong(),
             );
@@ -1033,13 +1058,15 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("⟲ Some of these parameters need a reboot to take effect.")
-                    .color(WARN),
+                RichText::new(tr(
+                    "⟲ Some of these parameters need a reboot to take effect.",
+                ))
+                .color(WARN),
             );
-            if ui.button("Reboot now").clicked() {
+            if ui.button(tr("Reboot now")).clicked() {
                 app.ask(
-                    "Reboot autopilot",
-                    "Reboot the flight controller now?",
+                    tr("Reboot autopilot"),
+                    tr("Reboot the flight controller now?"),
                     vec![Command::Reboot],
                 );
             }
@@ -1048,13 +1075,13 @@ fn param_page(ui: &mut Ui, app: &mut MpApp, title: &str, names: &[&str], live: L
 }
 
 fn serial(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Serial Ports");
+    common::section(ui, tr("Serial Ports"));
     egui::Grid::new("serial")
         .num_columns(4)
         .striped(true)
         .spacing(vec2(12.0, 6.0))
         .show(ui, |ui| {
-            for h in ["Port", "Protocol", "Baud", "Options"] {
+            for h in [tr("Port"), tr("Protocol"), tr("Baud"), tr("Options")] {
                 ui.label(RichText::new(h).strong());
             }
             ui.end_row();
@@ -1080,14 +1107,16 @@ fn motor_test(ui: &mut Ui, app: &mut MpApp) {
         &format!("Motor Test — {} ({} outputs)", layout.title(), seq.len()),
     );
     ui.label(
-        RichText::new("⚠ Remove propellers before testing motors. The vehicle must be disarmed.")
-            .color(BAD)
-            .strong(),
+        RichText::new(tr(
+            "⚠ Remove propellers before testing motors. The vehicle must be disarmed.",
+        ))
+        .color(BAD)
+        .strong(),
     );
     ui.horizontal(|ui| {
-        ui.label("Throttle");
+        ui.label(tr("Throttle"));
         ui.add(egui::Slider::new(&mut app.setup.motor_throttle, 0.0..=100.0).suffix(" %"));
-        ui.label("Duration");
+        ui.label(tr("Duration"));
         ui.add(
             egui::DragValue::new(&mut app.setup.motor_duration)
                 .range(0.5..=10.0)
@@ -1124,7 +1153,7 @@ fn motor_test(ui: &mut Ui, app: &mut MpApp) {
             }
             ui.add_space(6.0);
             let n = seq.len() as u8;
-            if common::action_button(ui, "Test all motors").clicked() {
+            if common::action_button(ui, tr("Test all motors")).clicked() {
                 for m in &seq {
                     app.send(Command::MotorTest {
                         motor: m.test_order,
@@ -1134,7 +1163,7 @@ fn motor_test(ui: &mut Ui, app: &mut MpApp) {
                     });
                 }
             }
-            if common::action_button(ui, "Test all in sequence").clicked() {
+            if common::action_button(ui, tr("Test all in sequence")).clicked() {
                 app.send(Command::MotorTest {
                     motor: 1,
                     throttle_pct: t,
@@ -1146,7 +1175,7 @@ fn motor_test(ui: &mut Ui, app: &mut MpApp) {
                 .add_sized(
                     [230.0, 30.0],
                     egui::Button::new(
-                        RichText::new("■ Stop all motors")
+                        RichText::new(tr("■ Stop all motors"))
                             .strong()
                             .color(Color32::WHITE),
                     )

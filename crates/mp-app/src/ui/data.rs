@@ -4,6 +4,7 @@ use super::common::{self, BAD, FilePurpose, FileResult, MP_GREEN, MUTED, OK, WAR
 use super::{hud, map};
 use crate::app::MpApp;
 use crate::backend::{Command, MissionKind, VehicleSnapshot};
+use crate::i18n::tr;
 use crate::mavcmd;
 use crate::mission;
 use egui::{Align2, Color32, FontId, RichText, Sense, Stroke, Ui, pos2, vec2};
@@ -34,14 +35,14 @@ impl LowerTab {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            LowerTab::Quick => "Quick",
-            LowerTab::Actions => "Actions",
-            LowerTab::Gauges => "Gauges",
-            LowerTab::Status => "Status",
-            LowerTab::Servo => "Servo/Relay",
-            LowerTab::TLogs => "Telemetry Logs",
-            LowerTab::Messages => "Messages",
-            LowerTab::Scripts => "Scripts",
+            LowerTab::Quick => tr("Quick"),
+            LowerTab::Actions => tr("Actions"),
+            LowerTab::Gauges => tr("Gauges"),
+            LowerTab::Status => tr("Status"),
+            LowerTab::Servo => tr("Servo/Relay"),
+            LowerTab::TLogs => tr("Telemetry Logs"),
+            LowerTab::Messages => tr("Messages"),
+            LowerTab::Scripts => tr("Scripts"),
         }
     }
 }
@@ -294,7 +295,7 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
     let alt = app.data.alt_sel;
     resp.context_menu(|ui| {
         let Some((lat, lon)) = app.data.ctx_click else {
-            ui.label("Right-click on the map");
+            ui.label(tr("Right-click on the map"));
             return;
         };
         ui.label(RichText::new(format!("{lat:.6}, {lon:.6}")).color(MUTED));
@@ -310,10 +311,10 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
             app.send(Command::FlyTo { lat, lon, alt });
             ui.close();
         }
-        if ui.button("🏠 Set home here").clicked() {
+        if ui.button(tr("🏠 Set home here")).clicked() {
             let h = app.backend.terrain_height(lat, lon).unwrap_or(0.0);
             app.ask(
-                "Set home",
+                tr("Set home"),
                 format!(
                     "Set home to {lat:.6}, {lon:.6} (alt {} AMSL)?",
                     app.settings
@@ -324,12 +325,12 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
             );
             ui.close();
         }
-        if ui.button("📍 Center map here").clicked() {
+        if ui.button(tr("📍 Center map here")).clicked() {
             app.data.map.follow = false;
             app.data.map.memory.center_at(walkers::lat_lon(lat, lon));
             ui.close();
         }
-        if ui.button("🧹 Clear trail").clicked() {
+        if ui.button(tr("🧹 Clear trail")).clicked() {
             app.data.trail.clear();
             ui.close();
         }
@@ -338,8 +339,8 @@ fn flight_map(ui: &mut Ui, app: &mut MpApp) {
 
 fn quick(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
     ui.horizontal(|ui| {
-        ui.checkbox(&mut app.data.quick_edit, "Choose fields");
-        if app.data.quick_edit && ui.small_button("+ add").clicked() {
+        ui.checkbox(&mut app.data.quick_edit, tr("Choose fields"));
+        if app.data.quick_edit && ui.small_button(tr("+ add")).clicked() {
             app.settings.quick_fields.push("alt".into());
         }
     });
@@ -428,7 +429,7 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                         ui.selectable_value(&mut app.data.mode_sel, (*m).to_owned(), *m);
                     }
                 });
-            if common::action_button(ui, "Set Mode").clicked() {
+            if common::action_button(ui, tr("Set Mode")).clicked() {
                 app.send(Command::SetMode(app.data.mode_sel.clone()));
             }
             ui.end_row();
@@ -439,7 +440,7 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                     .range(0..=max_wp)
                     .prefix("WP "),
             );
-            if common::action_button(ui, "Set WP").clicked() {
+            if common::action_button(ui, tr("Set WP")).clicked() {
                 app.send(Command::SetCurrentWaypoint(app.data.wp_sel));
             }
             ui.end_row();
@@ -452,7 +453,7 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                 crate::units::Quantity::Altitude,
                 0.0..=5000.0,
             );
-            if common::action_button(ui, "Change Alt").clicked() {
+            if common::action_button(ui, tr("Change Alt")).clicked() {
                 app.send(Command::ChangeAltitude(app.data.alt_sel));
             }
             ui.end_row();
@@ -464,7 +465,7 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                 crate::units::Quantity::Speed,
                 0.5..=40.0,
             );
-            if common::action_button(ui, "Change Speed").clicked() {
+            if common::action_button(ui, tr("Change Speed")).clicked() {
                 app.send(Command::ChangeSpeed(app.data.speed_sel));
             }
             ui.end_row();
@@ -476,7 +477,7 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                 crate::units::Quantity::Altitude,
                 1.0..=500.0,
             );
-            if common::action_button(ui, "Takeoff").clicked() {
+            if common::action_button(ui, tr("Takeoff")).clicked() {
                 app.send(Command::Takeoff {
                     alt: app.data.takeoff_alt,
                 });
@@ -489,8 +490,8 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
             ("Auto", Command::SetMode("Auto".into())),
             ("Loiter", Command::SetMode("Loiter".into())),
             ("RTL", Command::ReturnToLaunch),
-            ("Land", Command::Land),
-            ("Restart Mission", Command::RestartMission),
+            (tr("Land"), Command::Land),
+            (tr("Restart Mission"), Command::RestartMission),
         ] {
             if common::action_button(ui, label).clicked() {
                 app.send(cmd);
@@ -502,22 +503,28 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         ui.checkbox(&mut app.data.force_arm, "force");
         let force = app.data.force_arm;
         if ui
-            .add(egui::Button::new(RichText::new("ARM").strong().color(Color32::BLACK)).fill(BAD))
+            .add(
+                egui::Button::new(RichText::new(tr("ARM")).strong().color(Color32::BLACK))
+                    .fill(BAD),
+            )
             .clicked()
         {
             app.ask(
-                "Arm motors",
-                "Arm the vehicle? Props will spin.",
+                tr("Arm motors"),
+                tr("Arm the vehicle? Props will spin."),
                 vec![Command::Arm { arm: true, force }],
             );
         }
         if ui
-            .add(egui::Button::new(RichText::new("DISARM").strong().color(Color32::BLACK)).fill(OK))
+            .add(
+                egui::Button::new(RichText::new(tr("DISARM")).strong().color(Color32::BLACK))
+                    .fill(OK),
+            )
             .clicked()
         {
             if v.alt_rel > 1.0 {
                 app.ask(
-                    "Disarm in flight",
+                    tr("Disarm in flight"),
                     "The vehicle appears to be flying. Disarming will make it fall. Continue?",
                     vec![Command::Arm {
                         arm: false,
@@ -528,19 +535,19 @@ fn actions(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                 app.send(Command::Arm { arm: false, force });
             }
         }
-        if common::action_button(ui, "Set Home Here")
-            .on_hover_text("Set home to the vehicle's current position")
+        if common::action_button(ui, tr("Set Home Here"))
+            .on_hover_text(tr("Set home to the vehicle's current position"))
             .clicked()
         {
             app.ask(
-                "Set home",
-                "Set home to the vehicle's current location?",
+                tr("Set home"),
+                tr("Set home to the vehicle's current location?"),
                 vec![Command::SetHomeHere],
             );
         }
-        if ui.button("Reboot").clicked() {
+        if ui.button(tr("Reboot")).clicked() {
             app.ask(
-                "Reboot autopilot",
+                tr("Reboot autopilot"),
                 "Reboot the flight controller? The link will drop briefly.",
                 vec![Command::Reboot],
             );
@@ -555,7 +562,7 @@ fn gauges(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         gauge(
             ui,
             w,
-            "Speed",
+            tr("Speed"),
             u.speed.suffix(),
             u.speed.from_mps(v.groundspeed as f64) as f32,
             0.0,
@@ -564,7 +571,7 @@ fn gauges(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         gauge(
             ui,
             w,
-            "Altitude",
+            tr("Altitude"),
             u.distance.suffix(),
             u.distance.from_m(v.alt_rel as f64) as f32,
             0.0,
@@ -572,8 +579,8 @@ fn gauges(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         );
     });
     ui.horizontal(|ui| {
-        gauge(ui, w, "Vertical speed", "m/s", v.climb_rate, -5.0, 5.0);
-        gauge(ui, w, "Battery", "V", v.battery.voltage, 12.0, 17.0);
+        gauge(ui, w, tr("Vertical speed"), "m/s", v.climb_rate, -5.0, 5.0);
+        gauge(ui, w, tr("Battery"), "V", v.battery.voltage, 12.0, 17.0);
     });
 }
 
@@ -633,7 +640,7 @@ fn gauge(ui: &mut Ui, size: f32, title: &str, unit: &str, value: f32, min: f32, 
 
 fn status(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
     ui.horizontal(|ui| {
-        ui.label("Filter");
+        ui.label(tr("Filter"));
         ui.text_edit_singleline(&mut app.data.status_filter);
     });
     let f = app.data.status_filter.to_lowercase();
@@ -681,7 +688,7 @@ fn servo(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
         .striped(true)
         .show(ui, |ui| {
             ui.label(RichText::new("Ch").strong());
-            ui.label(RichText::new("Output").strong());
+            ui.label(RichText::new(tr("Output")).strong());
             ui.label("");
             ui.label("");
             ui.label("");
@@ -694,19 +701,19 @@ fn servo(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
                         .text(format!("{cur}"))
                         .desired_width(100.0),
                 );
-                if ui.button("Low").clicked() {
+                if ui.button(tr("Low")).clicked() {
                     app.send(Command::SetServo {
                         channel: ch,
                         pwm: 1100,
                     });
                 }
-                if ui.button("High").clicked() {
+                if ui.button(tr("High")).clicked() {
                     app.send(Command::SetServo {
                         channel: ch,
                         pwm: 1900,
                     });
                 }
-                if ui.button("Toggle").clicked() {
+                if ui.button(tr("Toggle")).clicked() {
                     app.send(Command::SetServo {
                         channel: ch,
                         pwm: if cur > 1500 { 1100 } else { 1900 },
@@ -716,7 +723,7 @@ fn servo(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
             }
         });
     ui.separator();
-    ui.label(RichText::new("Relays").strong());
+    ui.label(RichText::new(tr("Relays")).strong());
     ui.horizontal_wrapped(|ui| {
         for (i, on) in v.relays.iter().enumerate() {
             let label = format!("Relay {i}: {}", if *on { "ON" } else { "off" });
@@ -739,27 +746,27 @@ fn servo(ui: &mut Ui, app: &mut MpApp, v: &VehicleSnapshot) {
 
 fn tlogs(ui: &mut Ui, app: &mut MpApp) {
     let t = app.snap.tlog.clone();
-    common::section(ui, "Record");
+    common::section(ui, tr("Record"));
     match &t.recording {
         Some(f) => {
             ui.label(RichText::new(format!("● Recording {f}")).color(BAD));
-            if ui.button("Stop recording").clicked() {
+            if ui.button(tr("Stop recording")).clicked() {
                 app.send(Command::StopTlogRecording);
             }
         }
         None => {
-            if common::action_button(ui, "Start recording").clicked() {
+            if common::action_button(ui, tr("Start recording")).clicked() {
                 app.send(Command::StartTlogRecording);
             }
         }
     }
-    common::section(ui, "Playback");
+    common::section(ui, tr("Playback"));
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Load Log").clicked() {
+        if common::action_button(ui, tr("Load Log")).clicked() {
             app.files
                 .pick(FilePurpose::PlayTlog, false, "", common::TLOG_FILTERS);
         }
-        ui.label("Speed");
+        ui.label(tr("Speed"));
         egui::ComboBox::from_id_salt("tlog_speed")
             .selected_text(format!("{}x", app.data.tlog_speed))
             .show_ui(ui, |ui| {
@@ -779,23 +786,27 @@ fn tlogs(ui: &mut Ui, app: &mut MpApp) {
         );
         ui.horizontal(|ui| {
             if ui
-                .button(if pb.paused { "▶ Play" } else { "⏸ Pause" })
+                .button(if pb.paused {
+                    tr("▶ Play")
+                } else {
+                    tr("⏸ Pause")
+                })
                 .clicked()
             {
                 app.send(Command::PauseTlog(!pb.paused));
             }
-            if ui.button("⏹ Stop").clicked() {
+            if ui.button(tr("⏹ Stop")).clicked() {
                 app.send(Command::StopTlog);
             }
         });
     } else {
-        ui.label(RichText::new("No telemetry log loaded").color(MUTED));
+        ui.label(RichText::new(tr("No telemetry log loaded")).color(MUTED));
     }
 }
 
 fn messages(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal(|ui| {
-        ui.label("Filter");
+        ui.label(tr("Filter"));
         ui.text_edit_singleline(&mut app.data.msg_filter);
     });
     let f = app.data.msg_filter.to_lowercase();
@@ -820,12 +831,12 @@ fn messages(ui: &mut Ui, app: &mut MpApp) {
 
 fn scripts(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal(|ui| {
-        if ui.button("⟳ Refresh").clicked() {
+        if ui.button(tr("⟳ Refresh")).clicked() {
             app.send(Command::RefreshScripts);
         }
         if ui
-            .button("⬆ Upload…")
-            .on_hover_text("Upload a .lua file to /APM/scripts")
+            .button(tr("⬆ Upload…"))
+            .on_hover_text(tr("Upload a .lua file to /APM/scripts"))
             .clicked()
         {
             app.files.pick(
@@ -836,7 +847,7 @@ fn scripts(ui: &mut Ui, app: &mut MpApp) {
             );
         }
         if ui
-            .button("↻ Restart scripting")
+            .button(tr("↻ Restart scripting"))
             .on_hover_text("MAV_CMD_SCRIPTING restart: reloads every script")
             .clicked()
         {
@@ -845,7 +856,7 @@ fn scripts(ui: &mut Ui, app: &mut MpApp) {
     });
     let scripts = app.snap.scripts.clone();
     if scripts.is_empty() {
-        ui.label(RichText::new("No scripts").color(MUTED));
+        ui.label(RichText::new(tr("No scripts")).color(MUTED));
     }
     egui::Grid::new("scripts")
         .num_columns(4)
@@ -857,24 +868,24 @@ fn scripts(ui: &mut Ui, app: &mut MpApp) {
                     ui.label(RichText::new(&s.description).color(MUTED));
                 });
                 ui.label(if s.running {
-                    RichText::new("running").color(OK)
+                    RichText::new(tr("running")).color(OK)
                 } else {
-                    RichText::new("stopped").color(MUTED)
+                    RichText::new(tr("stopped")).color(MUTED)
                 });
                 if s.running {
-                    if ui.button("Stop").clicked() {
+                    if ui.button(tr("Stop")).clicked() {
                         app.send(Command::StopScript(s.name.clone()));
                     }
-                } else if common::action_button(ui, "Run").clicked() {
+                } else if common::action_button(ui, tr("Run")).clicked() {
                     app.send(Command::RunScript(s.name.clone()));
                 }
                 if ui
                     .small_button("🗑")
-                    .on_hover_text("Delete from the vehicle")
+                    .on_hover_text(tr("Delete from the vehicle"))
                     .clicked()
                 {
                     app.ask(
-                        "Delete script?",
+                        tr("Delete script?"),
                         format!("Delete /APM/scripts/{} from the vehicle?", s.name),
                         vec![Command::DeleteScript(s.name.clone())],
                     );

@@ -6,6 +6,7 @@
 use super::common::{self, BAD, FilePurpose, FileResult, INFO, MP_GREEN, MUTED, OK, WARN};
 use crate::app::{BAUDS, MpApp};
 use crate::backend::{Command, FollowMeConfig, Formation, GeotagMatch, NmeaOutput, NmeaSource};
+use crate::i18n::tr;
 use crate::units::Quantity;
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2, vec2};
 
@@ -33,13 +34,13 @@ impl ToolsPage {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            ToolsPage::Inspector => "MAVLink Inspector",
-            ToolsPage::FollowMe => "Follow Me",
-            ToolsPage::Swarm => "Swarm / Formation",
-            ToolsPage::Geotag => "Geotag Images",
-            ToolsPage::Terrain => "Terrain Server",
-            ToolsPage::Camera => "Camera / Video",
-            ToolsPage::NmeaOut => "NMEA Output",
+            ToolsPage::Inspector => tr("MAVLink Inspector"),
+            ToolsPage::FollowMe => tr("Follow Me"),
+            ToolsPage::Swarm => tr("Swarm / Formation"),
+            ToolsPage::Geotag => tr("Geotag Images"),
+            ToolsPage::Terrain => tr("Terrain Server"),
+            ToolsPage::Camera => tr("Camera / Video"),
+            ToolsPage::NmeaOut => tr("NMEA Output"),
         }
     }
 }
@@ -120,7 +121,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         .resizable(false)
         .exact_size(200.0)
         .show(ui, |ui| {
-            ui.label(RichText::new("Tools").strong().color(MP_GREEN));
+            ui.label(RichText::new(tr("Tools")).strong().color(MP_GREEN));
             for p in ToolsPage::ALL {
                 if ui
                     .add_sized(
@@ -157,7 +158,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
 fn not_connected(ui: &mut Ui, app: &MpApp) -> bool {
     if !app.connected() {
         ui.label(
-            RichText::new("Not connected — connect to a vehicle to use this tool.").color(WARN),
+            RichText::new(tr("Not connected — connect to a vehicle to use this tool.")).color(WARN),
         );
         ui.separator();
         return true;
@@ -168,30 +169,34 @@ fn not_connected(ui: &mut Ui, app: &MpApp) -> bool {
 // ---------------------------------------------------------------------------------------------
 
 fn inspector(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "MAVLink Inspector");
+    common::section(ui, tr("MAVLink Inspector"));
     not_connected(ui, app);
     let st = app.snap.inspector.clone();
     ui.horizontal(|ui| {
-        ui.label("Filter");
+        ui.label(tr("Filter"));
         ui.add(
             egui::TextEdit::singleline(&mut app.tools.inspector_filter)
-                .hint_text("name, msgid, sysid/compid or field")
+                .hint_text(tr("name, msgid, sysid/compid or field"))
                 .desired_width(260.0),
         );
         if ui
-            .button(if st.paused { "▶ Resume" } else { "⏸ Pause" })
+            .button(if st.paused {
+                tr("▶ Resume")
+            } else {
+                tr("⏸ Pause")
+            })
             .clicked()
         {
             app.send(Command::InspectorPause(!st.paused));
         }
-        if ui.button("Clear").clicked() {
+        if ui.button(tr("Clear")).clicked() {
             app.send(Command::InspectorClear);
         }
         ui.label(RichText::new(format!("{} streams", st.entries.len())).color(MUTED));
     });
     let rows = st.filtered(&app.tools.inspector_filter);
     if rows.is_empty() {
-        ui.label(RichText::new("No messages").color(MUTED));
+        ui.label(RichText::new(tr("No messages")).color(MUTED));
         return;
     }
     let mut last: Option<(u8, u8)> = None;
@@ -253,8 +258,8 @@ fn inspector(ui: &mut Ui, app: &mut MpApp) {
 // ---------------------------------------------------------------------------------------------
 
 fn follow_me(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Follow Me");
-    ui.label(RichText::new("Reads the ground station's position from an NMEA GPS (GGA/RMC) and sends Guided targets so the vehicle follows it.").color(MUTED));
+    common::section(ui, tr("Follow Me"));
+    ui.label(RichText::new(tr("Reads the ground station's position from an NMEA GPS (GGA/RMC) and sends Guided targets so the vehicle follows it.")).color(MUTED));
     not_connected(ui, app);
     let st = app.snap.follow_me.clone();
     let ports = app.snap.serial_ports.clone();
@@ -265,21 +270,21 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
             .num_columns(2)
             .spacing(vec2(10.0, 6.0))
             .show(ui, |ui| {
-                ui.label("NMEA source");
+                ui.label(tr("NMEA source"));
                 ui.horizontal(|ui| {
                     ui.radio_value(&mut t.follow_udp, false, "Serial");
                     ui.radio_value(&mut t.follow_udp, true, "UDP");
                 });
                 ui.end_row();
                 if t.follow_udp {
-                    ui.label("UDP port");
+                    ui.label(tr("UDP port"));
                     ui.add(egui::DragValue::new(&mut t.follow_udp_port).range(1..=65535));
                 } else {
                     let (mut port, mut baud) = match &t.follow.source {
                         NmeaSource::Serial { port, baud } => (port.clone(), *baud),
                         NmeaSource::Udp { .. } => (String::new(), 4800),
                     };
-                    ui.label("Port / baud");
+                    ui.label(tr("Port / baud"));
                     ui.horizontal(|ui| {
                         egui::ComboBox::from_id_salt("fm_port")
                             .selected_text(if port.is_empty() {
@@ -307,7 +312,7 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
                     t.follow.source = NmeaSource::Serial { port, baud };
                 }
                 ui.end_row();
-                ui.label("Offset north");
+                ui.label(tr("Offset north"));
                 common::unit_drag(
                     ui,
                     &mut t.follow.offset_n_m,
@@ -316,7 +321,7 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
                     -500.0..=500.0,
                 );
                 ui.end_row();
-                ui.label("Offset east");
+                ui.label(tr("Offset east"));
                 common::unit_drag(
                     ui,
                     &mut t.follow.offset_e_m,
@@ -325,7 +330,7 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
                     -500.0..=500.0,
                 );
                 ui.end_row();
-                ui.label("Altitude (above home)");
+                ui.label(tr("Altitude (above home)"));
                 common::unit_drag(
                     ui,
                     &mut t.follow.alt_m,
@@ -334,7 +339,7 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
                     2.0..=500.0,
                 );
                 ui.end_row();
-                ui.label("Update rate");
+                ui.label(tr("Update rate"));
                 ui.add(
                     egui::DragValue::new(&mut t.follow.rate_hz)
                         .range(0.2..=10.0)
@@ -349,15 +354,15 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
         if st.active {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("■ Stop Follow Me").color(Color32::WHITE))
+                    egui::Button::new(RichText::new(tr("■ Stop Follow Me")).color(Color32::WHITE))
                         .fill(BAD),
                 )
                 .clicked()
             {
                 app.send(Command::FollowMeStop);
             }
-            common::badge(ui, "ACTIVE", OK);
-        } else if common::action_button(ui, "▶ Start Follow Me").clicked() {
+            common::badge(ui, tr("ACTIVE"), OK);
+        } else if common::action_button(ui, tr("▶ Start Follow Me")).clicked() {
             let cfg = app.tools.follow_config();
             app.send(Command::FollowMeStart(cfg));
         }
@@ -368,31 +373,31 @@ fn follow_me(ui: &mut Ui, app: &mut MpApp) {
     egui::Grid::new("follow_status")
         .num_columns(2)
         .show(ui, |ui| {
-            ui.label("Source");
+            ui.label(tr("Source"));
             ui.label(if st.active {
                 st.config.source.describe()
             } else {
                 "—".into()
             });
             ui.end_row();
-            ui.label("GCS position");
+            ui.label(tr("GCS position"));
             ui.label(
                 st.gcs
                     .map(|g| format!("{:.7}, {:.7}", g.lat, g.lon))
-                    .unwrap_or_else(|| "no fix".into()),
+                    .unwrap_or_else(|| tr("no fix").into()),
             );
             ui.end_row();
-            ui.label("Target");
+            ui.label(tr("Target"));
             ui.label(
                 st.target
                     .map(|g| format!("{:.7}, {:.7} @ {}", g.lat, g.lon, units.alt(g.alt)))
                     .unwrap_or_else(|| "—".into()),
             );
             ui.end_row();
-            ui.label("NMEA sentences");
+            ui.label(tr("NMEA sentences"));
             ui.label(st.sentences.to_string());
             ui.end_row();
-            ui.label("Targets sent");
+            ui.label(tr("Targets sent"));
             ui.label(st.targets_sent.to_string());
             ui.end_row();
         });
@@ -409,7 +414,7 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
     let units = app.settings.units;
     let modes: Vec<&str> = app.snap.vehicle.vehicle_type.modes().to_vec();
     ui.horizontal(|ui| {
-        ui.label("Formation");
+        ui.label(tr("Formation"));
         let t = &mut app.tools;
         let mut changed = false;
         egui::ComboBox::from_id_salt("swarm_form")
@@ -421,7 +426,7 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
                         .changed();
                 }
             });
-        ui.label("Spacing");
+        ui.label(tr("Spacing"));
         changed |= common::unit_drag(
             ui,
             &mut t.swarm_spacing,
@@ -439,14 +444,14 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
         }
     });
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Arm all").clicked() {
+        if common::action_button(ui, tr("Arm all")).clicked() {
             app.ask(
-                "Arm all vehicles?",
+                tr("Arm all vehicles?"),
                 format!("Arm {} vehicles at once.", st.vehicles.len()),
                 vec![Command::SwarmArmAll(true)],
             );
         }
-        if ui.button("Disarm all").clicked() {
+        if ui.button(tr("Disarm all")).clicked() {
             app.send(Command::SwarmArmAll(false));
         }
         egui::ComboBox::from_id_salt("swarm_mode")
@@ -456,7 +461,7 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
                     ui.selectable_value(&mut app.tools.swarm_mode, (*m).to_owned(), *m);
                 }
             });
-        if ui.button("Set mode all").clicked() {
+        if ui.button(tr("Set mode all")).clicked() {
             app.send(Command::SwarmSetModeAll(app.tools.swarm_mode.clone()));
         }
         common::unit_drag(
@@ -466,20 +471,20 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
             Quantity::Altitude,
             1.0..=200.0,
         );
-        if ui.button("Takeoff all").clicked() {
+        if ui.button(tr("Takeoff all")).clicked() {
             app.send(Command::SwarmTakeoffAll(app.tools.swarm_takeoff_alt));
         }
         if st.following {
             if ui
                 .add(
-                    egui::Button::new(RichText::new("■ Stop formation").color(Color32::WHITE))
+                    egui::Button::new(RichText::new(tr("■ Stop formation")).color(Color32::WHITE))
                         .fill(BAD),
                 )
                 .clicked()
             {
                 app.send(Command::SwarmFollow(false));
             }
-        } else if common::action_button(ui, "▶ Hold formation").clicked() {
+        } else if common::action_button(ui, tr("▶ Hold formation")).clicked() {
             app.send(Command::SwarmFollow(true));
         }
     });
@@ -491,14 +496,14 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
             .spacing(vec2(12.0, 4.0))
             .show(ui, |ui| {
                 for h in [
-                    "Leader",
-                    "Sysid",
-                    "Mode",
-                    "Armed",
+                    tr("Leader"),
+                    tr("Sysid"),
+                    tr("Mode"),
+                    tr("Armed"),
                     "Alt",
-                    "Battery",
+                    tr("Battery"),
                     "GPS",
-                    "Slot error",
+                    tr("Slot error"),
                 ] {
                     ui.label(RichText::new(h).strong());
                 }
@@ -511,16 +516,16 @@ fn swarm(ui: &mut Ui, app: &mut MpApp) {
                     ui.label(RichText::new(v.sysid.to_string()).strong());
                     ui.label(&v.mode);
                     ui.label(if v.armed {
-                        RichText::new("ARMED").color(BAD)
+                        RichText::new(tr("ARMED")).color(BAD)
                     } else {
-                        RichText::new("disarmed").color(MUTED)
+                        RichText::new(tr("disarmed")).color(MUTED)
                     });
                     ui.label(units.alt(v.alt_m as f64));
                     ui.label(format!("{:.0}%", v.battery_pct));
                     ui.label(if v.gps_ok {
                         RichText::new("OK").color(OK)
                     } else {
-                        RichText::new("NO FIX").color(BAD)
+                        RichText::new(tr("NO FIX")).color(BAD)
                     });
                     ui.label(
                         v.slot_error_m
@@ -568,23 +573,23 @@ fn formation_preview(ui: &mut Ui, st: &crate::backend::SwarmStatus) {
 // ---------------------------------------------------------------------------------------------
 
 fn geotag(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Geotag Images");
-    ui.label(RichText::new("Match photos to CAM/TRIG events (or the GPS track) in a DataFlash log and write location.txt.").color(MUTED));
+    common::section(ui, tr("Geotag Images"));
+    ui.label(RichText::new(tr("Match photos to CAM/TRIG events (or the GPS track) in a DataFlash log and write location.txt.")).color(MUTED));
     let st = app.snap.geotag.clone();
     egui::Grid::new("geo_pick")
         .num_columns(3)
         .spacing(vec2(8.0, 6.0))
         .show(ui, |ui| {
-            ui.label("Log");
+            ui.label(tr("Log"));
             ui.add(egui::TextEdit::singleline(&mut app.tools.geotag_log).desired_width(360.0));
-            if ui.button("Browse…").clicked() {
+            if ui.button(tr("Browse…")).clicked() {
                 app.files
                     .pick(FilePurpose::GeotagLog, false, "", common::LOG_FILTERS);
             }
             ui.end_row();
-            ui.label("Photo folder");
+            ui.label(tr("Photo folder"));
             ui.add(egui::TextEdit::singleline(&mut app.tools.geotag_folder).desired_width(360.0));
-            if ui.button("Browse…").clicked() {
+            if ui.button(tr("Browse…")).clicked() {
                 app.files.pick_folder(FilePurpose::GeotagFolder);
             }
             ui.end_row();
@@ -593,7 +598,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
         let ready =
             !app.tools.geotag_log.trim().is_empty() && !app.tools.geotag_folder.trim().is_empty();
         if ui
-            .add_enabled(ready && !st.busy, egui::Button::new("Pre-process"))
+            .add_enabled(ready && !st.busy, egui::Button::new(tr("Pre-process")))
             .clicked()
         {
             app.send(Command::GeotagLoad {
@@ -613,7 +618,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
         );
     });
     ui.horizontal(|ui| {
-        ui.label("Match");
+        ui.label(tr("Match"));
         let mut mode = st.mode;
         for m in GeotagMatch::ALL {
             if ui.radio_value(&mut mode, m, m.label()).changed() {
@@ -622,7 +627,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
         }
     });
     ui.horizontal(|ui| {
-        ui.label("Camera clock offset");
+        ui.label(tr("Camera clock offset"));
         if (app.tools.geotag_offset - st.offset_s).abs() > 1e-9
             && !ui.memory(|m| m.focused().is_some())
         {
@@ -640,7 +645,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
             app.send(Command::GeotagSetOffset(app.tools.geotag_offset));
         }
         if ui
-            .add_enabled(st.photos > 0, egui::Button::new("Estimate offset"))
+            .add_enabled(st.photos > 0, egui::Button::new(tr("Estimate offset")))
             .clicked()
         {
             app.send(Command::GeotagEstimateOffset);
@@ -661,7 +666,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
             ),
         );
         if ui
-            .add_enabled(matched > 0, egui::Button::new("Export location.txt…"))
+            .add_enabled(matched > 0, egui::Button::new(tr("Export location.txt…")))
             .clicked()
         {
             app.files
@@ -677,7 +682,14 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
         .striped(true)
         .spacing(vec2(12.0, 3.0))
         .show(ui, |ui| {
-            for h in ["File", "Photo time", "Latitude", "Longitude", "Alt", "Yaw"] {
+            for h in [
+                tr("File"),
+                tr("Photo time"),
+                tr("Latitude"),
+                tr("Longitude"),
+                "Alt",
+                tr("Yaw"),
+            ] {
                 ui.label(RichText::new(h).strong());
             }
             ui.end_row();
@@ -694,7 +706,7 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
                     ui.label(app.settings.units.alt(r.alt_m));
                     ui.label(format!("{:.0}°", r.yaw_deg));
                 } else {
-                    ui.label(RichText::new("no match").color(WARN));
+                    ui.label(RichText::new(tr("no match")).color(WARN));
                     ui.label("");
                     ui.label("");
                     ui.label("");
@@ -707,12 +719,12 @@ fn geotag(ui: &mut Ui, app: &mut MpApp) {
 // ---------------------------------------------------------------------------------------------
 
 fn terrain(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Terrain Server");
+    common::section(ui, tr("Terrain Server"));
     ui.label(RichText::new("Answers the vehicle's TERRAIN_REQUEST with TERRAIN_DATA from the ground station's elevation tiles (needed for terrain following without an SD-card terrain cache).").color(MUTED));
     let st = app.snap.terrain.clone();
     let mut enabled = st.enabled;
     if ui
-        .checkbox(&mut enabled, "Serve terrain to the vehicle")
+        .checkbox(&mut enabled, tr("Serve terrain to the vehicle"))
         .changed()
     {
         app.send(Command::TerrainServerEnable(enabled));
@@ -721,33 +733,33 @@ fn terrain(ui: &mut Ui, app: &mut MpApp) {
         .num_columns(2)
         .spacing(vec2(12.0, 4.0))
         .show(ui, |ui| {
-            ui.label("Source");
+            ui.label(tr("Source"));
             ui.label(if st.source.is_empty() {
                 "—".into()
             } else {
                 st.source.clone()
             });
             ui.end_row();
-            ui.label("Requests served");
+            ui.label(tr("Requests served"));
             ui.label(
                 RichText::new(st.requests_served.to_string())
                     .strong()
                     .color(MP_GREEN),
             );
             ui.end_row();
-            ui.label("Grid blocks sent");
+            ui.label(tr("Grid blocks sent"));
             ui.label(st.blocks_sent.to_string());
             ui.end_row();
-            ui.label("Dropped while busy");
+            ui.label(tr("Dropped while busy"));
             ui.label(st.requests_dropped.to_string());
             ui.end_row();
-            ui.label("Terrain checks");
+            ui.label(tr("Terrain checks"));
             ui.label(st.checks.to_string());
             ui.end_row();
-            ui.label("Tiles cached");
+            ui.label(tr("Tiles cached"));
             ui.label(st.tiles_cached.to_string());
             ui.end_row();
-            ui.label("Last request");
+            ui.label(tr("Last request"));
             ui.label(
                 st.last_request
                     .map(|g| format!("{:.6}, {:.6}", g.lat, g.lon))
@@ -760,7 +772,7 @@ fn terrain(ui: &mut Ui, app: &mut MpApp) {
 // ---------------------------------------------------------------------------------------------
 
 fn camera(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Camera / Video");
+    common::section(ui, tr("Camera / Video"));
     ui.label(
         RichText::new(
             "MAVLink cameras (CAMERA_INFORMATION) and their video streams. Open a stream URI in a \
@@ -771,7 +783,7 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
     not_connected(ui, app);
     let st = app.snap.camera.clone();
     ui.horizontal(|ui| {
-        if ui.button("Refresh cameras").clicked() {
+        if ui.button(tr("Refresh cameras")).clicked() {
             app.send(Command::CameraRefresh);
         }
         let ready = st.pending.is_none() && app.connected();
@@ -798,16 +810,16 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
             app.send(Command::CameraCapture);
         }
         if ui
-            .add_enabled(ready, egui::Button::new("Trigger shutter"))
+            .add_enabled(ready, egui::Button::new(tr("Trigger shutter")))
             .on_hover_text("DO_DIGICAM_CONTROL (servo/relay triggered cameras)")
             .clicked()
         {
             app.send(Command::CameraTrigger);
         }
         let rec = if st.recording {
-            "⏹ Stop recording"
+            tr("⏹ Stop recording")
         } else {
-            "⏺ Record"
+            tr("⏺ Record")
         };
         if ui.add_enabled(ready, egui::Button::new(rec)).clicked() {
             app.send(Command::CameraRecord(!st.recording));
@@ -817,16 +829,22 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
     if let Some(what) = &st.pending {
         ui.label(format!("{what} awaiting acknowledgement…"));
     } else if !st.recording_known {
-        ui.label(RichText::new("Recording status unknown").color(MUTED));
+        ui.label(RichText::new(tr("Recording status unknown")).color(MUTED));
     }
     if st.cameras.is_empty() {
-        ui.label(RichText::new("No MAVLink camera has announced itself yet").color(MUTED));
+        ui.label(RichText::new(tr("No MAVLink camera has announced itself yet")).color(MUTED));
     } else {
         egui::Grid::new("cameras")
             .num_columns(5)
             .striped(true)
             .show(ui, |ui| {
-                for h in ["ID", "Vendor / model", "Firmware", "Resolution", "Modes"] {
+                for h in [
+                    "ID",
+                    tr("Vendor / model"),
+                    tr("Firmware"),
+                    tr("Resolution"),
+                    tr("Modes"),
+                ] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -847,16 +865,23 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
                 }
             });
     }
-    common::section(ui, "Video streams");
+    common::section(ui, tr("Video streams"));
     if st.streams.is_empty() {
-        ui.label(RichText::new("No video streams reported").color(MUTED));
+        ui.label(RichText::new(tr("No video streams reported")).color(MUTED));
         return;
     }
     egui::Grid::new("camera_streams")
         .num_columns(6)
         .striped(true)
         .show(ui, |ui| {
-            for h in ["Stream", "Type", "Format", "URI", "", "State"] {
+            for h in [
+                tr("Stream"),
+                tr("Type"),
+                tr("Format"),
+                "URI",
+                "",
+                tr("State"),
+            ] {
                 ui.label(RichText::new(h).strong());
             }
             ui.end_row();
@@ -873,13 +898,13 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
                 ));
                 let url = s.playback_url.clone().unwrap_or_else(|| s.uri.clone());
                 ui.label(RichText::new(&url).monospace());
-                if ui.small_button("Copy").clicked() {
+                if ui.small_button(tr("Copy")).clicked() {
                     ui.ctx().copy_text(url);
                 }
                 ui.label(if s.running {
-                    RichText::new("streaming").color(OK)
+                    RichText::new(tr("streaming")).color(OK)
                 } else {
-                    RichText::new("stopped").color(MUTED)
+                    RichText::new(tr("stopped")).color(MUTED)
                 });
                 ui.end_row();
             }
@@ -887,7 +912,7 @@ fn camera(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn nmea_out(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "NMEA Output");
+    common::section(ui, tr("NMEA Output"));
     ui.label(
         RichText::new(
             "Sends the vehicle position as NMEA (GGA, RMC, VTG, GLL, HDG) at 5 Hz, for chart \
@@ -907,9 +932,9 @@ fn nmea_out(ui: &mut Ui, app: &mut MpApp) {
         match (&mut t.nmea_out, t.nmea_out_serial) {
             (NmeaOutput::Udp { host, port }, false) => {
                 ui.horizontal(|ui| {
-                    ui.label("Host");
+                    ui.label(tr("Host"));
                     ui.add(egui::TextEdit::singleline(host).desired_width(140.0));
-                    ui.label("Port");
+                    ui.label(tr("Port"));
                     ui.add(egui::DragValue::new(port).range(1..=65535));
                 });
             }
@@ -953,12 +978,12 @@ fn nmea_out(ui: &mut Ui, app: &mut MpApp) {
     });
     ui.horizontal(|ui| {
         if st.active {
-            if ui.button("⏹ Stop").clicked() {
+            if ui.button(tr("⏹ Stop")).clicked() {
                 app.send(Command::NmeaOutStop);
             }
             let to = st.target.as_ref().map(|t| t.describe()).unwrap_or_default();
             common::badge(ui, &format!("sending to {to}"), OK);
-        } else if ui.button("▶ Start").clicked() {
+        } else if ui.button(tr("▶ Start")).clicked() {
             let target = app.tools.nmea_out.clone();
             app.send(Command::NmeaOutStart(target));
         }

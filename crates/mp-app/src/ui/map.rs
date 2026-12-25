@@ -1,6 +1,7 @@
 //! Slippy-map helpers on top of `walkers` (OSM tiles, works offline with a plain background).
 
 use super::common::DARKER;
+use crate::i18n::tr;
 use egui::{Align2, Color32, FontId, Pos2, Response, Shape, Stroke, Ui, pos2, vec2};
 use walkers::{HttpTiles, Map, MapMemory, Projector, TileId, Tiles, lat_lon};
 
@@ -191,7 +192,7 @@ pub fn show<R>(
     let attrib = if online {
         "OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors"
     } else {
-        "offline – no tiles"
+        tr("offline – no tiles")
     };
     p.text(
         r.right_bottom() - vec2(6.0, 4.0),

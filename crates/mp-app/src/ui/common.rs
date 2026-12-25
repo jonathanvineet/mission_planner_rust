@@ -1,6 +1,7 @@
 //! Shared UI plumbing: theme, colours, toasts, per-panel panic guard, background file dialogs.
 
 use crate::backend::{AlertLevel, CheckState, Grade, ToastLevel};
+use crate::i18n::tr;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use egui::{Color32, RichText, Stroke, Ui};
 use std::collections::HashMap;
@@ -105,14 +106,16 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) -> egui::Response {
         .stroke(Stroke::new(1.0, color))
         .corner_radius(4.0)
         .inner_margin(egui::Margin::symmetric(6, 1))
-        .show(ui, |ui| ui.label(RichText::new(text).color(color).strong()))
+        .show(ui, |ui| {
+            ui.label(RichText::new(tr(text)).color(color).strong())
+        })
         .response
 }
 
 /// A green MP-style action button.
 pub fn action_button(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).color(Color32::BLACK).strong())
+        egui::Button::new(RichText::new(tr(text)).color(Color32::BLACK).strong())
             .fill(MP_GREEN)
             .min_size(egui::vec2(90.0, 24.0)),
     )
@@ -120,7 +123,7 @@ pub fn action_button(ui: &mut Ui, text: &str) -> egui::Response {
 
 pub fn section(ui: &mut Ui, title: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(title).strong().color(MP_GREEN).size(15.0));
+    ui.label(RichText::new(tr(title)).strong().color(MP_GREEN).size(15.0));
     ui.separator();
 }
 
@@ -248,8 +251,8 @@ impl PanelGuard {
             egui::Frame::new().fill(Color32::from_rgb(0x40, 0x18, 0x18)).stroke(Stroke::new(1.0, BAD)).inner_margin(12.0).corner_radius(6.0).show(ui, |ui| {
                 ui.label(RichText::new(format!("⚠ The {name} panel hit an internal error")).color(BAD).strong().size(16.0));
                 ui.label(RichText::new(&err).monospace());
-                ui.label("The rest of the application is unaffected. You can retry; if it keeps failing, please report it with the log.");
-                retry = ui.button("Retry").clicked();
+                ui.label(tr("The rest of the application is unaffected. You can retry; if it keeps failing, please report it with the log."));
+                retry = ui.button(tr("Retry")).clicked();
             });
             if retry {
                 self.errors.remove(name);

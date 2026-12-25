@@ -5,6 +5,7 @@ use crate::backend::{
     Backend, BackendEvent, BackendSnapshot, Command, ConnectionKind, ConnectionRequest, LinkState,
     MissionKind, ParamSet, ToastLevel,
 };
+use crate::i18n::tr;
 use crate::settings::{ConnKindSetting, Settings, SettingsStore};
 use crate::ui::common::{
     self, BAD, FileDialogs, FileResult, MP_GREEN, OK, PanelGuard, Toasts, WARN,
@@ -411,6 +412,7 @@ impl MpApp {
 
     /// Draw one frame (everything inside the root `Ui`).
     pub fn ui(&mut self, ui: &mut Ui) {
+        let _language = self.settings.language.activate();
         let ctx = ui.ctx().clone();
         self.now = ctx.input(|i| i.time);
         if !self.theme_applied {
@@ -460,14 +462,14 @@ impl MpApp {
         let mut answer = None;
         egui::Modal::new(egui::Id::unique("confirm")).show(ctx, |ui| {
             ui.set_max_width(420.0);
-            ui.heading(&c.title);
-            ui.label(&c.text);
+            ui.heading(tr(&c.title));
+            ui.label(tr(&c.text));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if common::action_button(ui, "Yes").clicked() {
+                if common::action_button(ui, tr("Yes")).clicked() {
                     answer = Some(true);
                 }
-                if ui.button("Cancel").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
+                if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape)) {
                     answer = Some(false);
                 }
             });
@@ -486,7 +488,7 @@ impl MpApp {
     }
 
     fn top_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new("Mission Planner")
                     .strong()
@@ -497,7 +499,7 @@ impl MpApp {
             ui.separator();
             for t in Tab::ALL {
                 let sel = self.tab == t;
-                let txt = RichText::new(format!("{} {}", t.icon(), t.label()))
+                let txt = RichText::new(format!("{} {}", t.icon(), tr(t.label())))
                     .strong()
                     .color(if sel { Color32::BLACK } else { Color32::WHITE });
                 let b = egui::Button::new(txt)
@@ -532,11 +534,11 @@ impl MpApp {
         let connected = self.connected();
         let connecting = self.snap.link.state == LinkState::Connecting;
         let label = if connected {
-            "⏏ DISCONNECT"
+            tr("⏏ DISCONNECT")
         } else if connecting {
-            "… CONNECTING"
+            tr("… CONNECTING")
         } else {
-            "🔌 CONNECT"
+            tr("🔌 CONNECT")
         };
         let b = egui::Button::new(RichText::new(label).strong().color(Color32::BLACK))
             .fill(if connected { WARN } else { MP_GREEN })
@@ -556,10 +558,10 @@ impl MpApp {
             .width(60.0)
             .selected_text(
                 cur.map(|s| format!("ID {s}"))
-                    .unwrap_or_else(|| "ID any".into()),
+                    .unwrap_or_else(|| tr("ID any").into()),
             )
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.settings.target_sysid, None, "any");
+                ui.selectable_value(&mut self.settings.target_sysid, None, tr("any"));
                 for s in seen
                     .iter()
                     .copied()
@@ -615,7 +617,7 @@ impl MpApp {
                             );
                         }
                         if ports.is_empty() {
-                            ui.label("No serial ports found");
+                            ui.label(tr("No serial ports found"));
                         }
                     });
                 if r.response.clicked() {
@@ -657,10 +659,10 @@ impl MpApp {
         let v = &self.snap.vehicle;
         ui.horizontal(|ui| {
             let (txt, col) = match &l.state {
-                LinkState::Connected => ("● Connected", OK),
-                LinkState::Connecting => ("● Connecting", WARN),
-                LinkState::Disconnected => ("● Disconnected", Color32::GRAY),
-                LinkState::Error(_) => ("● Link error", BAD),
+                LinkState::Connected => (tr("● Connected"), OK),
+                LinkState::Connecting => (tr("● Connecting"), WARN),
+                LinkState::Disconnected => (tr("● Disconnected"), Color32::GRAY),
+                LinkState::Error(_) => (tr("● Link error"), BAD),
             };
             ui.label(RichText::new(txt).color(col));
             if let LinkState::Error(e) = &l.state {
@@ -696,7 +698,7 @@ impl MpApp {
                     ));
                     ui.label(RichText::new(&v.mode).strong());
                     ui.label(
-                        RichText::new(if v.armed { "ARMED" } else { "DISARMED" })
+                        RichText::new(if v.armed { tr("ARMED") } else { tr("DISARMED") })
                             .color(if v.armed { BAD } else { OK })
                             .strong(),
                     );

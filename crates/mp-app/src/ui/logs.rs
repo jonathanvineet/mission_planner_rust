@@ -4,6 +4,7 @@
 use super::common::{self, FilePurpose, FileResult, MUTED, OK, check_color, check_icon};
 use crate::app::MpApp;
 use crate::backend::{Command, LogData};
+use crate::i18n::tr;
 use egui::{Color32, RichText, Ui};
 use egui_plot::{Legend, Line, Plot};
 use std::collections::BTreeSet;
@@ -139,13 +140,13 @@ pub fn on_file(app: &mut MpApp, r: FileResult) {
 
 pub fn show(ui: &mut Ui, app: &mut MpApp) {
     ui.horizontal_wrapped(|ui| {
-        if common::action_button(ui, "📂 Open log…").clicked() {
+        if common::action_button(ui, tr("📂 Open log…")).clicked() {
             app.files
                 .pick(FilePurpose::OpenLog, false, "", common::LOG_FILTERS);
         }
         if app.logs.loading {
             ui.spinner();
-            ui.label("Parsing…");
+            ui.label(tr("Parsing…"));
         }
         if let Some(d) = &app.logs.log {
             ui.label(
@@ -172,7 +173,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         let Some(d) = app.logs.log.clone() else {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Open a DataFlash (.bin / .log) or telemetry (.tlog) log, or download one from the vehicle.").size(15.0).color(MUTED));
+                ui.label(RichText::new(tr("Open a DataFlash (.bin / .log) or telemetry (.tlog) log, or download one from the vehicle.")).size(15.0).color(MUTED));
             });
             return;
         };
@@ -183,7 +184,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
                 pu.line(Line::new(name, pts).color(PLOT_COLORS[i % PLOT_COLORS.len()]).width(1.4));
             }
         });
-        common::section(ui, "Automatic analysis");
+        common::section(ui, tr("Automatic analysis"));
         egui::ScrollArea::vertical().id_salt("analysis").show(ui, |ui| {
             egui::Grid::new("analysis").num_columns(3).striped(true).show(ui, |ui| {
                 for a in &d.analysis {
@@ -198,8 +199,10 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn tree(ui: &mut Ui, app: &mut MpApp) {
-    ui.add(egui::TextEdit::singleline(&mut app.logs.filter).hint_text("filter messages/fields"));
-    if !app.logs.selected.is_empty() && ui.small_button("Clear plot").clicked() {
+    ui.add(
+        egui::TextEdit::singleline(&mut app.logs.filter).hint_text(tr("filter messages/fields")),
+    );
+    if !app.logs.selected.is_empty() && ui.small_button(tr("Clear plot")).clicked() {
         app.logs.selected.clear();
     }
     let Some(d) = app.logs.log.clone() else {
@@ -257,10 +260,10 @@ fn tree(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn vehicle_logs(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Logs on vehicle");
+    common::section(ui, tr("Logs on vehicle"));
     ui.horizontal(|ui| {
         if ui
-            .add_enabled(app.connected(), egui::Button::new("⟳ List logs"))
+            .add_enabled(app.connected(), egui::Button::new(tr("⟳ List logs")))
             .clicked()
         {
             app.send(Command::ListLogs);
@@ -274,7 +277,7 @@ fn vehicle_logs(ui: &mut Ui, app: &mut MpApp) {
         );
     }
     if !app.connected() {
-        ui.label(RichText::new("Connect to list onboard logs").color(MUTED));
+        ui.label(RichText::new(tr("Connect to list onboard logs")).color(MUTED));
     }
     let list = app.snap.log_list.clone();
     egui::ScrollArea::vertical()
@@ -293,7 +296,7 @@ fn vehicle_logs(ui: &mut Ui, app: &mut MpApp) {
                                 app.snap.log_download.is_none(),
                                 egui::Button::new("⬇").small(),
                             )
-                            .on_hover_text("Download and save")
+                            .on_hover_text(tr("Download and save"))
                             .clicked()
                         {
                             app.files.pick(

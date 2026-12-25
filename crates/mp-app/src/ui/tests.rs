@@ -87,6 +87,20 @@ impl Harness {
 }
 
 #[test]
+fn language_switch_keeps_stable_tab_ids() {
+    let mut h = Harness::connected();
+    for language in crate::i18n::Language::ALL {
+        h.app.settings.language = language;
+        for tab in Tab::ALL {
+            h.app.tab = tab;
+            h.frames(2);
+            assert_eq!(h.app.settings.last_tab, tab.label());
+            assert!(h.app.guard.any_failed().is_none());
+        }
+    }
+}
+
+#[test]
 fn every_tab_renders_disconnected() {
     let mut h = Harness::new();
     for t in Tab::ALL {

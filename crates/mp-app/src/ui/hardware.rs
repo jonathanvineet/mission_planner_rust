@@ -8,6 +8,7 @@ use crate::backend::{
     CanNodeHealth, CanNodeMode, Command, ConnectionKind, JoyButtonAction, JoystickMapping,
     SikRadio, TrackerStatus, VehicleType,
 };
+use crate::i18n::tr;
 use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 /// Settings that must be identical on both radios for them to link.
@@ -182,7 +183,7 @@ fn bar(ui: &mut Ui, value: f32, lo: f32, hi: f32, text: String, width: f32) {
 pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
     let js = app.snap.joystick.clone();
     let vt = app.snap.vehicle.vehicle_type;
-    common::section(ui, "Joystick");
+    common::section(ui, tr("Joystick"));
     ui.horizontal_wrapped(|ui| {
         let name = js
             .selected
@@ -211,7 +212,7 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
                     }
                 }
             });
-        if ui.button("⟳ Rescan").clicked() {
+        if ui.button(tr("⟳ Rescan")).clicked() {
             app.send(Command::JoystickRefresh);
         }
         let mut en = js.enabled;
@@ -220,8 +221,9 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
             .changed()
         {
             if en && !app.connected() {
-                app.toasts
-                    .warn("Connect to a vehicle first — joystick output goes to the vehicle");
+                app.toasts.warn(tr(
+                    "Connect to a vehicle first — joystick output goes to the vehicle",
+                ));
             }
             app.send(Command::JoystickEnable(en));
         }
@@ -263,12 +265,19 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
     );
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
-        common::section(ui, "Axes → channels");
+        common::section(ui, tr("Axes → channels"));
         egui::Grid::new("joy_axes")
             .num_columns(6)
             .striped(true)
             .show(ui, |ui| {
-                for h in ["Channel", "Axis", "Rev", "Expo", "Deadzone", "Output"] {
+                for h in [
+                    tr("Channel"),
+                    tr("Axis"),
+                    "Rev",
+                    "Expo",
+                    tr("Deadzone"),
+                    tr("Output"),
+                ] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -301,7 +310,7 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
                 }
             });
         if !js.axes.is_empty() {
-            common::section(ui, "Raw axes");
+            common::section(ui, tr("Raw axes"));
             for (i, a) in js.axes.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(format!("Axis {i}"));
@@ -310,7 +319,7 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
             }
         }
         let ui = &mut cols[1];
-        common::section(ui, "Buttons");
+        common::section(ui, tr("Buttons"));
         let actions = button_actions(vt);
         let n_buttons = js.buttons.len().max(edit.buttons.len()).max(8);
         edit.buttons.resize(n_buttons, JoyButtonAction::None);
@@ -366,10 +375,10 @@ pub fn joystick(ui: &mut Ui, app: &mut MpApp) {
     let edit = edit.clone();
     app.setup.hw.joy_edit = Some(edit.clone());
     ui.horizontal(|ui| {
-        if common::action_button(ui, "Save mapping").clicked() {
+        if common::action_button(ui, tr("Save mapping")).clicked() {
             app.send(Command::JoystickSetMapping(edit));
         }
-        if ui.button("Revert").clicked() {
+        if ui.button(tr("Revert")).clicked() {
             app.setup.hw.joy_edit = None;
         }
     });
@@ -425,11 +434,11 @@ fn sik_column(ui: &mut Ui, id: &str, radio: &mut SikRadio, mismatched: &[&str]) 
 
 pub fn sik(ui: &mut Ui, app: &mut MpApp) {
     let st = app.snap.sik.clone();
-    common::section(ui, "SiK Telemetry Radio");
-    ui.label(RichText::new("Settings are read over the radio link with AT commands; disconnect MAVLink from the radio's serial port first.").color(MUTED));
+    common::section(ui, tr("SiK Telemetry Radio"));
+    ui.label(RichText::new(tr("Settings are read over the radio link with AT commands; disconnect MAVLink from the radio's serial port first.")).color(MUTED));
     ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(st.busy.is_none(), egui::Button::new("Load settings"))
+            .add_enabled(st.busy.is_none(), egui::Button::new(tr("Load settings")))
             .clicked()
         {
             app.setup.hw.sik_edit = None;
@@ -439,7 +448,7 @@ pub fn sik(ui: &mut Ui, app: &mut MpApp) {
         if ui
             .add_enabled(
                 can_save,
-                egui::Button::new(RichText::new("Save settings").strong()),
+                egui::Button::new(RichText::new(tr("Save settings")).strong()),
             )
             .clicked()
         {
@@ -451,18 +460,21 @@ pub fn sik(ui: &mut Ui, app: &mut MpApp) {
             }
         }
         if ui
-            .add_enabled(st.local.is_some(), egui::Button::new("Reset to defaults"))
+            .add_enabled(
+                st.local.is_some(),
+                egui::Button::new(tr("Reset to defaults")),
+            )
             .clicked()
         {
             app.ask(
-                "Reset radios",
-                "Restore factory defaults (AT&F) on both radios?",
+                tr("Reset radios"),
+                tr("Restore factory defaults (AT&F) on both radios?"),
                 vec![Command::SikResetDefaults],
             );
             app.setup.hw.sik_edit = None;
         }
         if ui
-            .add_enabled(st.busy.is_none(), egui::Button::new("Upload firmware…"))
+            .add_enabled(st.busy.is_none(), egui::Button::new(tr("Upload firmware…")))
             .clicked()
         {
             app.files.pick(
@@ -510,7 +522,7 @@ pub fn sik(ui: &mut Ui, app: &mut MpApp) {
         }
     }
     let Some((local, remote)) = app.setup.hw.sik_edit.as_mut() else {
-        ui.label(RichText::new("Press Load settings").color(MUTED));
+        ui.label(RichText::new(tr("Press Load settings")).color(MUTED));
         return;
     };
     let mism = remote
@@ -528,11 +540,11 @@ pub fn sik(ui: &mut Ui, app: &mut MpApp) {
     }
     let mut copy = false;
     ui.columns(2, |cols| {
-        cols[0].label(RichText::new("Local radio").strong().color(MP_GREEN));
+        cols[0].label(RichText::new(tr("Local radio")).strong().color(MP_GREEN));
         sik_column(&mut cols[0], "sik_local", local, &mism);
         cols[1].horizontal(|ui| {
-            ui.label(RichText::new("Remote radio").strong().color(MP_GREEN));
-            copy = remote.is_some() && ui.small_button("Copy required from local").clicked();
+            ui.label(RichText::new(tr("Remote radio")).strong().color(MP_GREEN));
+            copy = remote.is_some() && ui.small_button(tr("Copy required from local")).clicked();
         });
         match remote.as_mut() {
             Some(r) => sik_column(&mut cols[1], "sik_remote", r, &mism),
@@ -580,12 +592,12 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
             super::config::param_row(ui, app, n, true);
         }
     });
-    common::section(ui, "Nodes on the bus");
+    common::section(ui, tr("Nodes on the bus"));
     ui.horizontal_wrapped(|ui| {
-        ui.label("Bus");
+        ui.label(tr("Bus"));
         ui.add(egui::DragValue::new(&mut app.setup.hw.can_bus).range(1..=2));
         if ui
-            .add_enabled(app.connected(), egui::Button::new("Start MAVCAN"))
+            .add_enabled(app.connected(), egui::Button::new(tr("Start MAVCAN")))
             .on_hover_text("Forward CAN frames over MAVLink (CAN_FORWARD)")
             .clicked()
         {
@@ -614,9 +626,9 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
     if st.nodes.is_empty() {
         ui.label(
             RichText::new(if st.active_bus.is_some() {
-                "No nodes seen yet"
+                tr("No nodes seen yet")
             } else {
-                "Start MAVCAN to list DroneCAN nodes"
+                tr("Start MAVCAN to list DroneCAN nodes")
             })
             .color(MUTED),
         );
@@ -625,7 +637,16 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
             .num_columns(8)
             .striped(true)
             .show(ui, |ui| {
-                for h in ["ID", "Name", "Mode", "Health", "Uptime", "SW", "HW", ""] {
+                for h in [
+                    "ID",
+                    tr("Name"),
+                    tr("Mode"),
+                    tr("Health"),
+                    tr("Uptime"),
+                    "SW",
+                    "HW",
+                    "",
+                ] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -645,14 +666,14 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
                     ui.label(&n.sw_version);
                     ui.label(&n.hw_version);
                     ui.horizontal(|ui| {
-                        if ui.small_button("Params").clicked() {
+                        if ui.small_button(tr("Params")).clicked() {
                             app.setup.hw.can_param_edit.clear();
                             app.send(Command::CanReadNodeParams(n.id));
                         }
-                        if ui.small_button("Restart").clicked() {
+                        if ui.small_button(tr("Restart")).clicked() {
                             app.send(Command::CanRestartNode(n.id));
                         }
-                        if ui.small_button("Update…").clicked() {
+                        if ui.small_button(tr("Update…")).clicked() {
                             app.files.pick(
                                 FilePurpose::CanFirmware(n.id, st.session),
                                 false,
@@ -668,19 +689,21 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
     if let Some((node, params)) = &st.node_params {
         common::section(ui, &format!("Node {node} parameters"));
         ui.horizontal(|ui| {
-            if ui.button("Refresh").clicked() {
+            if ui.button(tr("Refresh")).clicked() {
                 app.send(Command::CanReadNodeParams(*node));
             }
             if ui
-                .button("Save to node")
-                .on_hover_text("ExecuteOpcode SAVE: keep the values after a restart")
+                .button(tr("Save to node"))
+                .on_hover_text(tr("ExecuteOpcode SAVE: keep the values after a restart"))
                 .clicked()
             {
                 app.send(Command::CanSaveNodeParams(*node));
             }
             if ui
-                .button("Reset to defaults")
-                .on_hover_text("ExecuteOpcode ERASE: defaults apply after the node restarts")
+                .button(tr("Reset to defaults"))
+                .on_hover_text(tr(
+                    "ExecuteOpcode ERASE: defaults apply after the node restarts",
+                ))
                 .clicked()
             {
                 app.send(Command::CanEraseNodeParams(*node));
@@ -701,7 +724,7 @@ pub fn dronecan(ui: &mut Ui, app: &mut MpApp) {
                         .get(i)
                         .is_some_and(|(_, orig)| (orig - *v).abs() > 1e-9);
                     if ui
-                        .add_enabled(changed, egui::Button::new("Save").small())
+                        .add_enabled(changed, egui::Button::new(tr("Save")).small())
                         .clicked()
                     {
                         sends.push(Command::CanSetNodeParam {
@@ -760,8 +783,8 @@ fn tracker_dial(ui: &mut Ui, t: &TrackerStatus) {
 
 pub fn tracker(ui: &mut Ui, app: &mut MpApp) {
     let t = app.snap.tracker.clone();
-    common::section(ui, "Antenna Tracker");
-    ui.label(RichText::new("A second MAVLink link to an ArduPilot AntennaTracker; it receives the vehicle position from the GCS.").color(MUTED));
+    common::section(ui, tr("Antenna Tracker"));
+    ui.label(RichText::new(tr("A second MAVLink link to an ArduPilot AntennaTracker; it receives the vehicle position from the GCS.")).color(MUTED));
     ui.horizontal_wrapped(|ui| {
         let hw = &mut app.setup.hw;
         egui::ComboBox::from_id_salt("trk_kind")
@@ -798,11 +821,11 @@ pub fn tracker(ui: &mut Ui, app: &mut MpApp) {
             ui.add(egui::DragValue::new(&mut hw.tracker_udp).prefix("port "));
         }
         if t.connected {
-            if ui.button("Disconnect").clicked() {
+            if ui.button(tr("Disconnect")).clicked() {
                 app.send(Command::TrackerDisconnect);
             }
             common::badge(ui, &format!("connected {}", t.link), OK);
-        } else if common::action_button(ui, "Connect tracker").clicked() {
+        } else if common::action_button(ui, tr("Connect tracker")).clicked() {
             let k = app.setup.hw.tracker_connection();
             app.send(Command::TrackerConnect(k));
         }
@@ -814,7 +837,7 @@ pub fn tracker(ui: &mut Ui, app: &mut MpApp) {
         tracker_dial(ui, &t);
         ui.vertical(|ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Mode");
+                ui.label(tr("Mode"));
                 for m in TrackerStatus::MODES {
                     if ui.selectable_label(t.mode == m, m).clicked() {
                         app.send(Command::TrackerSetMode(m.into()));
@@ -827,19 +850,19 @@ pub fn tracker(ui: &mut Ui, app: &mut MpApp) {
                 t.lon,
                 app.settings.units.alt(t.alt_m)
             ));
-            if ui.button("Set tracker home = vehicle home").clicked() {
+            if ui.button(tr("Set tracker home = vehicle home")).clicked() {
                 app.send(Command::TrackerSetHomeHere);
             }
             ui.label(format!(
                 "Servo PWM: yaw {}  pitch {}",
                 t.yaw_pwm, t.pitch_pwm
             ));
-            common::section(ui, "Servo test");
+            common::section(ui, tr("Servo test"));
             let hw = &mut app.setup.hw;
-            ui.add(egui::Slider::new(&mut hw.tracker_yaw_pwm, 1000..=2000).text("yaw PWM"));
-            ui.add(egui::Slider::new(&mut hw.tracker_pitch_pwm, 1000..=2000).text("pitch PWM"));
+            ui.add(egui::Slider::new(&mut hw.tracker_yaw_pwm, 1000..=2000).text(tr("yaw PWM")));
+            ui.add(egui::Slider::new(&mut hw.tracker_pitch_pwm, 1000..=2000).text(tr("pitch PWM")));
             let (y, p) = (hw.tracker_yaw_pwm, hw.tracker_pitch_pwm);
-            if ui.button("Move servos").clicked() {
+            if ui.button(tr("Move servos")).clicked() {
                 app.send(Command::TrackerServoTest {
                     yaw_pwm: y,
                     pitch_pwm: p,
@@ -848,7 +871,7 @@ pub fn tracker(ui: &mut Ui, app: &mut MpApp) {
         });
     });
     if !t.params.is_empty() {
-        common::section(ui, "Tracker parameters");
+        common::section(ui, tr("Tracker parameters"));
         let mut sends = Vec::new();
         egui::Grid::new("trk_params")
             .num_columns(2)

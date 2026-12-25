@@ -4,6 +4,7 @@
 use super::common::{self, BAD, FilePurpose, FileResult, MP_GREEN, MUTED, OK, Toasts, WARN};
 use crate::app::MpApp;
 use crate::backend::{Command, ParamEntry, ParamSet, VehicleType};
+use crate::i18n::tr;
 use crate::units::{DistanceUnit, Quantity, SpeedUnit, UnitSystem, Units};
 use egui::{Color32, Rect, RichText, Ui, vec2};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,17 +40,17 @@ impl ConfigPage {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            ConfigPage::FullList => "Full Parameter List",
-            ConfigPage::BasicTuning => "Basic Tuning",
-            ConfigPage::ExtendedTuning => "Extended Tuning",
-            ConfigPage::PlaneTuning => "Plane Tuning (TECS / L1)",
-            ConfigPage::QuadPlaneTuning => "QuadPlane VTOL Tuning",
-            ConfigPage::RoverTuning => "Rover Tuning",
-            ConfigPage::HeliTuning => "Heli Tuning",
-            ConfigPage::ServoOutput => "Servo Output",
-            ConfigPage::Standard => "Standard Params",
-            ConfigPage::Geofence => "GeoFence",
-            ConfigPage::Planner => "Planner",
+            ConfigPage::FullList => tr("Full Parameter List"),
+            ConfigPage::BasicTuning => tr("Basic Tuning"),
+            ConfigPage::ExtendedTuning => tr("Extended Tuning"),
+            ConfigPage::PlaneTuning => tr("Plane Tuning (TECS / L1)"),
+            ConfigPage::QuadPlaneTuning => tr("QuadPlane VTOL Tuning"),
+            ConfigPage::RoverTuning => tr("Rover Tuning"),
+            ConfigPage::HeliTuning => tr("Heli Tuning"),
+            ConfigPage::ServoOutput => tr("Servo Output"),
+            ConfigPage::Standard => tr("Standard Params"),
+            ConfigPage::Geofence => tr("GeoFence"),
+            ConfigPage::Planner => tr("Planner"),
         }
     }
     /// Pages shown for a vehicle type, in order.
@@ -603,7 +604,7 @@ pub fn param_widget(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
         let mut bits = v.max(0.0) as u64;
         let set = bitmask_labels(v, &e.meta.bitmask);
         let summary = if set.is_empty() {
-            "none".to_owned()
+            tr("none").to_owned()
         } else {
             set.join(", ")
         };
@@ -701,7 +702,7 @@ pub fn param_row(ui: &mut Ui, app: &mut MpApp, name: &str, immediate: bool) {
             format!("{name} not reported by the vehicle"),
         ),
     };
-    ui.label(label).on_hover_text(tip);
+    ui.label(tr(&label)).on_hover_text(tip);
     param_widget(ui, app, name, immediate);
     let modified = app.config.edits.contains_key(name);
     ui.label(
@@ -758,24 +759,24 @@ fn write_bar(ui: &mut Ui, app: &mut MpApp) {
                 app.send(c);
             }
         }
-        if ui.button("⟳ Refresh Params").on_hover_text("F5").clicked() {
+        if ui.button(tr("⟳ Refresh Params")).on_hover_text("F5").clicked() {
             app.send(Command::RefreshParams);
         }
-        if ui.add_enabled(n > 0, egui::Button::new("Discard changes")).clicked() {
+        if ui.add_enabled(n > 0, egui::Button::new(tr("Discard changes"))).clicked() {
             app.config.edits.clear();
         }
-        if ui.button("Load from file…").clicked() {
+        if ui.button(tr("Load from file…")).clicked() {
             app.files.open(FilePurpose::LoadParams, common::PARAM_FILTERS);
         }
-        if ui.button("Save to file…").clicked() {
+        if ui.button(tr("Save to file…")).clicked() {
             let txt = write_param_file(&app.params.entries, &app.config.edits);
             app.files.save(FilePurpose::SaveParams, "vehicle.param", common::PARAM_FILTERS, txt);
         }
-        if ui.button("Compare…").clicked() {
+        if ui.button(tr("Compare…")).clicked() {
             app.files.open(FilePurpose::CompareParams, common::PARAM_FILTERS);
         }
-        if ui.button(RichText::new("Reset to default").color(BAD)).clicked() {
-            app.ask("Reset all parameters", "Reset every parameter to its firmware default? Calibration data will be lost and a reboot is required.", vec![Command::ResetParamsToDefault]);
+        if ui.button(RichText::new(tr("Reset to default")).color(BAD)).clicked() {
+            app.ask(tr("Reset all parameters"), "Reset every parameter to its firmware default? Calibration data will be lost and a reboot is required.", vec![Command::ResetParamsToDefault]);
         }
         if !app.config.writing.is_empty() {
             ui.spinner();
@@ -791,11 +792,11 @@ fn full_list(ui: &mut Ui, app: &mut MpApp) {
         ui.label("🔍");
         ui.add(
             egui::TextEdit::singleline(&mut app.config.search)
-                .hint_text("search name / description")
+                .hint_text(tr("search name / description"))
                 .desired_width(260.0),
         );
-        ui.checkbox(&mut app.config.only_modified, "Modified only");
-        ui.checkbox(&mut app.config.show_advanced, "Show advanced");
+        ui.checkbox(&mut app.config.only_modified, tr("Modified only"));
+        ui.checkbox(&mut app.config.show_advanced, tr("Show advanced"));
         if params.fetching {
             ui.add(
                 egui::ProgressBar::new(params.entries.len() as f32 / params.expected.max(1) as f32)
@@ -815,9 +816,9 @@ fn full_list(ui: &mut Ui, app: &mut MpApp) {
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new(if app.connected() {
-                    "Waiting for parameters…"
+                    tr("Waiting for parameters…")
                 } else {
-                    "Connect to a vehicle to load its parameters"
+                    tr("Connect to a vehicle to load its parameters")
                 })
                 .size(16.0)
                 .color(MUTED),
@@ -830,11 +831,11 @@ fn full_list(ui: &mut Ui, app: &mut MpApp) {
     // header
     ui.horizontal(|ui| {
         for (t, w) in [
-            ("Command", 200.0),
-            ("Value", 180.0),
-            ("Units", 70.0),
-            ("Options", 230.0),
-            ("Desc", 300.0),
+            (tr("Command"), 200.0),
+            (tr("Value"), 180.0),
+            (tr("Units"), 70.0),
+            (tr("Options"), 230.0),
+            (tr("Desc"), 300.0),
         ] {
             ui.add_sized(
                 [w, 18.0],
@@ -969,11 +970,11 @@ fn slider_param(
 }
 
 fn basic_tuning(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Basic Tuning (writes on release)");
+    common::section(ui, tr("Basic Tuning (writes on release)"));
     slider_param(
         ui,
         app,
-        "Roll/Pitch sensitivity",
+        tr("Roll/Pitch sensitivity"),
         &[
             "ATC_RAT_RLL_P",
             "ATC_RAT_PIT_P",
@@ -1008,7 +1009,7 @@ fn basic_tuning(ui: &mut Ui, app: &mut MpApp) {
     slider_param(
         ui,
         app,
-        "Climb sensitivity",
+        tr("Climb sensitivity"),
         &["PSC_ACCZ_P"],
         0.1,
         1.5,
@@ -1018,7 +1019,7 @@ fn basic_tuning(ui: &mut Ui, app: &mut MpApp) {
     slider_param(
         ui,
         app,
-        "Yaw rate P",
+        tr("Yaw rate P"),
         &["ATC_RAT_YAW_P"],
         0.05,
         1.0,
@@ -1046,7 +1047,7 @@ fn grouped_tuning(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn servo_output(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Servo Output (writes immediately)");
+    common::section(ui, tr("Servo Output (writes immediately)"));
     let out = app.snap.vehicle.servo_out;
     egui::ScrollArea::vertical().show(ui, |ui| {
         egui::Grid::new("servo_out")
@@ -1054,7 +1055,15 @@ fn servo_output(ui: &mut Ui, app: &mut MpApp) {
             .striped(true)
             .spacing(vec2(10.0, 4.0))
             .show(ui, |ui| {
-                for h in ["#", "Position", "Reverse", "Function", "Min", "Trim", "Max"] {
+                for h in [
+                    "#",
+                    tr("Position"),
+                    tr("Reverse"),
+                    tr("Function"),
+                    tr("Min"),
+                    tr("Trim"),
+                    tr("Max"),
+                ] {
                     ui.label(RichText::new(h).strong());
                 }
                 ui.end_row();
@@ -1117,7 +1126,7 @@ fn standard(ui: &mut Ui, app: &mut MpApp) {
 }
 
 fn geofence(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "GeoFence (writes immediately)");
+    common::section(ui, tr("GeoFence (writes immediately)"));
     egui::Grid::new("fence_params")
         .num_columns(3)
         .spacing(vec2(12.0, 8.0))
@@ -1136,17 +1145,26 @@ fn geofence(ui: &mut Ui, app: &mut MpApp) {
             }
         });
     ui.add_space(8.0);
-    ui.label(RichText::new("Polygon and circle fences are drawn on the PLAN screen (Fence list) and uploaded with Write.").color(MUTED));
+    ui.label(RichText::new(tr("Polygon and circle fences are drawn on the PLAN screen (Fence list) and uploaded with Write.")).color(MUTED));
 }
 
 fn planner(ui: &mut Ui, app: &mut MpApp) {
-    common::section(ui, "Planner settings");
+    common::section(ui, tr("Planner settings"));
     let s = &mut app.settings;
     egui::Grid::new("planner")
         .num_columns(2)
         .spacing(vec2(12.0, 8.0))
         .show(ui, |ui| {
-            ui.label("Unit system");
+            ui.label(tr("Language"));
+            egui::ComboBox::from_id_salt("ui_language")
+                .selected_text(s.language.native_name())
+                .show_ui(ui, |ui| {
+                    for language in crate::i18n::Language::ALL {
+                        ui.selectable_value(&mut s.language, language, language.native_name());
+                    }
+                });
+            ui.end_row();
+            ui.label(tr("Unit system"));
             ui.horizontal(|ui| {
                 let sys = s.units.system();
                 if ui
@@ -1162,11 +1180,11 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                     s.units = Units::imperial();
                 }
                 if sys == UnitSystem::Custom {
-                    ui.label(RichText::new("custom").color(MUTED));
+                    ui.label(RichText::new(tr("custom")).color(MUTED));
                 }
             });
             ui.end_row();
-            ui.label("Distance units");
+            ui.label(tr("Distance units"));
             egui::ComboBox::from_id_salt("dist_units")
                 .selected_text(s.units.distance.suffix())
                 .show_ui(ui, |ui| {
@@ -1175,7 +1193,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                     }
                 });
             ui.end_row();
-            ui.label("Altitude units");
+            ui.label(tr("Altitude units"));
             egui::ComboBox::from_id_salt("alt_units")
                 .selected_text(s.units.altitude.suffix())
                 .show_ui(ui, |ui| {
@@ -1184,7 +1202,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                     }
                 });
             ui.end_row();
-            ui.label("Speed units");
+            ui.label(tr("Speed units"));
             egui::ComboBox::from_id_salt("speed_units")
                 .selected_text(s.units.speed.suffix())
                 .show_ui(ui, |ui| {
@@ -1193,7 +1211,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                     }
                 });
             ui.end_row();
-            ui.label("Default waypoint altitude");
+            ui.label(tr("Default waypoint altitude"));
             let u = s.units;
             common::unit_drag(
                 ui,
@@ -1203,32 +1221,32 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
                 0.0..=10_000.0,
             );
             ui.end_row();
-            ui.label("Show ADS-B traffic on maps");
+            ui.label(tr("Show ADS-B traffic on maps"));
             ui.checkbox(&mut s.show_adsb, "");
             ui.end_row();
-            ui.label("Online map tiles (OpenFreeMap)");
+            ui.label(tr("Online map tiles (OpenFreeMap)"));
             ui.checkbox(&mut s.map_online, "");
             ui.end_row();
-            ui.label("Show vehicle trail");
+            ui.label(tr("Show vehicle trail"));
             ui.checkbox(&mut s.show_trail, "");
             ui.end_row();
-            ui.label("Trail length (points)");
+            ui.label(tr("Trail length (points)"));
             ui.add(egui::DragValue::new(&mut s.trail_len).range(10..=100_000));
             ui.end_row();
-            ui.label("HUD health badges");
+            ui.label(tr("HUD health badges"));
             ui.checkbox(&mut s.hud_show_badges, "");
             ui.end_row();
-            ui.label("UI scale");
+            ui.label(tr("UI scale"));
             let r = ui.add(egui::Slider::new(&mut s.ui_scale, 0.6..=2.0));
             if r.drag_stopped() {
                 ui.ctx().set_zoom_factor(s.ui_scale);
             }
             ui.end_row();
-            ui.label("Speech announcements");
+            ui.label(tr("Speech announcements"));
             ui.checkbox(&mut s.speech, "");
             ui.end_row();
-            ui.label("Reset Quick tab fields");
-            if ui.button("Reset").clicked() {
+            ui.label(tr("Reset Quick tab fields"));
+            if ui.button(tr("Reset")).clicked() {
                 s.quick_fields = crate::settings::Settings::default().quick_fields;
             }
             ui.end_row();
@@ -1243,9 +1261,9 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
         ))
         .color(MUTED),
     );
-    if ui.button("Save settings now").clicked() {
+    if ui.button(tr("Save settings now")).clicked() {
         app.save_settings_now();
-        app.toasts.ok("Settings saved");
+        app.toasts.ok(tr("Settings saved"));
     }
 }
 
@@ -1255,12 +1273,12 @@ fn compare_window(ctx: &egui::Context, app: &mut MpApp) {
     };
     let mut open = true;
     let mut apply = false;
-    egui::Window::new("Compare parameters")
+    egui::Window::new(tr("Compare parameters"))
         .open(&mut open)
         .default_size([520.0, 420.0])
         .show(ctx, |ui| {
             if rows.is_empty() {
-                ui.label(RichText::new("No differences").color(OK));
+                ui.label(RichText::new(tr("No differences")).color(OK));
                 return;
             }
             ui.label(format!("{} differences", rows.len()));
@@ -1272,9 +1290,9 @@ fn compare_window(ctx: &egui::Context, app: &mut MpApp) {
                         .num_columns(4)
                         .show(ui, |ui| {
                             ui.label("");
-                            ui.label(RichText::new("Name").strong());
-                            ui.label(RichText::new("Vehicle").strong());
-                            ui.label(RichText::new("File").strong());
+                            ui.label(RichText::new(tr("Name")).strong());
+                            ui.label(RichText::new(tr("Vehicle")).strong());
+                            ui.label(RichText::new(tr("File")).strong());
                             ui.end_row();
                             for r in rows.iter_mut() {
                                 ui.add_enabled(
@@ -1290,7 +1308,7 @@ fn compare_window(ctx: &egui::Context, app: &mut MpApp) {
                             }
                         });
                 });
-            apply = ui.button("Load selected into edits").clicked();
+            apply = ui.button(tr("Load selected into edits")).clicked();
         });
     if apply {
         let sel: Vec<(String, f64)> = rows
