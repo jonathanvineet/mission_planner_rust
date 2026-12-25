@@ -40,7 +40,7 @@ re-implements that feature set in Rust as a native desktop app for Windows, macO
 ### Flight Data
 - Artificial-horizon HUD with pitch ladder, roll arc, heading, speed and altitude tapes, vertical speed, mode, armed
   state, battery, GPS and EKF/vibration indicators
-- Moving map (OpenStreetMap) with vehicle, trail, home, mission, fence, rally points and ADS-B traffic. Right-click
+- Moving color map (OpenFreeMap / OpenStreetMap) with vehicle, trail, home, mission, fence, rally points and ADS-B traffic. Right-click
   gives **Fly to here** and **Set home**
 - Quick tab, Actions (modes, arm/disarm, Auto/Loiter/RTL, set waypoint, change speed/altitude), gauges, full status,
   servo/relay control, telemetry log record/playback, messages and Lua scripts

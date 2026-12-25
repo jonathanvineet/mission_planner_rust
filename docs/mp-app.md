@@ -192,7 +192,7 @@ headless tests drive it.
   toasts, settings persistence with 1.5 s debounce, per-tab `PanelGuard` that turns a panic into
   an error box with Retry).
 * `ui/`: one module per screen (`data`, `plan`, `setup`, `config`, `sim`, `gnss`, `logs`,
-  `help`) plus `hud` (painter-drawn HUD), `map` (walkers OSM map with offline grid fallback)
+  `help`) plus `hud` (painter-drawn HUD), `map` (Walkers vector map with offline grid fallback)
   and `common` (theme, widgets, toasts, non-blocking `rfd` file and folder dialogs).
 * `ui/tools.rs`: the TOOLS tab (Ctrl/Cmd+F), with pages MAVLink Inspector (filter, expandable
   fields, pause/clear), Follow Me (serial port/baud or UDP NMEA source, N/E offset, altitude,
@@ -207,6 +207,32 @@ headless tests drive it.
   simplification), `geo.rs`, `units.rs`, `settings.rs`.
 * Settings are JSON in `directories::ProjectDirs("io.github", "jonathanvineet", "MissionPlannerRS")`. The
   map tile cache lives in the cache dir.
+
+## Language and maps
+
+Choose **Config → Planner → Language** to switch between English, French, Russian,
+Simplified Chinese and German. The setting is saved with the other planner preferences.
+The desktop uses installed system fonts for missing glyphs. Install a Simplified Chinese
+font if the Chinese option displays empty squares.
+
+The UI reads `crates/mp-app/src/translations.json` at build time. Each English key maps
+to four strings in French, Russian, Simplified Chinese and German order. Call `tr` at
+the point of display. Keep parameter identifiers, saved keys, file contents and data
+received from the vehicle unchanged. Untranslated messages fall back to English.
+Translations include machine-assisted drafts and need review by native speakers,
+especially before operational use.
+
+The color basemap uses [OpenFreeMap](https://openfreemap.org/) vector tiles with
+OpenMapTiles and OpenStreetMap data. Map labels prefer English independently of the
+interface language. A Latin-script name can appear if English is unavailable.
+Walkers uses Web Mercator for both tile placement and interactive map overlays.
+Equal Earth would require a separate reprojection for the basemap, hit testing and
+overlays. The current map prioritizes local planning and alignment with the tile grid.
+
+When online, the app requests visible tiles first and warms up to two wider zoom
+levels for the current view. A cold cache or slow connection can still leave gaps.
+To check the provider and vector styling with network access, run
+`cargo test -p mp-app --lib openfreemap_serves_vector_geometry -- --ignored`.
 
 ## Keyboard shortcuts
 
