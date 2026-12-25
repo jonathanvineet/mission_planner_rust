@@ -1168,14 +1168,17 @@ fn playback_thread(sh: Arc<Shared>, ctl: PlaybackControl) {
             std::thread::sleep((due - now).min(Duration::from_millis(20)));
             continue;
         }
-        {
-            let mut s = ctl.state.lock();
-            if s.rebase || s.pos != pos {
-                continue; // seek happened while waiting
-            }
-            s.pos = pos + 1;
+        // Deliver while holding the state lock: a pause/seek that returns has then either
+        // happened before this check (frame skipped) or after delivery, never in between,
+        // so no stale frame can reach subscribers after `pause()`/`seek_*()` returns.
+        // `on_bytes` only pushes into channels and never touches the playback state.
+        let mut s = ctl.state.lock();
+        if s.rebase || s.pos != pos {
+            continue; // seek happened while waiting
         }
+        s.pos = pos + 1;
         sh.on_bytes(&mut dec, bytes);
+        drop(s);
     }
 }
 
