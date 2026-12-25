@@ -2,7 +2,7 @@
 
 use super::common::DARKER;
 use egui::{Align2, Color32, FontId, Pos2, Response, Shape, Stroke, Ui, pos2, vec2};
-use walkers::{HttpTiles, Map, MapMemory, Projector, Tiles, lat_lon};
+use walkers::{HttpTiles, Map, MapMemory, Projector, TileId, Tiles, lat_lon};
 
 pub struct MapView {
     pub memory: MapMemory,
@@ -58,6 +58,82 @@ pub fn make_tiles(ctx: &egui::Context) -> HttpTiles {
     )
 }
 
+// Walkers can draw a parent tile while a more detailed one loads. Collect
+// only the visible area's parents, then warm its cache after this frame's
+// visible requests have had priority. Don't recurse through our own adapter.
+struct ViewportTiles<'a> {
+    inner: &'a mut HttpTiles,
+    parents: Vec<TileId>,
+}
+
+fn remember_parents(parents: &mut Vec<TileId>, tile: TileId) {
+    for step in 1..=tile.zoom.min(2) {
+        let parent = TileId {
+            x: tile.x >> step,
+            y: tile.y >> step,
+            zoom: tile.zoom - step,
+        };
+        if parents.len() < 12 && !parents.contains(&parent) {
+            parents.push(parent);
+        }
+    }
+}
+
+impl Tiles for ViewportTiles<'_> {
+    fn at(&mut self, tile: TileId) -> Option<walkers::TilePiece> {
+        remember_parents(&mut self.parents, tile);
+        self.inner.at(tile)
+    }
+
+    fn attribution(&self) -> walkers::sources::Attribution {
+        self.inner.attribution()
+    }
+
+    fn tile_size(&self) -> u32 {
+        self.inner.tile_size()
+    }
+
+    fn stats(&self) -> walkers::Stats {
+        self.inner.stats()
+    }
+}
+
+#[test]
+fn zoom_fallback_is_bounded_and_shared() {
+    let mut ids = Vec::new();
+    remember_parents(
+        &mut ids,
+        TileId {
+            x: 0,
+            y: 0,
+            zoom: 0,
+        },
+    );
+    assert!(ids.is_empty());
+    for x in 4..6 {
+        remember_parents(&mut ids, TileId { x, y: 6, zoom: 3 });
+    }
+    assert_eq!(
+        ids,
+        [
+            TileId {
+                x: 2,
+                y: 3,
+                zoom: 2
+            },
+            TileId {
+                x: 1,
+                y: 1,
+                zoom: 1
+            }
+        ]
+    );
+    for x in 0..100 {
+        remember_parents(&mut ids, TileId { x, y: 0, zoom: 8 });
+    }
+    assert_eq!(ids.len(), 12);
+}
+
 /// Shows the map filling the available space and lets `add` draw overlays / handle input.
 /// `my_pos` is what the map follows when `view.follow` is on (usually the vehicle).
 pub fn show<R>(
@@ -68,17 +144,25 @@ pub fn show<R>(
     add: impl FnOnce(&mut Ui, &Response, &Projector) -> R,
 ) -> (Response, R) {
     let rect = ui.available_rect_before_wrap();
-    ui.painter()
-        .rect_filled(rect, 0.0, Color32::from_rgb(0x20, 0x24, 0x2A));
+    ui.painter().rect_filled(
+        rect,
+        0.0,
+        if tiles.is_some() {
+            Color32::from_rgb(225, 231, 221)
+        } else {
+            Color32::from_rgb(0x20, 0x24, 0x2A)
+        },
+    );
     if view.follow {
         view.memory.follow_my_position();
     } else if view.memory.detached().is_none() {
         view.memory.center_at(lat_lon(my_pos.0, my_pos.1));
     }
-    let tiles_dyn: Option<&mut dyn Tiles> = match tiles {
-        Some(t) => Some(t),
-        None => None,
-    };
+    let mut viewport = tiles.map(|inner| ViewportTiles {
+        inner,
+        parents: Vec::with_capacity(12),
+    });
+    let tiles_dyn = viewport.as_mut().map(|v| v as &mut dyn Tiles);
     let online = tiles_dyn.is_some();
     let inner = Map::new(tiles_dyn, &mut view.memory, lat_lon(my_pos.0, my_pos.1))
         .zoom_with_ctrl(false)
@@ -87,6 +171,16 @@ pub fn show<R>(
             draw_grid(ui, proj, resp.rect);
             add(ui, resp, proj)
         });
+    if let Some(mut v) = viewport {
+        v.parents
+            .sort_unstable_by_key(|id| std::cmp::Reverse(id.zoom));
+        for id in v.parents {
+            if v.inner.stats().in_progress >= 2 {
+                break;
+            }
+            let _ = v.inner.at(id);
+        }
+    }
     // dragging the map detaches it from the vehicle
     if inner.response.dragged() {
         view.follow = false;
