@@ -479,3 +479,29 @@ fn map_names_prefer_english() {
     }
     assert!(count > 0);
 }
+
+/// Exercise the actual HTTP, vector decoding and styling path without a GPU.
+#[test]
+#[ignore = "requires public OpenFreeMap access"]
+fn openfreemap_serves_vector_geometry() {
+    let mut tiles = make_tiles(&egui::Context::default());
+    let id = TileId {
+        x: 0,
+        y: 0,
+        zoom: 0,
+    };
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(piece) = tiles.at(id) {
+            assert!(
+                matches!(piece.tile, walkers::Tile::Vector { drawables, .. } if !drawables.is_empty())
+            );
+            break;
+        }
+        assert!(
+            start.elapsed().as_secs() < 30,
+            "no styled world tile after 30 seconds"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+}
