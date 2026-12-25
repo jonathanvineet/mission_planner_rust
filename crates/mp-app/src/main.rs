@@ -21,7 +21,8 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Mission Planner RS",
         options,
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
+            mp_app::ui::map::install_renderer(cc.wgpu_render_state.as_ref());
             let mut app = MpApp::new(Box::new(DemoBackend::spawn()), store, true);
             app.set_speech(mp_app::speech::platform_default());
             Ok(Box::new(app))

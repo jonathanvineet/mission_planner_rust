@@ -20,16 +20,42 @@ impl Default for MapView {
     }
 }
 
-/// Create the OSM tile layer with an on-disk cache in the OS cache dir.
+pub use walkers::install_renderer;
+
+fn english_style() -> walkers::Style {
+    let mut style = walkers::Waymark::new(walkers::Palette::light()).build();
+    for layer in &mut style.layers {
+        if let walkers::StyleLayer::Symbol { layout, .. } = layer {
+            // Leave house numbers and elevations untouched. Never fall back
+            // to the multilingual local name when English is unavailable.
+            if layout.text_field == Some(walkers::json!(["get", "name"])) {
+                layout.text_field = Some(walkers::json!([
+                    "coalesce",
+                    ["get", "name:en"],
+                    ["get", "name_en"],
+                    ["get", "name:latin"]
+                ]));
+            }
+        }
+    }
+    style
+}
+
+/// Cache vector tiles independently from the old raster layer.
 pub fn make_tiles(ctx: &egui::Context) -> HttpTiles {
     let opts = walkers::HttpOptions {
-        cache: crate::settings::cache_dir().map(|d| d.join("tiles")),
+        cache: crate::settings::cache_dir().map(|d| d.join("openfreemap")),
         user_agent: Some(walkers::HeaderValue::from_static(
             "MissionPlannerRS/0.1 (ground control station)",
         )),
         ..Default::default()
     };
-    HttpTiles::with_options(walkers::sources::OpenStreetMap, opts, ctx.clone())
+    HttpTiles::with_options_and_style(
+        walkers::sources::OpenFreeMap,
+        opts,
+        english_style(),
+        ctx.clone(),
+    )
 }
 
 /// Shows the map filling the available space and lets `add` draw overlays / handle input.
@@ -69,7 +95,7 @@ pub fn show<R>(
     // zoom buttons & attribution
     let p = ui.painter_at(r);
     let attrib = if online {
-        "© OpenStreetMap contributors"
+        "OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors"
     } else {
         "offline – no tiles"
     };
@@ -78,7 +104,11 @@ pub fn show<R>(
         Align2::RIGHT_BOTTOM,
         attrib,
         FontId::proportional(10.0),
-        Color32::from_gray(200),
+        if online {
+            Color32::BLACK
+        } else {
+            Color32::LIGHT_GRAY
+        },
     );
     let zoom = view.memory.zoom();
     p.text(
@@ -86,7 +116,11 @@ pub fn show<R>(
         Align2::LEFT_BOTTOM,
         format!("z{zoom:.1}"),
         FontId::proportional(10.0),
-        Color32::from_gray(200),
+        if online {
+            Color32::BLACK
+        } else {
+            Color32::LIGHT_GRAY
+        },
     );
     let mut btn = |label: &str, off: f32| {
         let br =
@@ -326,4 +360,27 @@ pub fn legend(ui: &mut Ui, at: Pos2, lines: &[(&str, Color32)]) {
             Color32::WHITE,
         );
     }
+}
+
+#[test]
+fn map_names_prefer_english() {
+    let context = walkers::Context::new(
+        "Point".into(),
+        [
+            ("name".into(), walkers::json!("München")),
+            ("name:en".into(), walkers::json!("Munich")),
+        ]
+        .into(),
+        10,
+    );
+    let mut count = 0;
+    for layer in english_style().layers {
+        if let walkers::StyleLayer::Symbol { layout, .. } = layer {
+            assert_ne!(layout.text_field, Some(walkers::json!(["get", "name"])));
+            if layout.text(&context).as_deref() == Some("Munich") {
+                count += 1;
+            }
+        }
+    }
+    assert!(count > 0);
 }

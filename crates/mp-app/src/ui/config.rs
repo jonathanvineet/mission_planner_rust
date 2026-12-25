@@ -1206,7 +1206,7 @@ fn planner(ui: &mut Ui, app: &mut MpApp) {
             ui.label("Show ADS-B traffic on maps");
             ui.checkbox(&mut s.show_adsb, "");
             ui.end_row();
-            ui.label("Online map tiles (OpenStreetMap)");
+            ui.label("Online map tiles (OpenFreeMap)");
             ui.checkbox(&mut s.map_online, "");
             ui.end_row();
             ui.label("Show vehicle trail");

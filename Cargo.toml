@@ -29,7 +29,7 @@ anyhow = "1"
 eframe = "0.38"
 egui = "0.38"
 egui_plot = "0.39"
-walkers = "0.68"
+walkers = { version = "0.68", features = ["mvt"] }
 quick-xml = "0.38"
 rand = "0.9"
 rand_distr = "0.5"
