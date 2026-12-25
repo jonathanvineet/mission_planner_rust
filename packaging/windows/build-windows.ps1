@@ -17,6 +17,30 @@ param(
     [string]$Bin = ""
 )
 $ErrorActionPreference = "Stop"
+
+# In GitHub Actions, report failures as annotations (readable without downloading logs).
+function Report([string]$Title, [string]$Text) {
+    Write-Host $Text
+    if ($env:GITHUB_ACTIONS) {
+        $t = ($Text -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A')
+        if ($t.Length -gt 3500) { $t = $t.Substring($t.Length - 3500) }
+        Write-Host "::error title=$Title::$t"
+    }
+}
+# Run a native tool, keep its output, and fail with the tail of it.
+function Invoke-Tool([string]$Name, [scriptblock]$Cmd) {
+    $out = & $Cmd 2>&1 | ForEach-Object { "$_" }
+    $code = $LASTEXITCODE
+    $out | ForEach-Object { Write-Host $_ }
+    if ($code -ne 0) {
+        Report "$Name failed (exit $code)" (($out | Select-Object -Last 40) -join "`n")
+        throw "$Name failed (exit $code)"
+    }
+}
+trap {
+    Report "build-windows.ps1" ("$($_.Exception.Message)`n$($_.InvocationInfo.PositionMessage)")
+    break
+}
 $Pkg = Split-Path -Parent $PSScriptRoot
 $Root = Split-Path -Parent $Pkg
 $Dist = if ($env:DIST) { $env:DIST } else { Join-Path $Root "dist" }
@@ -53,7 +77,7 @@ try {
         Write-Host "==> downloading rcedit"
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile $Rcedit
     }
-    & $Rcedit $Exe `
+    Invoke-Tool "rcedit" { & $Rcedit $Exe `
         --set-icon (Join-Path $Pkg "icon\out\icon.ico") `
         --set-file-version $VersionQuad `
         --set-product-version $Version `
@@ -63,8 +87,7 @@ try {
         --set-version-string "LegalCopyright" "GPL-3.0-or-later" `
         --set-version-string "OriginalFilename" "missionplanner-rs.exe" `
         --set-version-string "InternalName" "missionplanner-rs" `
-        --set-requested-execution-level "asInvoker"
-    if ($LASTEXITCODE -ne 0) { throw "rcedit failed" }
+        --set-requested-execution-level "asInvoker" }
 
     Copy-Item (Join-Path $PSScriptRoot "README-windows.txt") (Join-Path $Stage "README.txt")
     if (Test-Path (Join-Path $Root "LICENSE")) { Copy-Item (Join-Path $Root "LICENSE") (Join-Path $Stage "LICENSE.txt") }
@@ -79,8 +102,9 @@ try {
     $Iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
     if (-not $Iscc) { $Iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
     if (Test-Path $Iscc) {
-        & $Iscc "/DAppVersion=$Version" "/DAppVersionQuad=$VersionQuad" "/DStageDir=$Stage" "/DOutputDir=$Dist" "/DIconFile=$(Join-Path $Pkg 'icon\out\icon.ico')" (Join-Path $PSScriptRoot "installer.iss")
-        if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+        $Icon = Join-Path $Pkg "icon\out\icon.ico"
+        $Iss = Join-Path $PSScriptRoot "installer.iss"
+        Invoke-Tool "ISCC" { & $Iscc "/DAppVersion=$Version" "/DAppVersionQuad=$VersionQuad" "/DStageDir=$Stage" "/DOutputDir=$Dist" "/DIconFile=$Icon" $Iss }
     } else {
         Write-Warning "Inno Setup not found; skipping installer (portable zip was built)"
     }

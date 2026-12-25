@@ -37,8 +37,9 @@ UninstallDisplayIcon={app}\missionplanner-rs.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+; 'x64' works on every Inno Setup 6.x (x64compatible needs 6.3+, which runners may not have).
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 InfoAfterFile={#StageDir}\README.txt
