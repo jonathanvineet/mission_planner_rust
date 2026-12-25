@@ -1,0 +1,66 @@
+export const metadata = { title: "Interface tour" };
+
+# Interface tour
+
+The app has nine tabs along the top, a connection bar on the right, and a status bar at the bottom.
+
+Switch tabs with <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>Ctrl</kbd>+<kbd>9</kbd>. On macOS, use <kbd>Cmd</kbd>.
+
+## Tabs
+
+| Tab | Shortcut | What it's for |
+|---|---|---|
+| **DATA** | <kbd>Ctrl</kbd>+<kbd>1</kbd> | HUD, moving map and live status while flying |
+| **PLAN** | <kbd>Ctrl</kbd>+<kbd>2</kbd> | Missions, geofences, rally points and surveys |
+| **SETUP** | <kbd>Ctrl</kbd>+<kbd>3</kbd> | Firmware, calibration and hardware setup |
+| **CONFIG** | <kbd>Ctrl</kbd>+<kbd>4</kbd> | Parameters and tuning |
+| **SIMULATION** | <kbd>Ctrl</kbd>+<kbd>5</kbd> | Built-in simulator, scenarios and fault injection |
+| **GNSS-DENIED** | <kbd>Ctrl</kbd>+<kbd>6</kbd> | Navigation sources, estimator health and fallbacks |
+| **LOGS** | <kbd>Ctrl</kbd>+<kbd>7</kbd> | Open, download, plot and analyse logs |
+| **TOOLS** | <kbd>Ctrl</kbd>+<kbd>8</kbd> | Inspector, Follow Me, swarm, geotagging and more |
+| **HELP** | <kbd>F1</kbd> | Shortcuts, getting started, links and diagnostics |
+
+## DATA
+
+The **HUD** shows a pitch ladder, roll arc, heading, speed and altitude tapes, vertical speed, flight mode, armed state, battery, GPS and EKF/vibration indicators.
+
+The **map** shows the vehicle, its trail, home, the mission, fence, rally points and ADS-B traffic. Right-click the map for:
+
+- **Fly to here**: switches to Guided and sends the vehicle to the point.
+- **Set home**
+- **Insert waypoint**
+
+Under the HUD are these tabs:
+
+| Tab | Contents |
+|---|---|
+| Quick | Large readouts. Tick **Choose fields** to pick which ones |
+| Actions | Mode, arm/disarm, Auto / Loiter / RTL, set waypoint, change speed and altitude |
+| Gauges | Speed, altitude, climb and battery gauges |
+| Status | Every telemetry value |
+| Servo/Relay | Toggle relays and servos |
+| Telemetry Logs | Record and replay `.tlog` files |
+| Messages | Status text from the vehicle |
+| Scripts | Lua scripts on the vehicle |
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Connect / disconnect |
+| <kbd>F5</kbd> | Refresh parameters |
+| <kbd>Ctrl</kbd>+<kbd>R</kbd> | Read the mission from the vehicle |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> | Save / load a mission file (PLAN) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Undo / redo (PLAN) |
+| <kbd>Delete</kbd> | Delete the selected waypoint (PLAN) |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Open TOOLS |
+| Scroll / drag | Zoom and pan maps and plots |
+| Double-click map | Zoom in |
+
+## Safety confirmations
+
+Every action that moves the vehicle or changes its configuration asks for confirmation first. That includes arming, mode changes, Fly to here, source-set switches, parameter writes and motor tests. Press <kbd>Esc</kbd> to cancel.
+
+## Settings
+
+Settings are saved automatically: window size, units, the last connection, map position, speech, and the GNSS-denied policies. They are stored in your platform's config folder under `MissionPlannerRS`.

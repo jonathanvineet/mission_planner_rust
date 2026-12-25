@@ -1,0 +1,36 @@
+export const metadata = { title: "Logs & analysis" };
+
+# Logs & analysis
+
+Open, download, plot and automatically check flight logs in the **LOGS** tab.
+
+## Opening a log
+
+Press **📂 Open log…** and pick a file:
+
+- **DataFlash** `.bin` / `.log`: written by the flight controller to its SD card
+- **Telemetry** `.tlog`: recorded by a GCS over the radio link
+
+### Downloading from the vehicle
+
+While connected, the log list shows every log on the vehicle with its size and date. Choose **Download and save**. Logs come over MAVLink, and over FTP when supported.
+
+## Plotting
+
+Find a message type in the field list (for example `ATT`, `GPS`, `BAT` or `VIBE`) and tick fields to plot them. Use the filter box to narrow the list. Scroll to zoom and drag to pan. Press **Clear plot** to start over.
+
+## Automatic analysis
+
+**Automatic analysis** runs Mission Planner's LogAnalyzer checks and grades each one pass, warn or fail with an explanation:
+
+- Vibration and clipping
+- Compass health and interference
+- GPS quality and glitches
+- EKF innovations and failsafes
+- Power, brownouts and battery
+- Motor balance and saturation
+- Error and event messages
+
+## Geotagging photos
+
+**TOOLS → Geotag Images** matches photos in a folder to the camera (CAM/TRIG) events, or the GPS track, in a DataFlash log, and writes a `location.txt` with each photo's position.

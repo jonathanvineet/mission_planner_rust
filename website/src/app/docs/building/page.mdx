@@ -1,0 +1,62 @@
+export const metadata = { title: "Build from source" };
+
+# Build from source
+
+Build Mission Planner RS yourself on Windows, macOS or Linux.
+
+## Prerequisites
+
+1. **Rust**, from [rustup.rs](https://rustup.rs). The repository pins the exact toolchain in `rust-toolchain.toml`, so rustup installs the right version automatically.
+2. **Platform tools:**
+
+<OsTabs
+  macos={<><p>Install the Xcode command line tools:</p><pre><code>xcode-select --install</code></pre></>}
+  windows={<><p>Install the <strong>Visual Studio Build Tools</strong> with the “Desktop development with C++” workload. rustup offers to install it for you.</p></>}
+  linux={<><p>Debian / Ubuntu:</p><pre><code>sudo apt install build-essential libudev-dev pkg-config libxkbcommon-dev libgtk-3-dev libwayland-dev</code></pre><p>Fedora: <code>sudo dnf install systemd-devel libxkbcommon-devel gtk3-devel wayland-devel</code></p></>}
+/>
+
+## Build and run
+
+```sh
+git clone https://github.com/jonathanvineet/mission_planner_rust.git
+cd mission_planner_rust
+
+cargo run --release -p missionplanner              # the ground control station
+cargo run --release -p missionplanner -- --demo    # with demo data instead of a vehicle
+```
+
+The first build takes a few minutes. The binary is `target/release/missionplanner-rs` (`.exe` on Windows).
+
+## Run the tests
+
+```sh
+cargo test --workspace                                 # full suite
+cargo clippy --workspace --all-targets -- -D warnings  # lints
+cargo fmt --all -- --check                             # formatting
+```
+
+The suite includes protocol tests over lossy links, simulator interop, GNSS-denied closed loops, headless rendering of every screen, and property-based fuzzing of every parser.
+
+## Build installers
+
+| Platform | Command | Output in `dist/` |
+|---|---|---|
+| macOS | `packaging/macos/build-macos.sh --universal` | `.app` and `.dmg` |
+| Windows | `packaging/windows/build-windows.ps1` | Setup `.exe` and portable `.zip` |
+| Linux | `packaging/linux/build-linux.sh` | `.deb`, AppImage and `.tar.gz` |
+
+Pushing a `v*` tag builds all three in GitHub Actions and publishes a release. See [`docs/packaging.md`](https://github.com/jonathanvineet/mission_planner_rust/blob/main/docs/packaging.md).
+
+## Project layout
+
+| Crate | Responsibility |
+|---|---|
+| `missionplanner` | The shipped app. Connects the UI to real links, the simulator and hardware |
+| `mp-app` | Every screen, behind a `Backend` trait |
+| `mp-core` | Vehicle state, parameters, missions, commands, calibration, FTP, logs |
+| `mp-mavlink` | Serial / UDP / TCP transports, framing, signing, routing, tlogs |
+| `mp-gnssdenied` | Source sets, health, wizard, frame checks, pre-arm, planner, fallbacks |
+| `mp-sim` | Physics, sensors, estimator, autopilot and scenarios |
+| `mp-geo` | Geodesy, UTM/MGRS, file formats, survey, terrain, geofence |
+| `mp-logs` | DataFlash and tlog parsing and analysis |
+| `mp-hw` | Firmware flashing, SiK radios, joystick, ADS-B, DroneCAN, cameras |

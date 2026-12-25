@@ -1,0 +1,48 @@
+export const metadata = { title: "GPS degradation & fallbacks" };
+
+# GPS degradation & fallbacks
+
+Detect a GPS problem early and respond automatically, before the EKF is pulled off course.
+
+## What is detected
+
+The **GPS Degradation Alerts** page watches GPS and the other sources continuously, and raises an alert for:
+
+| Pattern | Signal |
+|---|---|
+| **Jamming** | Satellite count and fix type collapse, HDOP rises |
+| **Position jump** | Sudden step in GPS position that the IMU doesn't confirm |
+| **Slow spoofing** | GPS drifts steadily away from visual odometry |
+| **GPS ↔ VO disagreement** | The two sources differ by more than a threshold |
+| **Urban canyon** | Intermittent fix, multipath, high HDOP |
+
+Each detector uses hysteresis, so a single bad sample doesn't trigger it and a brief recovery doesn't clear it. Alerts appear in the log with their source and severity. Press **Ack** or **Acknowledge all** to silence them. Speech announcements are available if enabled in settings.
+
+## Fallback policies
+
+Choose one under **Fallback policy**. It runs automatically when a degradation alert fires:
+
+| Policy | What the vehicle does | Best when |
+|---|---|---|
+| **Hold position** | Switches to Loiter and holds | You want to assess before acting |
+| **Land** | Lands where it is | Over safe ground, with no reliable alternative source |
+| **Retrace path** | Flies back along its recorded breadcrumb trail in Guided mode | The route out is known to be clear |
+| **Switch to non-GNSS source set** | Sends 42007 to move the EKF onto the VIO/SLAM set and continues | You have a healthy external navigation source |
+
+The current fallback state is shown next to the policy, for example `Monitoring`, and in the status bar.
+
+<Callout type="warning">
+**Switch to non-GNSS source set** is only safe if the target set has been verified with the setup wizard and pre-arm checklist. If the estimator on that set is not green, prefer **Hold** or **Land**.
+</Callout>
+
+## Tested behaviour
+
+These paths are covered by closed-loop tests against the simulator:
+
+- A jammed GPS is detected within 2 seconds.
+- After switching to VIO, the vehicle holds within 3 m for 60 seconds.
+- Retrace ends within 4 m of the start point.
+- A slow spoof is caught within 20 seconds by GPS↔VO disagreement.
+- A healthy flight raises no alert.
+
+Try them yourself with the [simulator scenarios](/docs/simulator#scenarios).

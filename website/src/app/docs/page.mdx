@@ -1,0 +1,32 @@
+export const metadata = { title: "Introduction" };
+
+# Introduction
+
+Mission Planner RS is a ground control station (GCS) for ArduPilot vehicles. It rebuilds the feature set of ArduPilot Mission Planner in Rust as a native desktop app for Windows, macOS and Linux, and adds tooling for flying without GPS.
+
+## What you can do with it
+
+- **Fly.** Watch live telemetry on a HUD and moving map, change modes, arm, and send the vehicle to a point on the map.
+- **Plan.** Build missions, geofences and rally points by clicking on the map. Generate survey grids and check terrain clearance.
+- **Set up.** Install firmware, calibrate sensors and radios, configure the frame, failsafes and flight modes, and edit every parameter.
+- **Fly without GPS.** Switch EKF3 source sets, watch estimator health, run a setup wizard that catches frame mistakes, and react automatically when GPS degrades.
+- **Simulate.** Run a built-in simulator that speaks ArduPilot MAVLink, including GPS-jamming and spoofing scenarios. No hardware is needed.
+- **Review.** Open DataFlash and telemetry logs, plot any field, and run automatic analysis.
+
+## Supported vehicles
+
+ArduCopter (multirotors and helicopters), ArduPlane (including QuadPlane), ArduRover and ArduSub. Anything that speaks MAVLink 1 or 2 with the ArduPilot dialect will connect.
+
+## Where to start
+
+| If you want to… | Go to |
+|---|---|
+| Install the app | [Installation](/docs/installation) |
+| Look around without a drone | [Quick start](/docs/quick-start) |
+| Connect a flight controller or radio | [Connecting a vehicle](/docs/connecting) |
+| Fly indoors or GPS-denied | [GNSS-denied overview](/docs/gnss-denied) |
+| Test with a simulated vehicle | [Simulator](/docs/simulator) |
+
+<Callout type="danger">
+Mission Planner RS is pre-release software and has not been flight-proven. Test with the simulator first, then on a bench or tethered vehicle, before you rely on it in flight.
+</Callout>

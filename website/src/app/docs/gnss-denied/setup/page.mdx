@@ -1,0 +1,62 @@
+export const metadata = { title: "Setup wizard & pre-arm" };
+
+# Setup wizard & pre-arm
+
+Catch configuration mistakes on the ground, where they are cheap to fix.
+
+## Setup wizard
+
+**GNSS-DENIED → Setup Wizard** steps through each check. Press **Next ▶** to advance, and **⟳ Re-run checks** after you change something.
+
+| Step | Checks |
+|---|---|
+| EKF origin | An origin is set. Without one, EKF3 cannot use external navigation |
+| Source parameters | `EK3_SRCn_*` values are consistent, and `EK3_SRC_OPTIONS` is set correctly when GPS and ExtNav are mixed |
+| External navigation | `VISO_TYPE` is set and odometry messages are arriving |
+| Camera extrinsics | `VISO_POS_X/Y/Z` and `VISO_ORIENT` match how the camera is mounted |
+| Time sync | Measured latency and jitter, compared with `VISO_DELAY_MS` |
+| Frame check | Detects NED/ENU mistakes from live motion |
+
+Each failing check comes with a plain explanation and the exact fix. Press **Apply** to write the suggested parameters.
+
+### NED vs ENU frame mistakes
+
+ArduPilot expects **NED** (north, east, down). Many robotics stacks, including ROS, publish **ENU** (east, north, up). The frame check compares the reported motion with the vehicle's own sensors, and detects:
+
+- **ENU sent as NED:** x and y swapped and z inverted. The vehicle flies off in the wrong direction as soon as it switches source.
+- **Flipped Z:** climbing reads as descending.
+- **Yaw offset:** the camera is mounted rotated. The wizard suggests the matching `VISO_ORIENT` value, or a correction on the companion side.
+- **Mirrored frame:** one axis is reversed. This can't be fixed by a rotation and must be fixed on the companion.
+
+<Callout type="danger">
+A frame mistake that goes unnoticed causes a flyaway the moment the EKF trusts the external source. Never skip the frame check after changing camera mounting or companion software.
+</Callout>
+
+## Pre-arm checklist
+
+**GNSS-DENIED → Pre-arm Checklist** runs before every flight:
+
+| Item | Passes when |
+|---|---|
+| Odometry rate | External navigation arrives at a steady, high enough rate |
+| Map initialized | The VIO/SLAM system reports that it is tracking |
+| EKF using external nav | EKF status flags show ExtNav being fused |
+| Origin set | The EKF origin is valid |
+| Estimator grade | Overall health is green |
+| Move-by-hand test | The reported pose follows real motion (see below) |
+
+### Move-by-hand test
+
+With the vehicle disarmed and the propellers off, hold it level and facing north, then press **Start hand test**. Follow the prompts to move it along each axis in turn: **North**, **East** and **Down**. Press **Next ▶** after each move. The page shows the distance measured on each axis and passes only if the external navigation data reaches the EKF as north-east-down. This is the most reliable check that the frames are right.
+
+When every check passes, the page offers **ARM**. If some checks fail, arming asks for confirmation and the arm policy may refuse.
+
+### Arm policy
+
+The **Arm policy** sets what the app allows when GNSS is unhealthy:
+
+| Policy | Behaviour |
+|---|---|
+| Require healthy GNSS | Default. Refuses to arm unless GPS is healthy |
+| Allow GNSS-free if estimator GOOD | Allows arming on a non-GPS source set when the estimator grade is green |
+| Warn only | Shows warnings but never blocks |

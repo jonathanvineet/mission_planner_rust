@@ -1,0 +1,64 @@
+export const metadata = { title: "Connecting a vehicle" };
+
+# Connecting a vehicle
+
+Use the connection bar in the top-right corner. Choose a link type, fill in the port or address, and press **CONNECT** (or <kbd>Ctrl</kbd>+<kbd>D</kbd>).
+
+## The connection bar
+
+| Control | What it does |
+|---|---|
+| **Link type** | `Serial`, `UDP` (listen), `UDPCl` (UDP client), `TCP` (client) or `TCP server` |
+| **Port** | Serial: a drop-down of detected ports with descriptions. Click it to rescan. Network: the port number |
+| **Host** | For `UDPCl` and `TCP`: the address to connect to |
+| **Baud** | Serial only. `AUTO` tries the common rates until a heartbeat is seen |
+| **ID** | Which system ID to control when several vehicles share a link. `any` uses the first one seen |
+| **CONNECT / DISCONNECT** | Opens or closes the link. The status bar shows link state, data rate and packet loss |
+
+## Common setups
+
+| Setup | Link type | Settings |
+|---|---|---|
+| Flight controller over USB | Serial | Pick the board's port, baud `AUTO` |
+| SiK / RFD telemetry radio | Serial | Radio's port, baud `57600` |
+| ArduPilot SITL | TCP | Host `127.0.0.1`, port `5760` |
+| MAVProxy / mavlink-router output | UDP | Port `14550` |
+| Companion computer pushing telemetry | UDP | Port `14550` |
+| Vehicle that dials in to the GCS | TCP server | Port `5760` |
+| Built-in simulator | UDP | Start it from the **SIMULATION** tab, then connect on port `14550` (or TCP `5760`) |
+
+### USB cable
+
+Plug the flight controller in, pick its port and press **CONNECT**. ArduPilot boards on native USB ignore the baud rate.
+
+Ports are named:
+
+- `COM3`, `COM4`, … on Windows
+- `/dev/cu.usbmodem…` on macOS
+- `/dev/ttyACM0`, or `/dev/ttyUSB0` for FTDI radios, on Linux
+
+### ArduPilot SITL
+
+```sh
+sim_vehicle.py -v ArduCopter --console --map
+```
+
+Then choose **TCP**, host `127.0.0.1`, port `5760`. If MAVProxy is already running, choose **UDP** on port `14550` instead.
+
+### Telemetry radio settings
+
+To read or change SiK radio parameters (air speed, NETID, transmit power and so on, for both the local and the remote radio), open **SETUP → SiK Radio**.
+
+## Several vehicles
+
+One link can carry several system IDs, and every vehicle that sends a heartbeat appears in the **ID** selector. To fly them together, use **TOOLS → Swarm / Formation**.
+
+## Replaying a flight
+
+To replay a recorded `.tlog`, open **DATA → Telemetry Logs**. Playback drives the HUD, map and gauges exactly like a live link, at an adjustable speed.
+
+## If it doesn't connect
+
+- No port in the list: see [Troubleshooting](/docs/troubleshooting). On Linux the usual cause is serial permissions. On Windows it's a missing radio driver.
+- Connected but no data: check the baud rate, or that nothing else (another GCS, ModemManager) has the port open.
+- UDP silent on macOS 15+: allow local network access when macOS asks.

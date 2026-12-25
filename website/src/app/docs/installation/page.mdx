@@ -1,0 +1,74 @@
+export const metadata = { title: "Installation" };
+
+# Installation
+
+Download a ready-made installer for your operating system, or build from source with Rust.
+
+Installers are published on the [GitHub releases page](https://github.com/jonathanvineet/mission_planner_rust/releases). Each release includes a `SHA256SUMS.txt` file so you can check what you downloaded.
+
+<Callout type="warning" title="No release yet?">
+If the releases page is empty, no version has been tagged yet. Use [Build from source](/docs/building) in the meantime. It takes about five minutes.
+</Callout>
+
+<OsTabs
+  macos={<>
+    <p><strong>Requirements:</strong> macOS 11 Big Sur or later. One universal build runs on both Apple Silicon and Intel.</p>
+    <ol>
+      <li>Download <code>MissionPlannerRS-0.1.0-macos-universal.dmg</code>.</li>
+      <li>Open the .dmg and drag <strong>Mission Planner RS</strong> into <strong>Applications</strong>.</li>
+      <li>The first time, right-click the app and choose <strong>Open</strong>, then confirm. The build is not notarized by Apple, so a normal double-click is blocked once.</li>
+    </ol>
+    <p>On macOS 15 and later, macOS asks for permission to access the local network the first time you connect. Allow it, or UDP telemetry on port 14550 will not arrive.</p>
+  </>}
+  windows={<>
+    <p><strong>Requirements:</strong> Windows 10 or 11, 64-bit.</p>
+    <ol>
+      <li>Download <code>MissionPlannerRS-0.1.0-windows-x86_64-setup.exe</code>.</li>
+      <li>Run it. It installs for your user only, so no administrator rights are needed. It adds a Start menu entry and opens <code>.waypoints</code> files.</li>
+      <li>If SmartScreen warns about an unrecognized app, choose <strong>More info → Run anyway</strong>. The installer is not code-signed yet.</li>
+    </ol>
+    <p>Prefer not to install? Download <code>…-portable.zip</code>, unzip it anywhere and run <code>missionplanner-rs.exe</code>.</p>
+    <p>ArduPilot flight controllers need no driver on Windows 10 and 11. Telemetry radios with FTDI, CP210x or CH340 chips usually get their driver from Windows Update. See <a href="/docs/troubleshooting#windows-usb-drivers">Troubleshooting</a> if a COM port does not appear.</p>
+  </>}
+  linux={<>
+    <p><strong>Requirements:</strong> x86_64 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).</p>
+    <p><strong>Debian / Ubuntu (.deb)</strong>: this also installs the desktop entry and udev rules for flight controllers.</p>
+    <pre><code>sudo apt install ./missionplanner-rs_0.1.0_amd64.deb</code></pre>
+    <p><strong>Any distribution (AppImage)</strong></p>
+    <pre><code>{`chmod +x MissionPlannerRS-0.1.0-x86_64.AppImage
+./MissionPlannerRS-0.1.0-x86_64.AppImage`}</code></pre>
+    <p>The AppImage cannot install udev rules itself. Run <code>install-udev-rules.sh</code> from the tarball once, or copy <code>99-ardupilot.rules</code> into <code>/etc/udev/rules.d/</code>.</p>
+    <p><strong>Serial access:</strong> add yourself to the <code>dialout</code> group once, then log out and back in.</p>
+    <pre><code>sudo usermod -aG dialout $USER</code></pre>
+  </>}
+/>
+
+## Release files
+
+| File | Platform | Notes |
+|---|---|---|
+| `MissionPlannerRS-<ver>-macos-universal.dmg` | macOS | Drag-to-install disk image |
+| `MissionPlannerRS-<ver>-macos-universal.app.zip` | macOS | Zipped app bundle |
+| `MissionPlannerRS-<ver>-windows-x86_64-setup.exe` | Windows | Installer (per-user by default) |
+| `MissionPlannerRS-<ver>-windows-x86_64-portable.zip` | Windows | No install needed |
+| `missionplanner-rs_<ver>_amd64.deb` | Debian / Ubuntu | Includes udev rules |
+| `MissionPlannerRS-<ver>-x86_64.AppImage` | Any Linux | Single file |
+| `SHA256SUMS.txt` | All | Checksums |
+
+## Verify a download
+
+```sh
+# macOS / Linux
+shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+
+# Windows (PowerShell)
+Get-FileHash .\MissionPlannerRS-0.1.0-windows-x86_64-setup.exe -Algorithm SHA256
+```
+
+## Uninstall
+
+- **macOS:** drag the app from Applications to the Bin.
+- **Windows:** Settings → Apps → Mission Planner RS → Uninstall.
+- **Debian / Ubuntu:** `sudo apt remove missionplanner-rs`.
+
+Settings are stored in your platform's standard config folder under `MissionPlannerRS` and are kept when you uninstall.

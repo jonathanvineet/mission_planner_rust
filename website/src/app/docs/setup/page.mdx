@@ -1,0 +1,50 @@
+export const metadata = { title: "Setup & configuration" };
+
+# Setup & configuration
+
+Use **SETUP** to get a new vehicle ready for its first flight, and **CONFIG** for parameters and tuning.
+
+<Callout type="danger">
+Remove the propellers before you install firmware, calibrate ESCs or run a motor test.
+</Callout>
+
+## First-time setup order
+
+Work down the SETUP list. The pages appear in roughly this order:
+
+| Page | What to do |
+|---|---|
+| **Install Firmware** | Detects the board, fetches the official ArduPilot manifest and flashes over the bootloader with CRC verification. Connect over USB and do **not** press Connect first |
+| **Frame Type** | Choose frame class and type. A diagram shows motor order and direction |
+| **Accel Calibration** | Six-position calibration, then level |
+| **Compass** | Onboard compass calibration: rotate the vehicle until every compass reaches 100% |
+| **Radio Calibration** | Move every stick and switch to its limits |
+| **ESC Calibration** | Calibrates throttle range for all ESCs |
+| **Flight Modes** | Assign modes to the six switch positions |
+| **FailSafe** | Radio, battery and GCS failsafe actions |
+| **Battery Monitor** | Sensor type, capacity and voltage/current scaling |
+| **Motor Test** | Spin each motor to check order and direction |
+
+Optional hardware has its own pages: **Rangefinder**, **Airspeed**, **Optical Flow**, **GPS**, **Serial Ports**, **DroneCAN / UAVCAN**, **OSD**, **Joystick**, **SiK Radio**, **Antenna Tracker** and **Heli Setup**.
+
+## Parameters
+
+**CONFIG → Full Parameter List** shows every parameter with ArduPilot's metadata: description, units, range, enum values and bitmask checkboxes.
+
+- **Search** by name or description.
+- Edits are staged and highlighted. Nothing is sent until you press **Write Params**. Tick **Modified only** to review them.
+- **Load from file…** / **Save to file…** for `.param` files, and **Compare…** against a file to see what differs.
+- Press <kbd>F5</kbd> or **⟳ Refresh Params** to re-download. Parameters download over MAVLink FTP when the vehicle supports it, which takes seconds instead of a minute.
+
+## Tuning
+
+| Page | Vehicles |
+|---|---|
+| Basic Tuning, Extended Tuning | Copter |
+| Heli Tuning | Traditional helicopters |
+| Plane Tuning (TECS / L1) | Plane |
+| QuadPlane VTOL Tuning | QuadPlane |
+| Rover Tuning | Rover and boats |
+| Servo Output | All: function, min/max/trim and reverse per output |
+| Standard Params, GeoFence | All |
+| Planner | App preferences: units, speech, map and defaults |

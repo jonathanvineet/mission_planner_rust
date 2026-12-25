@@ -1,0 +1,66 @@
+export const metadata = { title: "Flight planning" };
+
+# Flight planning
+
+Build missions on the map, then write them to the vehicle. The **PLAN** tab edits three lists: the mission, the geofence and rally points. Pick which one at the top of the tab.
+
+## Building a mission
+
+<Steps>
+
+### Set home
+
+Right-click the map and choose **Set home here**. When connected, home comes from the vehicle.
+
+### Add waypoints
+
+With **Add item** selected, click the map. Each click appends a waypoint at the default altitude. Drag a marker to move it.
+
+### Edit the table
+
+The table at the bottom lists every item. Change the command (any `MAV_CMD`, with Mission Planner's parameter labels) and its parameters, including altitude. Use **▲ / ▼** to reorder, **✖** to delete and **Set all alt** to change every altitude at once.
+
+### Check terrain
+
+Open **⛰ Terrain** to see the ground height from SRTM data under the route, and the minimum clearance at each waypoint.
+
+### Write to the vehicle
+
+Press **Write**. The upload uses the MAVLink mission protocol, with retries over lossy links. **Read** (<kbd>Ctrl</kbd>+<kbd>R</kbd>) downloads what is on the vehicle.
+
+</Steps>
+
+Undo and redo with <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>. Everything in PLAN can be undone.
+
+## Survey grids
+
+Choose **Draw polygon** and click at least three points around the area, then press **▦ Survey (Grid)**. Set:
+
+- **Altitude** and **Angle** of the lines
+- **Focal length** and **Sensor W×H** of the camera
+- **Overlap** and **Sidelap**
+- **Overshoot** past the polygon edge, and an optional **Spacing override**
+- **Camera trigger**, which adds `DO_SET_CAM_TRIGG_DIST` so the camera fires at the right spacing
+
+The dialog previews the area, line count, path length, photo count, trigger distance, ground sample distance (GSD) and flight time before you add the survey to the mission.
+
+## Geofence and rally points
+
+- **Inclusion and exclusion polygons:** draw a polygon, then choose **Polygon → inclusion fence** or **Polygon → exclusion fence**.
+- **Circle fences:** right-click and choose **Circle fence here**.
+- **Rally points:** right-click and choose **Rally point here**.
+
+Fence and rally use the same **Read** and **Write** buttons as missions.
+
+## Files
+
+Open the **📂 File** menu.
+
+| Format | Load | Save |
+|---|---|---|
+| `.waypoints` (QGC WPL 110, same format as Mission Planner) | ✓ | ✓ |
+| QGroundControl `.plan` | ✓ | ✓ |
+| KML | ✓ | ✓ |
+| `.poly` polygons and fences | ✓ | ✓ |
+
+Use <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> to save or load a `.waypoints` file. On Windows and Linux (.deb), double-clicking a `.waypoints` file opens it in the app.

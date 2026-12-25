@@ -1,0 +1,66 @@
+export const metadata = { title: "GNSS-denied overview" };
+
+# GNSS-denied navigation
+
+Fly with visual odometry, LiDAR SLAM, optical flow or other external sources when GPS is unavailable or can't be trusted.
+
+ArduPilot's EKF3 can fuse several position and velocity sources, but configuring and monitoring them is error-prone. The **GNSS-DENIED** tab gathers everything into six pages:
+
+| Page | What it does |
+|---|---|
+| **Navigation Source** | Shows EKF3's three source sets in plain language, highlights the active one and switches between them |
+| **Estimator Health** | Live plots of EKF variances, innovations, VIO quality, feature count, rate, latency and drift, graded green / amber / red |
+| **Setup Wizard** | Checks EKF origin, external-nav parameters, extrinsics and time sync, and catches NED/ENU frame mistakes |
+| **Pre-arm Checklist** | Confirms everything is ready, including a move-by-hand test |
+| **Local-frame Planner** | Plan on a SLAM map or floor plan, with geofences and no-go zones, flown in Guided mode |
+| **GPS Degradation Alerts** | Detects jamming, spoofing and drift, and runs a fallback automatically |
+
+## Source sets
+
+EKF3 has three source sets, each set by `EK3_SRCn_POSXY`, `VELXY`, `POSZ`, `VELZ` and `YAW`. A typical outdoor-to-indoor setup:
+
+| Set | Horizontal position | Vertical | Yaw | Use |
+|---|---|---|---|---|
+| 1 | GPS | Baro | Compass | Normal outdoor flight |
+| 2 | ExtNav (VIO / SLAM) | Baro or rangefinder | ExtNav | GPS-denied |
+| 3 | Optical flow | Rangefinder | Compass | Low-altitude backup |
+
+The **Navigation Source** page decodes these parameters, warns about inconsistent combinations (for example ExtNav selected but `VISO_TYPE=0`), and offers **Switch to set N**. The switch is sent as `MAV_CMD_SET_EKF_SOURCE_SET` (42007), and the page confirms it from the vehicle's status text.
+
+<Callout>
+Switching sources in flight is normal. ArduPilot recommends it for GPS-to-non-GPS transitions. Always check estimator health is **green** on the target set before switching.
+</Callout>
+
+## Recommended workflow
+
+<Steps>
+
+### Configure the vehicle
+
+Set up the source sets and your companion computer's odometry stream (`VISION_POSITION_ESTIMATE` or `ODOMETRY`). Then run the [Setup Wizard](/docs/gnss-denied/setup).
+
+### Check before every flight
+
+Run the [Pre-arm Checklist](/docs/gnss-denied/setup#pre-arm-checklist), including the move-by-hand test.
+
+### Choose a fallback
+
+On **GPS Degradation Alerts**, choose what happens if GPS degrades in flight: hold, land, retrace or switch source set. See [Fallbacks](/docs/gnss-denied/fallbacks).
+
+### Rehearse in the simulator
+
+Run the `gps-jam-mid-mission` and `indoor-vio-only` scenarios on the [Simulator](/docs/simulator) before you fly.
+
+</Steps>
+
+## Estimator health
+
+Each metric is graded against thresholds, and the overall grade comes with a plain-language reason, such as *"VIO feature count low (38)"* or *"Position variance 0.82, close to failsafe"*.
+
+| Metric | Watch for |
+|---|---|
+| EKF position / velocity / height variance | Approaching 1.0 means an EKF failsafe is close |
+| GPS and VIO innovations | Large or growing spikes mean the sources disagree |
+| VIO quality and feature count | Drops in low light, over blank surfaces, or with fast motion |
+| Update rate and latency | ExtNav needs a steady rate, and latency must match `VISO_DELAY_MS` |
+| Drift | Accumulated error versus GPS, when both are available |

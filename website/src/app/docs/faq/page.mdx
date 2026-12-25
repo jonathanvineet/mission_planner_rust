@@ -1,0 +1,35 @@
+export const metadata = { title: "FAQ" };
+
+# FAQ
+
+## Is this the official Mission Planner?
+
+No. Mission Planner RS is an independent rebuild in Rust. It follows ArduPilot Mission Planner's features and file formats closely, but it is not affiliated with or endorsed by ArduPilot.
+
+## Can I use my existing mission files and parameters?
+
+Yes. `.waypoints` files are byte-for-byte compatible with Mission Planner. `.param` files, QGroundControl `.plan`, KML and `.poly` files load as well.
+
+## Does it work with PX4?
+
+It is built for ArduPilot. Basic MAVLink telemetry from PX4 displays, but modes, parameters metadata and setup pages assume ArduPilot.
+
+## Is it safe to fly with?
+
+It is pre-release and not yet flight-proven. Hardware paths are tested against faithful software fakes, but not yet against every real device. Rehearse in the simulator, then test on the bench or tethered, before you rely on it.
+
+## Why Rust?
+
+For speed and reliability. The app is native code with a GPU-rendered interface. All I/O runs off the UI thread, so a slow link never freezes the screen. Library code is forbidden from panicking on bad input, and every parser is fuzz-tested.
+
+## What does “GNSS-denied” mean?
+
+Flying without satellite navigation (GPS, Galileo, GLONASS, BeiDou), because you are indoors, underground, under a canopy, or because the signal is jammed or spoofed. The vehicle then relies on other sources such as visual odometry, LiDAR SLAM or optical flow. See the [GNSS-denied overview](/docs/gnss-denied).
+
+## What license is it under?
+
+GPL-3.0-or-later, the same as ArduPilot Mission Planner. You can use, study, modify and share it, and derivatives must stay open under the same license.
+
+## How can I contribute?
+
+See [CONTRIBUTING.md](https://github.com/jonathanvineet/mission_planner_rust/blob/main/CONTRIBUTING.md). Issues and pull requests are welcome.

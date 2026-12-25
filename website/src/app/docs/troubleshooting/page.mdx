@@ -1,0 +1,64 @@
+export const metadata = { title: "Troubleshooting" };
+
+# Troubleshooting
+
+Fixes for the problems people hit most often.
+
+## The serial port doesn't appear
+
+### Linux: permissions
+
+Add yourself to `dialout`, then log out and back in:
+
+```sh
+sudo usermod -aG dialout $USER
+```
+
+The `.deb` installs udev rules that grant access to common autopilot and radio vendors. For AppImage, run `install-udev-rules.sh` from the tarball.
+
+### Linux: ModemManager
+
+ModemManager probes new serial devices with AT commands. That can hold the port for about 30 seconds, or keep the board in its bootloader. The udev rules tell it to ignore flight controllers. If you still have trouble:
+
+```sh
+sudo apt remove modemmanager
+```
+
+### Windows USB drivers
+
+- **ArduPilot flight controllers** use the built-in Windows 10/11 driver and appear as *USB Serial Device (COMx)*.
+- **Telemetry radios and FTDI cables** use FTDI, Silicon Labs CP210x or WCH CH340 chips. If no COM port appears, install the driver from the chip vendor.
+- **Boards in bootloader mode, or Windows 7/8**, may need the ArduPilot ChibiOS driver package.
+
+### macOS
+
+Flight controllers appear as `/dev/cu.usbmodem…` and need no driver. CH340-based radios on older macOS versions may need the WCH driver.
+
+## Connected, but no data
+
+- **Wrong baud rate:** try `AUTO`, or 57600 for SiK radios.
+- **Port in use:** close other ground stations, MAVProxy, or serial monitors.
+- **macOS 15+ and UDP:** allow **Local Network** access for Mission Planner RS in System Settings → Privacy & Security.
+- **Firewall:** allow inbound UDP 14550 on Windows and Linux.
+- **Wrong system ID:** set the **ID** selector to `any`.
+
+## The app won't open
+
+- **macOS, “cannot be opened because the developer cannot be verified”:** right-click the app, choose **Open**, then confirm.
+- **Windows SmartScreen:** choose **More info → Run anyway**.
+- **Linux AppImage:** make sure it is executable (`chmod +x`). On very old distributions, use the tarball or build from source.
+
+## Parameters download slowly
+
+Over a slow radio, a full parameter download can take a minute. On vehicles that support MAVLink FTP, the app fetches the whole table in one file instead. That takes a few seconds, and it's automatic.
+
+## Reporting a bug
+
+Open an issue on [GitHub](https://github.com/jonathanvineet/mission_planner_rust/issues). Include:
+
+- your OS and the app version (shown on **HELP**)
+- the vehicle and firmware version
+- steps to reproduce
+- a `.tlog` if the problem involves a vehicle
+
+Enable **HELP → Show diagnostics** for extra detail.

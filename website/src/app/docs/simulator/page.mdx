@@ -1,0 +1,73 @@
+export const metadata = { title: "Simulator & scenarios" };
+
+# Simulator & scenarios
+
+A deterministic vehicle simulator that speaks ArduPilot MAVLink. Use it to learn the app, rehearse GNSS-denied procedures and test failure handling, with no hardware.
+
+## From the app
+
+<Steps>
+
+### Start it
+
+Open **SIMULATION**, choose a vehicle and press **▶ Start simulator**. The **Speed** slider runs it faster than real time.
+
+### Connect
+
+Set the link type to **UDP** and the port to `14550`, then press **CONNECT**. The simulated vehicle behaves like a real one: arm it, take off, fly missions and change parameters.
+
+### Inject a fault
+
+Under **Live injection**, choose **Jam GPS**, **Spoof GPS (slow drift)**, **VIO tracking loss** or **Wind gust 12 m/s**. **Clear injections** removes them all. The **Effect on navigation (live)** panel shows GPS, the active source set, the estimator and the fallback state as they react.
+
+</Steps>
+
+## Scenarios
+
+A scenario is a scripted flight with timed events. Choose one under **GNSS-denied scenarios** and press **Run**. Press **Restart** to repeat it.
+
+| Scenario | What happens | What it tests |
+|---|---|---|
+| `gps-jam-mid-mission` | Auto mission; GPS is jammed at waypoint 3 for 40 s | Alert, switch to VIO, recovery |
+| `slow-spoof-drift` | GPS drifts 0.5 m/s east while VIO stays true | GPS ↔ VIO disagreement detection |
+| `indoor-vio-only` | No GNSS at all. Arms on source set 2 and flies a local square | Pure external-nav flight |
+| `urban-canyon` | Satellite count swings between 4 and 14, with multipath noise and HDOP spikes | Health grading and Hold fallback |
+| `adsb-crossing-traffic` | Aircraft cross the vehicle's path. Command line only | ADS-B display and threat levels |
+
+You can write your own scenarios as JSON or TOML and pass them with `--scenario FILE`.
+
+## Headless (command line)
+
+The simulator also runs on its own. Any GCS can connect to it, including this app, Mission Planner, QGroundControl and MAVProxy.
+
+```sh
+# from a source checkout
+cargo run --release -p mp-sim --bin mp-sim -- --vehicle copter --frame hexa --scenario gps-jam-mid-mission
+cargo run --release -p mp-sim --bin mp-sim -- --count 3 --terrain hills:20,300 --speedup 4
+```
+
+| Flag | Values | Default / notes |
+|---|---|---|
+| `--vehicle` | `copter`, `plane`, `rover`, `sub` | `copter` |
+| `--frame` | `quad`, `quad+`, `hexa`, `octa`, `x8`, `y6`, `tri` | Multicopter frame |
+| `--udp-out` | `HOST:PORT` | Send to a GCS, e.g. `127.0.0.1:14550` |
+| `--udp-in` | `HOST:PORT` | Listen for a GCS instead |
+| `--scenario` | name or file | One of the scenarios above, or a JSON/TOML file |
+| `--terrain` | `flat:H`, `slope:GN,GE`, `hills:A,W` | Ground model |
+| `--home` | `LAT,LON,ALT` | Start position |
+| `--count` | `N` | N vehicles with consecutive system IDs, 5 m apart |
+| `--sysid` | `N` | First system ID |
+| `--speedup` | `X` | Run X times faster than real time |
+| `--seed` | `N` | Same seed, same flight: fully reproducible |
+| `--duration` | seconds | Stop after this much simulated time |
+
+## What is simulated
+
+- **Vehicles:** multicopters (quad, hexa, octa, X8, Y6, tri), plane, rover and sub, with ArduPilot's mode tables
+- **Sensors with noise and bias:** IMU, barometer, compass, GPS, rangefinder, optical flow, VIO and LiDAR-SLAM pose
+- **Estimator:** 9-state Kalman filter with three EKF3-style source sets
+- **Autopilot:** arming checks, failsafes, geofence, AUTO missions, RTL and SmartRTL, Guided targets, MAVLink FTP, DataFlash logging, calibration and terrain protocol
+
+<Callout type="warning" title="Limits">
+The estimator is simpler than ArduPilot's 24-state EKF3, and plane and rover dynamics are simplified. For flight-control accuracy, use ArduPilot SITL. This simulator is for GCS behaviour and failure handling.
+</Callout>

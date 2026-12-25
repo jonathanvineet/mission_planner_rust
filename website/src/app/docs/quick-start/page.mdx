@@ -1,0 +1,41 @@
+export const metadata = { title: "Quick start" };
+
+# Quick start
+
+Explore every screen in five minutes, with no drone attached.
+
+<Steps>
+
+### Start in demo mode
+
+Demo mode replaces the vehicle with an animated, in-process fake, so every screen has live data.
+
+```sh
+missionplanner-rs --demo
+```
+
+If you built from source, run `cargo run --release -p missionplanner -- --demo` instead.
+
+### Look at the flight data
+
+The **DATA** tab opens first. It shows the HUD on the left and the moving map on the right. Right-click the map to see **Fly to here** and **Set home**.
+
+### Plan a short mission
+
+Open **PLAN** and click the map to drop waypoints. Drag a waypoint to move it. Edit altitude and command type in the waypoint table. Press **Write** to send the mission to the vehicle.
+
+### Try a GPS failure
+
+Open **GNSS-DENIED**. The demo vehicle loses GPS for 25 seconds about a minute after start, and again every two and a half minutes. Watch the GPS degradation alert fire, the estimator health change and the source-set panel react.
+
+### Switch to a simulated vehicle
+
+Restart the app without `--demo`, open **SIMULATION** and start a copter. Then connect with link type **UDP**, port `14550`. The simulator speaks real MAVLink, so you can arm, take off and fly missions as with a real vehicle.
+
+</Steps>
+
+## Next steps
+
+- [Connect a real vehicle](/docs/connecting)
+- [Take the interface tour](/docs/interface)
+- [Run a GPS-jamming scenario](/docs/simulator#scenarios)
