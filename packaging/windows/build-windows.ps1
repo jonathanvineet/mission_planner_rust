@@ -77,17 +77,26 @@ try {
         Write-Host "==> downloading rcedit"
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile $Rcedit
     }
-    Invoke-Tool "rcedit" { & $Rcedit $Exe `
-        --set-icon (Join-Path $Pkg "icon\out\icon.ico") `
-        --set-file-version $VersionQuad `
-        --set-product-version $Version `
-        --set-version-string "ProductName" "Mission Planner RS" `
-        --set-version-string "FileDescription" "Mission Planner RS ground control station" `
-        --set-version-string "CompanyName" "Mission Planner RS contributors" `
-        --set-version-string "LegalCopyright" "GPL-3.0-or-later" `
-        --set-version-string "OriginalFilename" "missionplanner-rs.exe" `
-        --set-version-string "InternalName" "missionplanner-rs" `
-        --set-requested-execution-level "asInvoker" }
+    # No --set-requested-execution-level: Rust exes carry no manifest and rcedit crashes
+    # (0xC0000409) editing a missing one; without a manifest asInvoker is the default anyway.
+    # Stamping is cosmetic, so a failure falls back to the unstamped exe instead of failing
+    # the release.
+    $IconPath = Join-Path $Pkg "icon\out\icon.ico"
+    try {
+        Invoke-Tool "rcedit" { & $Rcedit $Exe `
+            --set-icon $IconPath `
+            --set-file-version $VersionQuad `
+            --set-product-version $Version `
+            --set-version-string "ProductName" "Mission Planner RS" `
+            --set-version-string "FileDescription" "Mission Planner RS ground control station" `
+            --set-version-string "CompanyName" "Mission Planner RS contributors" `
+            --set-version-string "LegalCopyright" "GPL-3.0-or-later" `
+            --set-version-string "OriginalFilename" "missionplanner-rs.exe" `
+            --set-version-string "InternalName" "missionplanner-rs" }
+    } catch {
+        Write-Host "::warning title=rcedit::icon/version stamping failed; shipping the unstamped exe"
+        Copy-Item -Force $Bin $Exe
+    }
 
     Copy-Item (Join-Path $PSScriptRoot "README-windows.txt") (Join-Path $Stage "README.txt")
     if (Test-Path (Join-Path $Root "LICENSE")) { Copy-Item (Join-Path $Root "LICENSE") (Join-Path $Stage "LICENSE.txt") }
