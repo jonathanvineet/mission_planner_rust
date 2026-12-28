@@ -148,6 +148,7 @@ pub fn owner_of(cmd: &Command) -> Option<&'static str> {
         | C::SetArmPolicy(_)
         | C::AcknowledgeAlert(_)
         | C::ClearAlerts => "GNSS-denied assistant",
+        C::RosStart { .. } | C::RosStop => "ROS 2 bridge",
         C::InstallFirmware(_) => "firmware installer",
         C::JoystickRefresh
         | C::JoystickSelect(_)

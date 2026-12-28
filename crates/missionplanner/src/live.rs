@@ -99,6 +99,10 @@ impl LiveConfig {
         c.hooks.sim = Some(Box::new(crate::sim_hook::SimHook::new()));
         c.hooks.gnss = Some(Box::new(crate::gnss_hook::GnssHook::new()));
         c.hooks.hw = Some(Box::new(crate::hw_hook::HwHook::default()));
+        #[cfg(target_os = "linux")]
+        c.hooks
+            .extra
+            .push(Box::new(crate::ros_bridge::RosBridge::default()));
         c.hooks
             .extra
             .push(Box::new(crate::tools_hook::ToolsHook::new()));

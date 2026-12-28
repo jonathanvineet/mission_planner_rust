@@ -20,6 +20,8 @@ pub mod hooks;
 pub mod hw_hook;
 mod live;
 pub mod net;
+#[cfg(target_os = "linux")]
+mod ros_bridge;
 pub mod sim_hook;
 pub mod terrain;
 pub mod tools_hook;

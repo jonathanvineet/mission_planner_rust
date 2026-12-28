@@ -64,3 +64,7 @@ The smoke test uses the desktop backend to discover ArduCopter, fetch parameters
 ## Start Gazebo from the desktop
 
 On Linux, launch Mission Planner RS from the same sourced terminal used for the manual workflow. Open **Simulation**, choose **Headless** if desired, and select **Start Gazebo**. Mission Planner binds its loopback MAVLink listener before starting the Iris launch. **Stop Gazebo** stops the app-owned session and closes its connection. The Simulation tab displays the launch log path for troubleshooting. The external **Connect to Gazebo** action also works with a session started on the same machine outside the app.
+
+## View ROS 2 telemetry
+
+In **Simulation**, enter the odometry topic and select **Connect ROS 2**. For Iris, use `/odometry`. The desktop shows the clock, odometry reference and child frames, position, and heading. Values turn stale when no new sample arrives for two seconds. The bridge runs independently of the MAVLink connection, so it also works with an external ROS graph.

@@ -66,6 +66,7 @@ pub struct Settings {
     pub ui_scale: f32,
     pub speech: bool,
     pub recent_files: Vec<String>,
+    pub ros_odometry_topic: String,
 }
 
 impl Default for Settings {
@@ -105,6 +106,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             speech: false,
             recent_files: Vec::new(),
+            ros_odometry_topic: "/odometry".into(),
         }
     }
 }

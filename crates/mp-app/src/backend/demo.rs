@@ -961,6 +961,9 @@ impl DemoCore {
             Command::GazeboStart { .. } | Command::GazeboStop => {
                 self.toast(ToastLevel::Info, "Gazebo requires the live backend");
             }
+            Command::RosStart { .. } | Command::RosStop => {
+                self.toast(ToastLevel::Info, "ROS 2 requires the live backend");
+            }
             Command::SimStart(v) => {
                 self.sim.running = true;
                 self.sim.vehicle_type = v;
@@ -2409,6 +2412,7 @@ impl DemoCore {
             firmware,
             sim: self.sim.clone(),
             gazebo: Default::default(),
+            ros: Default::default(),
             tlog: self.tlog.clone(),
             scripts: self.scripts.clone(),
             messages: self.messages.clone(),

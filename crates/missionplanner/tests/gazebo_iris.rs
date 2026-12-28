@@ -126,7 +126,10 @@ fn gazebo_iris_smoke() {
 fn managed_gazebo_start_stop_restart() {
     use mp_app::backend::{GazeboPhase, LinkState};
 
-    let backend = LiveBackend::spawn(LiveConfig::for_tests());
+    let backend = LiveBackend::spawn(LiveConfig {
+        hooks: LiveConfig::with_builtin_hooks().hooks,
+        ..LiveConfig::for_tests()
+    });
     for _ in 0..2 {
         backend.send(Command::GazeboStart { headless: true });
         assert!(
@@ -144,7 +147,17 @@ fn managed_gazebo_start_stop_restart() {
                 .as_ref()
                 .is_some_and(|log| log.is_file())
         );
-        require_ros_sample("/odometry", "nav_msgs/msg/Odometry");
+        backend.send(Command::RosStart {
+            odometry: "/odometry".into(),
+        });
+        assert!(
+            backend.wait_snapshot(Duration::from_secs(25), |snap| {
+                snap.ros.connected && snap.ros.clock.is_some() && snap.ros.odometry.is_some()
+            }),
+            "desktop ROS 2 samples missing: {:?}",
+            backend.snapshot().ros,
+        );
+        backend.send(Command::RosStop);
         backend.send(Command::GazeboStop);
         assert!(
             backend.wait_snapshot(Duration::from_secs(12), |snap| {

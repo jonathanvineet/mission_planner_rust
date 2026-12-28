@@ -29,6 +29,9 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     let st = app.snap.sim.clone();
     egui::ScrollArea::vertical().show(ui, |ui| {
         show_gazebo(ui, app);
+        if cfg!(target_os = "linux") {
+            show_ros(ui, app);
+        }
         common::section(ui, tr("Simulator"));
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Vehicle"));
@@ -182,5 +185,85 @@ fn show_gazebo(ui: &mut Ui, app: &mut MpApp) {
             tr("Gazebo setup guide"),
             "https://github.com/jonathanvineet/mission_planner_rust/blob/main/docs/ros2-gazebo.md",
         );
+    });
+}
+
+fn show_ros(ui: &mut Ui, app: &mut MpApp) {
+    common::section(ui, tr("ROS 2 telemetry"));
+    let status = app.snap.ros.clone();
+    let active = status.starting || status.connected;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("Odometry topic"));
+        ui.add_enabled(
+            !active,
+            egui::TextEdit::singleline(&mut app.settings.ros_odometry_topic).desired_width(150.0),
+        );
+        if active {
+            if ui.button(tr("Disconnect ROS 2")).clicked() {
+                app.send(Command::RosStop);
+            }
+        } else if ui
+            .add_enabled(
+                !app.settings.ros_odometry_topic.trim().is_empty(),
+                egui::Button::new(tr("Connect ROS 2")),
+            )
+            .clicked()
+        {
+            app.send(Command::RosStart {
+                odometry: app.settings.ros_odometry_topic.clone(),
+            });
+        }
+    });
+    if status.starting {
+        ui.spinner();
+    }
+    if let Some(error) = status.error {
+        ui.colored_label(BAD, error);
+        if let Some(log) = status.log {
+            ui.label(
+                RichText::new(log.display().to_string())
+                    .monospace()
+                    .color(MUTED),
+            );
+        }
+    }
+    if !status.connected {
+        return;
+    }
+    let (clock, clock_age) = status.clock.map_or_else(
+        || (tr("Waiting for samples").to_owned(), None),
+        |(ns, age)| (format!("{:.2} s", ns as f64 / 1e9), Some(age)),
+    );
+    ros_sample(ui, "/clock", &clock, clock_age);
+    let (odom, odom_age) = status.odometry.map_or_else(
+        || (tr("Waiting for samples").to_owned(), None),
+        |(odom, age)| {
+            let [x, y, z] = odom.position;
+            (
+                format!(
+                    "{} → {}   [{x:.2}, {y:.2}, {z:.2}] m   {:.0}°",
+                    odom.frame,
+                    odom.child_frame,
+                    odom.yaw.to_degrees()
+                ),
+                Some(age),
+            )
+        },
+    );
+    ros_sample(ui, app.settings.ros_odometry_topic.trim(), &odom, odom_age);
+}
+
+fn ros_sample(ui: &mut Ui, topic: &str, text: &str, age: Option<f64>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.monospace(topic);
+        let color = if age.is_some_and(|a| a > 2.0) {
+            MUTED
+        } else {
+            OK
+        };
+        ui.colored_label(color, text);
+        if let Some(age) = age.filter(|a| *a > 2.0) {
+            ui.label(format!("{} ({age:.1} s)", tr("Stale")));
+        }
     });
 }

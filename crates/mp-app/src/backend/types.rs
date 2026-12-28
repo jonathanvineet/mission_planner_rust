@@ -1066,6 +1066,26 @@ pub struct GazeboStatus {
     pub error: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct RosOdometry {
+    pub frame: String,
+    pub child_frame: String,
+    pub position: [f64; 3],
+    pub yaw: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RosStatus {
+    pub starting: bool,
+    pub connected: bool,
+    pub error: Option<String>,
+    pub log: Option<std::path::PathBuf>,
+    /// Simulation time in nanoseconds and elapsed wall time since the last update.
+    pub clock: Option<(i64, f64)>,
+    /// ROS-frame odometry and elapsed wall time since receipt.
+    pub odometry: Option<(RosOdometry, f64)>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BackendSnapshot {
     pub time_s: f64,
@@ -1081,6 +1101,7 @@ pub struct BackendSnapshot {
     pub firmware: FirmwareStatus,
     pub sim: SimStatus,
     pub gazebo: GazeboStatus,
+    pub ros: RosStatus,
     pub tlog: TelemetryLogStatus,
     pub scripts: Vec<ScriptInfo>,
     pub messages: Vec<StatusMessage>,
@@ -1184,6 +1205,10 @@ pub enum Command {
         headless: bool,
     },
     GazeboStop,
+    RosStart {
+        odometry: String,
+    },
+    RosStop,
     SimStop,
     SimScenario(String),
     SimInject(Injection),
