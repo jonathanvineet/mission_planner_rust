@@ -127,6 +127,10 @@ conventions:
 | TCP | `tcp:127.0.0.1:5760`, `tcpin:0.0.0.0:5760` |
 | Log replay | `flight.tlog`, `tlog:flight.tlog@4` |
 
+## ROS 2 and Gazebo
+
+For ArduPilot SITL with Gazebo physics and ROS 2 topics, use the [Iris runway launch guide](docs/ros2-gazebo.md).
+
 ## Built-in simulator
 
 The GCS can start a simulator from its **Simulation** tab. It also runs headless, and Mission Planner, QGroundControl
