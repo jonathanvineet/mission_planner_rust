@@ -29,3 +29,13 @@ ros2 topic echo /odometry --once
 ```
 
 In Mission Planner, check that the vehicle heartbeat appears, the parameter table loads, and a test mission can be written and read back in the simulator.
+
+## Run the end-to-end smoke test
+
+Start a fresh session with `launch-iris.sh --headless`. Leave UDP port **14550** free for the test, and run the following command from the repository root in a terminal with the same ROS setup.
+
+```sh
+cargo test --locked -p missionplanner --test gazebo_iris -- --ignored --nocapture
+```
+
+The smoke test uses the desktop backend to discover ArduCopter, fetch parameters, and write and read back one waypoint. It also waits for ROS samples on `/clock` and `/odometry`. The test writes the simulator's mission, so use a fresh session.
