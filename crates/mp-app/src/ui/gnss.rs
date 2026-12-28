@@ -24,16 +24,18 @@ pub enum GnssTab {
     Wizard,
     Checklist,
     Planner,
+    RosMap,
     Alerts,
 }
 
 impl GnssTab {
-    pub const ALL: [GnssTab; 6] = [
+    pub const ALL: [GnssTab; 7] = [
         GnssTab::Source,
         GnssTab::Health,
         GnssTab::Wizard,
         GnssTab::Checklist,
         GnssTab::Planner,
+        GnssTab::RosMap,
         GnssTab::Alerts,
     ];
     pub fn label(self) -> &'static str {
@@ -43,6 +45,7 @@ impl GnssTab {
             GnssTab::Wizard => tr("Setup Wizard"),
             GnssTab::Checklist => tr("Pre-arm Checklist"),
             GnssTab::Planner => tr("Local-frame Planner"),
+            GnssTab::RosMap => tr("Live ROS map"),
             GnssTab::Alerts => tr("GPS Degradation Alerts"),
         }
     }
@@ -176,6 +179,7 @@ type DecodeResult = Result<(String, egui::ColorImage, Vec<u8>), String>;
 pub struct GnssState {
     pub tab: GnssTab,
     pub planner: LocalPlanner,
+    pub(super) ros_map: super::ros_map::MapView,
     pub tool: PlannerTool,
     pub view_center: [f32; 2],
     pub view_scale: f32,
@@ -191,6 +195,7 @@ impl GnssState {
         GnssState {
             tab: GnssTab::Source,
             planner: LocalPlanner::default(),
+            ros_map: Default::default(),
             tool: PlannerTool::Goal,
             view_center: [0.0, 0.0],
             view_scale: 14.0,
@@ -321,6 +326,9 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     });
     ui.horizontal_wrapped(|ui| {
         for t in GnssTab::ALL {
+            if t == GnssTab::RosMap && !cfg!(target_os = "linux") {
+                continue;
+            }
             ui.selectable_value(&mut app.gnss.tab, t, RichText::new(t.label()).strong());
         }
     });
@@ -331,6 +339,7 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         GnssTab::Wizard => wizard(ui, app),
         GnssTab::Checklist => checklist(ui, app),
         GnssTab::Planner => planner(ui, app),
+        GnssTab::RosMap => super::ros_map::show(ui, app),
         GnssTab::Alerts => alerts(ui, app),
     }
 }

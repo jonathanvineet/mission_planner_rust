@@ -68,3 +68,17 @@ On Linux, launch Mission Planner RS from the same sourced terminal used for the 
 ## View ROS 2 telemetry
 
 In **Simulation**, enter the odometry topic and select **Connect ROS 2**. For Iris, use `/odometry`. The desktop shows the clock, odometry reference and child frames, position, and heading. Values turn stale when no new sample arrives for two seconds. The bridge runs independently of the MAVLink connection, so it also works with an external ROS graph.
+
+## View live ROS maps
+
+1. Start a ROS mapping stack or map server that publishes a `nav_msgs/msg/OccupancyGrid` and a TF chain from the map header frame to the robot frame. For simulated SLAM, the upstream Iris maze and Cartographer workflow can produce a map. For the Iris runway profile, use a separate mapping node or map server. [ArduPilot Cartographer setup](https://ardupilot.org/dev/docs/ros2-cartographer-slam.html)
+2. In **Simulation**, set **Map topic** (usually `/map`) and **Vehicle TF frame** (commonly `base_link`, or the robot's namespaced frame). Select **Connect ROS 2**. Use the same ROS domain and discovery configuration as the map publisher.
+3. Select **Live ROS map**, also available in the **GNSS-Denied** tab. Gray-blue cells are unknown, light cells are free, and dark cells are occupied. The grid follows its ROS origin and rotation. The blue marker requires a fresh transform into the map frame. The last map remains visible when TF stops updating. Drag to pan, scroll to zoom, or choose **Fit map** to reset the view.
+
+The live view displays ROS data independently of the desktop's local-frame mission planner. It accepts both active map updates and retained maps from a transient-local publisher. The viewer supports up to 4,194,304 cells with at most 4,096 cells on either axis.
+
+Run the ROS map regression test from the repository root with Humble sourced.
+
+```sh
+cargo test --locked -p missionplanner --test ros_live_map -- --ignored --nocapture
+```

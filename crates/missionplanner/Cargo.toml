@@ -35,6 +35,7 @@ name = "missionplanner-rs"
 path = "src/main.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+base64.workspace = true
 nix = { version = "0.31", features = ["signal", "process"] }
 serde.workspace = true
 tempfile = "3"

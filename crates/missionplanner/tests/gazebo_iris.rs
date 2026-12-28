@@ -149,6 +149,8 @@ fn managed_gazebo_start_stop_restart() {
         );
         backend.send(Command::RosStart {
             odometry: "/odometry".into(),
+            map_topic: "/map".into(),
+            base_frame: "base_link".into(),
         });
         assert!(
             backend.wait_snapshot(Duration::from_secs(25), |snap| {

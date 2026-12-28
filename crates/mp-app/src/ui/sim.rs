@@ -198,22 +198,40 @@ fn show_ros(ui: &mut Ui, app: &mut MpApp) {
             !active,
             egui::TextEdit::singleline(&mut app.settings.ros_odometry_topic).desired_width(150.0),
         );
+        ui.label(tr("Map topic"));
+        ui.add_enabled(
+            !active,
+            egui::TextEdit::singleline(&mut app.settings.ros_map_topic).desired_width(110.0),
+        );
+        ui.label(tr("Vehicle TF frame"));
+        ui.add_enabled(
+            !active,
+            egui::TextEdit::singleline(&mut app.settings.ros_base_frame).desired_width(110.0),
+        );
         if active {
             if ui.button(tr("Disconnect ROS 2")).clicked() {
                 app.send(Command::RosStop);
             }
         } else if ui
             .add_enabled(
-                !app.settings.ros_odometry_topic.trim().is_empty(),
+                !app.settings.ros_odometry_topic.trim().is_empty()
+                    && !app.settings.ros_map_topic.trim().is_empty()
+                    && !app.settings.ros_base_frame.trim().is_empty(),
                 egui::Button::new(tr("Connect ROS 2")),
             )
             .clicked()
         {
             app.send(Command::RosStart {
                 odometry: app.settings.ros_odometry_topic.clone(),
+                map_topic: app.settings.ros_map_topic.clone(),
+                base_frame: app.settings.ros_base_frame.clone(),
             });
         }
     });
+    if ui.button(tr("Live ROS map")).clicked() {
+        app.gnss.tab = crate::ui::gnss::GnssTab::RosMap;
+        app.tab = Tab::GnssDenied;
+    }
     if status.starting {
         ui.spinner();
     }

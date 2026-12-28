@@ -12,6 +12,7 @@ pub mod hud;
 pub mod logs;
 pub mod map;
 pub mod plan;
+mod ros_map;
 pub mod setup;
 pub mod sim;
 pub mod tools;

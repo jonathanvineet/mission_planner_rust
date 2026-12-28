@@ -1074,6 +1074,22 @@ pub struct RosOdometry {
     pub yaw: f64,
 }
 
+#[derive(Debug, Clone)]
+pub struct RosMap {
+    pub frame: String,
+    pub resolution_m: f64,
+    pub origin: [f64; 2],
+    pub yaw: f64,
+    pub image: Arc<egui::ColorImage>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RosMapPose {
+    pub frame: String,
+    pub position: [f64; 2],
+    pub yaw: f64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RosStatus {
     pub starting: bool,
@@ -1084,6 +1100,10 @@ pub struct RosStatus {
     pub clock: Option<(i64, f64)>,
     /// ROS-frame odometry and elapsed wall time since receipt.
     pub odometry: Option<(RosOdometry, f64)>,
+    /// Latest grid and elapsed wall time since its receipt, including latched maps.
+    pub map: Option<(Arc<RosMap>, f64)>,
+    /// Transform into the map frame and elapsed wall time since its last update.
+    pub map_pose: Option<(RosMapPose, f64)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1207,6 +1227,8 @@ pub enum Command {
     GazeboStop,
     RosStart {
         odometry: String,
+        map_topic: String,
+        base_frame: String,
     },
     RosStop,
     SimStop,

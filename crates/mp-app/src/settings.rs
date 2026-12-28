@@ -67,6 +67,8 @@ pub struct Settings {
     pub speech: bool,
     pub recent_files: Vec<String>,
     pub ros_odometry_topic: String,
+    pub ros_map_topic: String,
+    pub ros_base_frame: String,
 }
 
 impl Default for Settings {
@@ -107,6 +109,8 @@ impl Default for Settings {
             speech: false,
             recent_files: Vec::new(),
             ros_odometry_topic: "/odometry".into(),
+            ros_map_topic: "/map".into(),
+            ros_base_frame: "base_link".into(),
         }
     }
 }
