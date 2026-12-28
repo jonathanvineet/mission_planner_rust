@@ -163,6 +163,9 @@ pub(crate) struct Worker {
     epoch: Instant,
     session: Option<Session>,
     connecting: Option<Connecting>,
+    gazebo: Option<crate::gazebo::GazeboProcess>,
+    gazebo_headless: Option<bool>,
+    gazebo_status: app::GazeboStatus,
     link_error: Option<String>,
     serial_ports: Vec<app::SerialPortInfo>,
     last_ports: Option<Instant>,
@@ -216,6 +219,9 @@ impl Worker {
             epoch: now,
             session: None,
             connecting: None,
+            gazebo: None,
+            gazebo_headless: None,
+            gazebo_status: Default::default(),
             link_error: None,
             serial_ports: Vec::new(),
             last_ports: None,
@@ -268,6 +274,13 @@ impl Worker {
 
     fn shutdown(&mut self) {
         self.disconnect(false);
+        if let Some(mut gazebo) = self.gazebo.take() {
+            gazebo.stop();
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while Instant::now() < deadline && matches!(gazebo.poll(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
         for h in self.cfg.hooks.iter_mut() {
             h.shutdown();
         }
@@ -283,6 +296,108 @@ impl Worker {
             }
             Msg::Shutdown => {}
         }
+    }
+
+    fn cancel_pending_gazebo(&mut self) {
+        if self.gazebo_headless.take().is_some() {
+            self.gazebo_status.phase = app::GazeboPhase::Stopped;
+        }
+    }
+
+    fn start_gazebo(&mut self, headless: bool) {
+        if self.gazebo.is_some() || self.session.is_some() || self.connecting.is_some() {
+            self.result(
+                "Start Gazebo",
+                false,
+                "Disconnect the current session first",
+            );
+            return;
+        }
+        self.gazebo_status = app::GazeboStatus::default();
+        // Bind the same loopback endpoint used by external Gazebo, before spawning it.
+        let kind = app::ConnectionKind::GazeboIris;
+        let desc = kind.describe();
+        let cfg = self.cfg.link.clone();
+        self.open_async(desc, Some(1), false, move || {
+            let spec = convert::connection_spec(&kind)?;
+            Link::open(spec, cfg).map_err(|e| e.to_string())
+        });
+        self.gazebo_status.phase = app::GazeboPhase::Starting;
+        // A pending launch can be cancelled even before the UDP worker has opened the port.
+        self.gazebo_headless = Some(headless);
+    }
+
+    fn tick_gazebo(&mut self) {
+        use app::GazeboPhase::{Failed, Running, Starting, Stopped};
+
+        if let Some(headless) = self.gazebo_headless {
+            if self.connecting.is_some() {
+                return;
+            }
+            self.gazebo_headless = None;
+            if !self.gazebo_link() {
+                let error = self
+                    .link_error
+                    .clone()
+                    .unwrap_or_else(|| "Gazebo link closed".into());
+                self.gazebo_status.phase = Failed;
+                self.gazebo_status.error = Some(error);
+                return;
+            }
+            match crate::gazebo::GazeboProcess::start(headless) {
+                Ok(process) => {
+                    self.gazebo_status.log = Some(process.log.clone());
+                    self.gazebo = Some(process);
+                }
+                Err(error) => {
+                    self.disconnect(false);
+                    self.gazebo_status.phase = Failed;
+                    self.gazebo_status.error = Some(error);
+                }
+            }
+            return;
+        }
+
+        let ready = self.gazebo_link() && self.vehicle().is_some();
+        let Some(process) = self.gazebo.as_mut() else {
+            return;
+        };
+        let failure = match process.poll() {
+            Ok(Some(_)) if process.stopping.is_some() => None,
+            Ok(Some(exit)) => Some(format!("Gazebo launch exited ({exit})")),
+            Err(error) => Some(error.to_string()),
+            Ok(None) => {
+                if self.gazebo_status.phase == Starting {
+                    if ready {
+                        self.gazebo_status.phase = Running;
+                    } else if process.started.elapsed() > Duration::from_secs(60) {
+                        process.stop();
+                        self.gazebo_status.phase = app::GazeboPhase::Stopping;
+                        self.gazebo_status.error =
+                            Some("Timed out waiting for the Gazebo heartbeat".into());
+                    }
+                }
+                return;
+            }
+        };
+        self.gazebo = None;
+        if self.gazebo_link() {
+            self.disconnect(false);
+        }
+        if let Some(error) = failure {
+            self.gazebo_status.phase = Failed;
+            self.gazebo_status.error = Some(error);
+        } else if self.gazebo_status.error.is_some() {
+            self.gazebo_status.phase = Failed;
+        } else {
+            self.gazebo_status.phase = Stopped;
+        }
+    }
+
+    fn gazebo_link(&self) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|session| session.desc == app::ConnectionKind::GazeboIris.describe())
     }
 
     fn time_s(&self) -> f64 {
@@ -514,8 +629,25 @@ impl Worker {
         }
         use Command as C;
         match cmd {
-            C::Connect(req) => self.connect(req),
-            C::Disconnect => self.disconnect(true),
+            C::GazeboStart { headless } => self.start_gazebo(headless),
+            C::GazeboStop => {
+                if self.gazebo_headless.take().is_some() {
+                    self.disconnect(false);
+                    self.gazebo_status.phase = app::GazeboPhase::Stopped;
+                }
+                if let Some(gazebo) = self.gazebo.as_mut() {
+                    gazebo.stop();
+                    self.gazebo_status.phase = app::GazeboPhase::Stopping;
+                }
+            }
+            C::Connect(req) => {
+                self.cancel_pending_gazebo();
+                self.connect(req);
+            }
+            C::Disconnect => {
+                self.cancel_pending_gazebo();
+                self.disconnect(true);
+            }
             C::RefreshPorts => self.last_ports = None,
             C::SelectSysid(s) => {
                 if let Some(sess) = &mut self.session {
@@ -1143,6 +1275,7 @@ impl Worker {
         self.announce_vehicles();
         self.poll_jobs();
         self.poll_calibration();
+        self.tick_gazebo();
         self.tick_hooks();
         let now = Instant::now();
         if self.cfg.list_serial_ports
@@ -1656,6 +1789,7 @@ impl Worker {
         let mut snap = BackendSnapshot {
             time_s: self.time_s(),
             serial_ports: self.serial_ports.clone(),
+            gazebo: self.gazebo_status.clone(),
             ..Default::default()
         };
         snap.link = self.link_status(now, state.as_ref());

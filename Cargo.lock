@@ -3142,9 +3142,11 @@ dependencies = [
  "mp-logs",
  "mp-mavlink",
  "mp-sim",
+ "nix 0.31.4",
  "parking_lot 0.13.0",
  "proptest",
  "serde_json",
+ "tempfile",
  "ureq",
 ]
 

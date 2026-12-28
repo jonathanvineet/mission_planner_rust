@@ -120,3 +120,39 @@ fn gazebo_iris_smoke() {
     );
     assert!((row.alt - waypoint.alt).abs() < 1e-3);
 }
+
+#[test]
+#[ignore = "requires the sourced ROS and Gazebo stack and exclusive simulator ports"]
+fn managed_gazebo_start_stop_restart() {
+    use mp_app::backend::{GazeboPhase, LinkState};
+
+    let backend = LiveBackend::spawn(LiveConfig::for_tests());
+    for _ in 0..2 {
+        backend.send(Command::GazeboStart { headless: true });
+        assert!(
+            backend.wait_snapshot(Duration::from_secs(65), |snap| {
+                snap.gazebo.phase == GazeboPhase::Running && snap.vehicle.connected
+            }),
+            "managed start failed: {:?}",
+            backend.snapshot().gazebo,
+        );
+        assert!(
+            backend
+                .snapshot()
+                .gazebo
+                .log
+                .as_ref()
+                .is_some_and(|log| log.is_file())
+        );
+        require_ros_sample("/odometry", "nav_msgs/msg/Odometry");
+        backend.send(Command::GazeboStop);
+        assert!(
+            backend.wait_snapshot(Duration::from_secs(12), |snap| {
+                snap.gazebo.phase == GazeboPhase::Stopped
+                    && snap.link.state == LinkState::Disconnected
+            }),
+            "managed stop failed: {:?}",
+            backend.snapshot().gazebo,
+        );
+    }
+}

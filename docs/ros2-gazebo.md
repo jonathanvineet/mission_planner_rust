@@ -56,7 +56,11 @@ integrations/ros2_gazebo/smoke-iris.py
 To run only the test, start a fresh session with `launch-iris.sh --headless`. Leave UDP port **14550** free for the test, and run the following command from the repository root in a terminal with the same ROS setup.
 
 ```sh
-cargo test --locked -p missionplanner --test gazebo_iris -- --ignored --nocapture
+cargo test --locked -p missionplanner --test gazebo_iris -- --ignored --nocapture --exact gazebo_iris_smoke
 ```
 
 The smoke test uses the desktop backend to discover ArduCopter, fetch parameters, and write and read back one waypoint. It also waits for ROS samples on `/clock`, `/odometry`, and `/ap/v1/time`. The test writes the simulator's mission, so use a fresh session.
+
+## Start Gazebo from the desktop
+
+On Linux, launch Mission Planner RS from the same sourced terminal used for the manual workflow. Open **Simulation**, choose **Headless** if desired, and select **Start Gazebo**. Mission Planner binds its loopback MAVLink listener before starting the Iris launch. **Stop Gazebo** stops the app-owned session and closes its connection. The Simulation tab displays the launch log path for troubleshooting. The external **Connect to Gazebo** action also works with a session started on the same machine outside the app.

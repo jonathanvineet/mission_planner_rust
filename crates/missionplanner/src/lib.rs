@@ -14,6 +14,7 @@
 pub mod adsb;
 pub mod convert;
 pub mod files;
+mod gazebo;
 pub mod gnss_hook;
 pub mod hooks;
 pub mod hw_hook;

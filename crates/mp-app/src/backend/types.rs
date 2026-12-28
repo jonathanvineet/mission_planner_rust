@@ -1049,6 +1049,23 @@ pub struct ScriptInfo {
 // Snapshot, commands, events
 // ---------------------------------------------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum GazeboPhase {
+    #[default]
+    Stopped,
+    Starting,
+    Running,
+    Stopping,
+    Failed,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct GazeboStatus {
+    pub phase: GazeboPhase,
+    pub log: Option<std::path::PathBuf>,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BackendSnapshot {
     pub time_s: f64,
@@ -1063,6 +1080,7 @@ pub struct BackendSnapshot {
     pub calibration: CalibrationProgress,
     pub firmware: FirmwareStatus,
     pub sim: SimStatus,
+    pub gazebo: GazeboStatus,
     pub tlog: TelemetryLogStatus,
     pub scripts: Vec<ScriptInfo>,
     pub messages: Vec<StatusMessage>,
@@ -1162,6 +1180,10 @@ pub enum Command {
     MotorTestStopAll,
     // simulation
     SimStart(VehicleType),
+    GazeboStart {
+        headless: bool,
+    },
+    GazeboStop,
     SimStop,
     SimScenario(String),
     SimInject(Injection),

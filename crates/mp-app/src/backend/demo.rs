@@ -958,6 +958,9 @@ impl DemoCore {
                 self.motor_test_until = self.t;
                 self.calib.motor_test_message = "All motors stopped".into();
             }
+            Command::GazeboStart { .. } | Command::GazeboStop => {
+                self.toast(ToastLevel::Info, "Gazebo requires the live backend");
+            }
             Command::SimStart(v) => {
                 self.sim.running = true;
                 self.sim.vehicle_type = v;
@@ -2405,6 +2408,7 @@ impl DemoCore {
             calibration: self.calib.clone(),
             firmware,
             sim: self.sim.clone(),
+            gazebo: Default::default(),
             tlog: self.tlog.clone(),
             scripts: self.scripts.clone(),
             messages: self.messages.clone(),

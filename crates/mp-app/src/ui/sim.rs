@@ -3,8 +3,8 @@
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, grade_color};
 use crate::app::{MpApp, Tab};
 use crate::backend::{
-    Command, ConnectionKind, ConnectionRequest, GAZEBO_IRIS_MAVLINK_PORT, Injection, LinkState,
-    SCENARIOS, VehicleType,
+    Command, ConnectionKind, ConnectionRequest, GAZEBO_IRIS_MAVLINK_PORT, GazeboPhase, Injection,
+    LinkState, SCENARIOS, VehicleType,
 };
 use crate::i18n::tr;
 use egui::{RichText, Ui};
@@ -12,6 +12,7 @@ use egui::{RichText, Ui};
 pub struct SimState {
     pub vehicle: VehicleType,
     pub speed: f32,
+    pub gazebo_headless: bool,
 }
 
 impl Default for SimState {
@@ -19,6 +20,7 @@ impl Default for SimState {
         SimState {
             vehicle: VehicleType::Copter,
             speed: 1.0,
+            gazebo_headless: false,
         }
     }
 }
@@ -121,18 +123,55 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     });
 }
 
-fn show_gazebo(ui: &mut Ui, app: &MpApp) {
+fn show_gazebo(ui: &mut Ui, app: &mut MpApp) {
     common::section(ui, "ROS 2 / Gazebo");
-    ui.label(tr(
-        "Start the Iris runway launch on this machine, then connect here.",
-    ));
+    let status = app.snap.gazebo.clone();
+    let can_connect = matches!(
+        app.snap.link.state,
+        LinkState::Disconnected | LinkState::Error(_)
+    ) && !app.snap.sim.running;
+    let idle = matches!(status.phase, GazeboPhase::Stopped | GazeboPhase::Failed);
+    if cfg!(target_os = "linux") {
+        ui.horizontal_wrapped(|ui| match status.phase {
+            GazeboPhase::Stopped | GazeboPhase::Failed => {
+                if ui
+                    .add_enabled(can_connect, egui::Button::new(tr("Start Gazebo")))
+                    .clicked()
+                {
+                    app.send(Command::GazeboStart {
+                        headless: app.sim.gazebo_headless,
+                    });
+                }
+                ui.checkbox(&mut app.sim.gazebo_headless, tr("Headless"));
+            }
+            GazeboPhase::Starting | GazeboPhase::Running => {
+                if ui.button(tr("Stop Gazebo")).clicked() {
+                    app.send(Command::GazeboStop);
+                }
+                if status.phase == GazeboPhase::Starting {
+                    ui.spinner();
+                    ui.label(tr("Waiting for Gazebo heartbeat"));
+                }
+            }
+            GazeboPhase::Stopping => {
+                ui.spinner();
+                ui.label(tr("Stopping Gazebo"));
+            }
+        });
+    }
+    if let Some(error) = &status.error {
+        ui.colored_label(BAD, error);
+    }
+    if let Some(log) = &status.log {
+        ui.label(
+            RichText::new(log.display().to_string())
+                .monospace()
+                .color(MUTED),
+        );
+    }
     ui.horizontal_wrapped(|ui| {
-        let can_connect = matches!(
-            app.snap.link.state,
-            LinkState::Disconnected | LinkState::Error(_)
-        ) && !app.snap.sim.running;
         let connect = egui::Button::new(tr("Connect to Gazebo"));
-        if ui.add_enabled(can_connect, connect).clicked() {
+        if ui.add_enabled(can_connect && idle, connect).clicked() {
             app.send(Command::Connect(ConnectionRequest {
                 kind: ConnectionKind::GazeboIris,
                 target_sysid: None,

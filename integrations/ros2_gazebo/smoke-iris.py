@@ -51,7 +51,7 @@ def main():
         )
         try:
             test = subprocess.Popen(
-                [*TEST_COMMAND, "--", "--ignored", "--nocapture"],
+                [*TEST_COMMAND, "--", "--ignored", "--nocapture", "--exact", "gazebo_iris_smoke"],
                 cwd=REPOSITORY, env=env, start_new_session=True,
             )
             try:
