@@ -112,7 +112,11 @@ pub fn vehicle_snapshot(
         vehicle_type: vt,
         firmware: firmware_label(st),
         armed: st.armed,
-        mode: mode_name(vt, st.mode.number, &st.mode.name),
+        mode: if st.autopilot == mp_core::modes::Autopilot::Px4 {
+            st.mode.name.clone()
+        } else {
+            mode_name(vt, st.mode.number, &st.mode.name)
+        },
         roll: st.attitude.roll,
         pitch: st.attitude.pitch,
         yaw: st.attitude.yaw,

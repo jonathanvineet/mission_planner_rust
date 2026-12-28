@@ -526,7 +526,10 @@ impl VehicleState {
                     .contains(MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
                 self.base_mode = h.base_mode.bits();
                 self.system_status = h.system_status as u8;
-                self.mode = FlightMode::from_number(self.vehicle_type, h.custom_mode);
+                self.mode = match self.autopilot {
+                    modes::Autopilot::Px4 => FlightMode::from_px4(h.custom_mode),
+                    _ => FlightMode::from_number(self.vehicle_type, h.custom_mode),
+                };
                 self.last_heartbeat = Some(now);
                 self.link_lost = false;
             }

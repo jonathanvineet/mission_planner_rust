@@ -133,6 +133,40 @@ impl FlightMode {
             .unwrap_or_else(|| format!("Mode({number})"));
         FlightMode { number, name }
     }
+
+    /// Decode PX4's packed heartbeat custom mode while retaining the wire value.
+    pub fn from_px4(number: u32) -> Self {
+        let [_, _, main, sub] = number.to_le_bytes();
+        let name = match (main, sub) {
+            (1, _) => "Manual",
+            (2, _) => "Altitude",
+            (3, 0) => "Position",
+            (3, 1) => "Orbit",
+            (4, 1) => "Ready",
+            (4, 2) => "Takeoff",
+            (4, 3) => "Hold",
+            (4, 4) => "Mission",
+            (4, 5) => "RTL",
+            (4, 6) => "Land",
+            (4, 8) => "Follow Target",
+            (4, 9) => "Precision Land",
+            (4, 10) => "VTOL Takeoff",
+            (5, _) => "Acro",
+            (6, _) => "Offboard",
+            (7, _) => "Stabilized",
+            (8, _) => "Rattitude",
+            _ => {
+                return Self {
+                    number,
+                    name: format!("PX4 mode ({main}, {sub})"),
+                };
+            }
+        };
+        Self {
+            number,
+            name: name.into(),
+        }
+    }
 }
 
 impl std::fmt::Display for FlightMode {
@@ -482,5 +516,21 @@ mod tests {
         assert_eq!(sw_version_string(0), "0.0.0-dev");
         assert_eq!(sw_version_string(200), "0.0.0-rc");
         assert_eq!(sw_version_string(5), "0.0.0-alpha");
+    }
+}
+
+#[test]
+fn px4_custom_mode_preserves_number_and_separates_auto_submodes() {
+    for (raw, name) in [
+        (0x0006_0000, "Offboard"),
+        (0x0003_0000, "Position"),
+        (0x0103_0000, "Orbit"),
+        (0x0404_0000, "Mission"),
+        (0x0504_0000, "RTL"),
+        (0x0704_0000, "PX4 mode (4, 7)"),
+        (0, "PX4 mode (0, 0)"),
+    ] {
+        let mode = FlightMode::from_px4(raw);
+        assert_eq!((mode.number, mode.name.as_str()), (raw, name));
     }
 }
