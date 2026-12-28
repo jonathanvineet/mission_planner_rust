@@ -58,7 +58,7 @@ The desktop already handles telemetry and can issue vehicle commands. The study 
 | DroneCAN | Present | The [live hook](../crates/missionplanner/src/hw_hook.rs) supports monitoring, restart, parameter list/set/save/erase and firmware update. Extend the existing library fake-node tests to complete desktop workflows. [Device validation remains open](missionplanner.md#gaps). |
 | Scripts and extensions | Partial | [Worker](../crates/missionplanner/src/worker.rs) manages onboard scripts. [Backend hooks](../crates/missionplanner/src/hooks.rs) are compiled in. No external plugin host was found. |
 | Fleet and tools | Present | [Tools hook](../crates/missionplanner/src/tools_hook.rs) includes formation following, group commands, Follow Me, NMEA output over serial/UDP and geotagging. Export produces `location.txt`. JPEG EXIF GPS writeback is absent. |
-| ROS 2 and Gazebo | Missing | Map-file support exists separately. No runtime adapters were found. |
+| ROS 2 and Gazebo | Partial | The [Iris launch guide](ros2-gazebo.md) covers an external ROS 2/Gazebo session with MAVLink attachment from the Simulation tab and a headless smoke test. ROS topic display and app-managed sessions remain open. |
 
 ## Recommended verification order
 

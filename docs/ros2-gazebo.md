@@ -32,7 +32,13 @@ In Mission Planner, check that the vehicle heartbeat appears, the parameter tabl
 
 ## Run the end-to-end smoke test
 
-Start a fresh session with `launch-iris.sh --headless`. Leave UDP port **14550** free for the test, and run the following command from the repository root in a terminal with the same ROS setup.
+With the ROS environment sourced and UDP port **14550** free, run the headless launcher and smoke test together. The runner prints the launch log path and shuts down the processes it started.
+
+```sh
+integrations/ros2_gazebo/smoke-iris.py
+```
+
+To run only the test, start a fresh session with `launch-iris.sh --headless`. Leave UDP port **14550** free for the test, and run the following command from the repository root in a terminal with the same ROS setup.
 
 ```sh
 cargo test --locked -p missionplanner --test gazebo_iris -- --ignored --nocapture
