@@ -2,7 +2,10 @@
 
 use super::common::{self, BAD, MP_GREEN, MUTED, OK, grade_color};
 use crate::app::{MpApp, Tab};
-use crate::backend::{Command, Injection, SCENARIOS, VehicleType};
+use crate::backend::{
+    Command, ConnectionKind, ConnectionRequest, GAZEBO_IRIS_MAVLINK_PORT, Injection, LinkState,
+    SCENARIOS, VehicleType,
+};
 use crate::i18n::tr;
 use egui::{RichText, Ui};
 
@@ -23,6 +26,7 @@ impl Default for SimState {
 pub fn show(ui: &mut Ui, app: &mut MpApp) {
     let st = app.snap.sim.clone();
     egui::ScrollArea::vertical().show(ui, |ui| {
+        show_gazebo(ui, app);
         common::section(ui, tr("Simulator"));
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("Vehicle"));
@@ -114,5 +118,30 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         if ui.button(tr("Open GNSS-DENIED view →")).clicked() {
             app.tab = Tab::GnssDenied;
         }
+    });
+}
+
+fn show_gazebo(ui: &mut Ui, app: &MpApp) {
+    common::section(ui, "ROS 2 / Gazebo");
+    ui.label(tr(
+        "Start the Iris runway launch on this machine, then connect here.",
+    ));
+    ui.horizontal_wrapped(|ui| {
+        let can_connect = matches!(
+            app.snap.link.state,
+            LinkState::Disconnected | LinkState::Error(_)
+        ) && !app.snap.sim.running;
+        let connect = egui::Button::new(tr("Connect to Gazebo"));
+        if ui.add_enabled(can_connect, connect).clicked() {
+            app.send(Command::Connect(ConnectionRequest {
+                kind: ConnectionKind::GazeboIris,
+                target_sysid: None,
+            }));
+        }
+        ui.label(format!("UDP {GAZEBO_IRIS_MAVLINK_PORT}"));
+        ui.hyperlink_to(
+            tr("Gazebo setup guide"),
+            "https://github.com/jonathanvineet/mission_planner_rust/blob/main/docs/ros2-gazebo.md",
+        );
     });
 }

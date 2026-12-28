@@ -19,7 +19,7 @@ integrations/ros2_gazebo/launch-iris.sh
 
 Add `--headless` to run the Gazebo server without its GUI and RViz. Each run creates a fresh working directory and prints its path. ROS launch logs are in its `log/` subdirectory. Press Ctrl+C in the launch terminal to stop the simulation.
 
-Open Mission Planner RS and connect using **UDP** on port **14550**. The Iris launch uses MAVProxy for the SITL TCP connection and forwards MAVLink to the Mission Planner UDP listener. Close any other application listening on that UDP port before connecting. This setup runs a single simulator on the same host as Mission Planner.
+In Mission Planner RS, open **Simulation** and select **Connect to Gazebo**. The app listens on loopback UDP port **14550**. Use the connection bar to disconnect when you are done. The Iris launch uses MAVProxy for the SITL TCP connection and forwards MAVLink to the Mission Planner UDP listener. Close any other application listening on that UDP port before connecting. This setup runs a single simulator on the same host as Mission Planner.
 
 Check the simulation clock and Gazebo ground-truth odometry in another terminal with the same ROS setup.
 

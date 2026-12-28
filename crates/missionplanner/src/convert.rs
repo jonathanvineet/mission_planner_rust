@@ -267,6 +267,9 @@ pub fn connection_spec(kind: &app::ConnectionKind) -> Result<ConnectionSpec, Str
             ConnectionSpec::SerialAuto { port: port.clone() }
         }
         app::ConnectionKind::Udp { port } => ConnectionSpec::UdpServer { bind: any(*port) },
+        app::ConnectionKind::GazeboIris => ConnectionSpec::UdpServer {
+            bind: ([127, 0, 0, 1], app::GAZEBO_IRIS_MAVLINK_PORT).into(),
+        },
         app::ConnectionKind::UdpClient { host, port } => ConnectionSpec::UdpClient {
             remote: resolve(host, *port)?,
         },
@@ -809,6 +812,12 @@ mod tests {
             time_utc: 0,
         });
         assert_eq!((f.id, f.size_bytes, f.date.as_str()), (3, 1024, ""));
+        match connection_spec(&app::ConnectionKind::GazeboIris).unwrap() {
+            ConnectionSpec::UdpServer { bind } => {
+                assert_eq!(bind, ([127, 0, 0, 1], 14550).into());
+            }
+            other => panic!("expected Gazebo UDP listener, got {other:?}"),
+        }
         match connection_spec(&app::ConnectionKind::Udp { port: 14550 }).unwrap() {
             ConnectionSpec::UdpServer { bind } => assert_eq!(bind.port(), 14550),
             other => panic!("{other:?}"),

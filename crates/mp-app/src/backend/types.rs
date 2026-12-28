@@ -22,7 +22,11 @@ pub enum ConnectionKind {
     Tcp { host: String, port: u16 },
     /// TCP server listening locally.
     TcpServer { port: u16 },
+    /// Local MAVProxy output from the upstream Gazebo Iris runway launch.
+    GazeboIris,
 }
+
+pub const GAZEBO_IRIS_MAVLINK_PORT: u16 = 14550;
 
 impl ConnectionKind {
     pub fn describe(&self) -> String {
@@ -35,6 +39,7 @@ impl ConnectionKind {
             ConnectionKind::UdpClient { host, port } => format!("UDPCl {host}:{port}"),
             ConnectionKind::Tcp { host, port } => format!("TCP {host}:{port}"),
             ConnectionKind::TcpServer { port } => format!("TCP server :{port}"),
+            ConnectionKind::GazeboIris => format!("Gazebo Iris (UDP {GAZEBO_IRIS_MAVLINK_PORT})"),
         }
     }
 }
