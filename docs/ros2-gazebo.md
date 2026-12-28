@@ -82,3 +82,23 @@ Run the ROS map regression test from the repository root with Humble sourced.
 ```sh
 cargo test --locked -p missionplanner --test ros_live_map -- --ignored --nocapture
 ```
+
+## Connect to Typhon (PX4 and Fortress)
+
+Start Typhon from its own ROS 2 Humble and Gazebo Fortress workspace. Source that workspace in the terminal that launches Mission Planner RS so it joins the same ROS domain. Use the **Simulation** settings below to connect to the external ROS graph. [Typhon runbook](https://github.com/RehaanJohn/Nidar_Simulation/blob/main/docs/RUNBOOK.md)
+
+| Setting | Value |
+| --- | --- |
+| Odometry topic | `/odom` |
+| Map topic | `/map` |
+| Vehicle TF frame | `base_footprint` |
+
+Select **Connect ROS 2**, then **Live ROS map**. Typhon's SLAM Toolbox supplies the grid and its transform to `odom`. The odometry bridge supplies the rest of the transform chain from PX4. For the separate MAVLink telemetry connection, use **UDP** port **14550** in the desktop connection bar. Give that port to Mission Planner for this session if QGroundControl normally listens there. [PX4 v1.14 simulation ports](https://docs.px4.io/v1.14/en/simulation/)
+
+Use the Typhon/PX4 console for flight entry and Typhon's explorer for navigation. Mission Planner can monitor the 2D grid, vehicle pose, and PX4 telemetry. Typhon's 3D octree remains available in RViz.
+
+With Typhon running and disarmed, use this check from the Mission Planner repository root in the sourced Typhon environment. If your isolated session uses a different MAVLink destination port, set `TYPHON_MAVLINK_PORT` to that port for the test.
+
+```sh
+cargo test --locked -p missionplanner --test typhon -- --ignored --nocapture
+```
