@@ -43,7 +43,6 @@ def main():
     log_path = session / "launch.log"
     print(f"Simulation log: {log_path}", flush=True)
     env = {**os.environ, "TMPDIR": str(session)}
-    env.setdefault("ROS_LOCALHOST_ONLY", "1")
 
     with log_path.open("w") as log:
         launch = subprocess.Popen(

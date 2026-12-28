@@ -41,6 +41,12 @@ for package in ardupilot_gz_bringup ardupilot_gazebo ardupilot_sitl micro_ros_ag
     fi
 done
 
+# SDFormat resolves package://ardupilot_gazebo/... relative to a share directory.
+gazebo_share=$(ros2 pkg prefix --share ardupilot_gazebo)
+share_root=${gazebo_share%/*}
+export SDF_PATH="$share_root${SDF_PATH:+:$SDF_PATH}"
+export GZ_SIM_RESOURCE_PATH="$share_root${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+
 launch=(ros2 launch ardupilot_gz_bringup iris_runway.launch.py
     use_gz_sim_gui:="$gui" rviz:="$gui")
 if [[ $check == true ]]; then

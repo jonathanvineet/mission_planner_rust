@@ -17,6 +17,9 @@ fn require_ros_sample(topic: &str, message_type: &str) {
             "ros2",
             "topic",
             "echo",
+            "--no-daemon",
+            "--qos-reliability",
+            "best_effort",
             "--once",
             topic,
             message_type,
@@ -55,6 +58,9 @@ fn gazebo_iris_smoke() {
 
     require_ros_sample("/clock", "rosgraph_msgs/msg/Clock");
     require_ros_sample("/odometry", "nav_msgs/msg/Odometry");
+    // ArduPilot can send heartbeats before mission storage is ready. Its DDS
+    // time publisher comes online after vehicle initialization.
+    require_ros_sample("/ap/v1/time", "builtin_interfaces/msg/Time");
 
     assert!(
         backend.wait_params(Duration::from_secs(90), |params| {

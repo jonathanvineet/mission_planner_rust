@@ -4,7 +4,20 @@ Run the ArduPilot Iris runway simulation in Gazebo and connect Mission Planner R
 
 ## Prepare the simulation workspace
 
-Use Ubuntu 22.04, ROS 2 Humble, and Gazebo Harmonic. Follow the [ArduPilot ROS 2 SITL setup](https://ardupilot.org/dev/docs/ros2-sitl.html) and [Gazebo setup](https://ardupilot.org/dev/docs/ros2-gazebo.html) to build the `ardupilot_gz_bringup` workspace. The Humble/Harmonic pairing requires Harmonic-compatible `ros_gz` packages or a matching source build. Record the exact revisions after building the workspace with `vcs export --exact src > ardupilot-gz.lock.repos` from its root.
+Use Ubuntu 22.04, ROS 2 Humble, and Gazebo Harmonic. Follow the system dependency steps in the [ArduPilot ROS 2 install guide](https://ardupilot.org/dev/docs/ros2-install.html) and [Gazebo setup guide](https://ardupilot.org/dev/docs/ros2-gazebo.html). Install MAVProxy and the Micro XRCE-DDS generator at `v4.7.0`. For `ros_gz_bridge` and `ros_gz_sim`, use the Debian packages `ros-humble-ros-gzharmonic-bridge` and `ros-humble-ros-gzharmonic-sim`. The default Humble bridge targets Gazebo Fortress. The manifest also builds `sdformat_urdf` against Harmonic so the robot state publisher can load the Iris model.
+
+Use the [pinned source manifest](../integrations/ros2_gazebo/humble-harmonic.repos) when importing the overlay. Set `MP_REPOSITORY` to the absolute path of this Git checkout.
+
+```sh
+mkdir -p ~/ardu_ws/src
+cd ~/ardu_ws
+vcs import --recursive src < "$MP_REPOSITORY/integrations/ros2_gazebo/humble-harmonic.repos"
+source /opt/ros/humble/setup.bash
+export GZ_VERSION=harmonic
+rosdep install --from-paths src --ignore-src -y --skip-keys 'ros_gz_bridge ros_gz_sim'
+colcon build --base-paths src --packages-up-to ardupilot_gz_bringup \
+  --allow-overriding sdformat_urdf --cmake-args -DBUILD_TESTING=OFF
+```
 
 ## Launch and connect
 
@@ -13,6 +26,7 @@ Run these commands from the Mission Planner RS repository root. The example uses
 ```sh
 source /opt/ros/humble/setup.bash
 source ~/ardu_ws/install/setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0
 integrations/ros2_gazebo/launch-iris.sh --check
 integrations/ros2_gazebo/launch-iris.sh
 ```
@@ -21,11 +35,12 @@ Add `--headless` to run the Gazebo server without its GUI and RViz. Each run cre
 
 In Mission Planner RS, open **Simulation** and select **Connect to Gazebo**. The app listens on loopback UDP port **14550**. Use the connection bar to disconnect when you are done. The Iris launch uses MAVProxy for the SITL TCP connection and forwards MAVLink to the Mission Planner UDP listener. Close any other application listening on that UDP port before connecting. This setup runs a single simulator on the same host as Mission Planner.
 
-Check the simulation clock and Gazebo ground-truth odometry in another terminal with the same ROS setup.
+Check the simulation clock, Gazebo ground-truth odometry, and ArduPilot DDS time in another terminal with the same ROS setup. The Iris profile uses DDS domain 0 and vehicle namespace `/ap/v1`. Use standard ROS discovery so ROS nodes can discover the micro-ROS agent's DDS participant.
 
 ```sh
 ros2 topic echo /clock --once
 ros2 topic echo /odometry --once
+ros2 topic echo /ap/v1/time --once
 ```
 
 In Mission Planner, check that the vehicle heartbeat appears, the parameter table loads, and a test mission can be written and read back in the simulator.
@@ -44,4 +59,4 @@ To run only the test, start a fresh session with `launch-iris.sh --headless`. Le
 cargo test --locked -p missionplanner --test gazebo_iris -- --ignored --nocapture
 ```
 
-The smoke test uses the desktop backend to discover ArduCopter, fetch parameters, and write and read back one waypoint. It also waits for ROS samples on `/clock` and `/odometry`. The test writes the simulator's mission, so use a fresh session.
+The smoke test uses the desktop backend to discover ArduCopter, fetch parameters, and write and read back one waypoint. It also waits for ROS samples on `/clock`, `/odometry`, and `/ap/v1/time`. The test writes the simulator's mission, so use a fresh session.
