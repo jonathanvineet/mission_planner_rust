@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use egui::{Color32, ColorImage};
+use mp_app::backend::SarOverlay;
 use mp_app::backend::{BackendSnapshot, Command, RosMap, RosMapPose, RosOdometry, RosStatus};
 use parking_lot::Mutex;
 use serde::Deserialize;
@@ -27,6 +28,10 @@ struct Record {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Sample {
+    Sar(Box<SarOverlay>),
+    SarPreview {
+        rgb: String,
+    },
     Ready,
     Reset,
     Clock {
@@ -107,6 +112,8 @@ impl MapRecord {
 
 #[derive(Default)]
 struct Samples {
+    sar: Option<(Arc<SarOverlay>, Instant)>,
+    preview: Option<(Arc<ColorImage>, Instant)>,
     ready: bool,
     clock: Option<(i64, Instant)>,
     odometry: Option<(RosOdometry, Instant)>,
@@ -117,8 +124,29 @@ struct Samples {
 impl Samples {
     fn apply(&mut self, sample: Sample, received: Instant) {
         match sample {
+            Sample::Sar(data) => {
+                let report = &data.report;
+                if report.people.len() <= 100
+                    && report.trail.len() <= 2000
+                    && report.route.len() <= 2000
+                    && report.boundary.len() <= 100
+                {
+                    self.sar = Some((Arc::from(data), received));
+                }
+            }
+            Sample::SarPreview { rgb } => {
+                if rgb.len() == 172800
+                    && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(rgb)
+                    && bytes.len() == 129600
+                {
+                    self.preview =
+                        Some((Arc::new(ColorImage::from_rgb([240, 180], &bytes)), received));
+                }
+            }
             Sample::Ready => self.ready = true,
             Sample::Reset => {
+                self.sar = None;
+                self.preview = None;
                 self.clock = None;
                 self.odometry = None;
                 self.pose = None;
@@ -361,6 +389,14 @@ impl BackendHook for RosBridge {
         if let Some(process) = &self.process {
             let samples = process.samples.lock();
             let now = Instant::now();
+            snap.ros.sar = samples
+                .sar
+                .as_ref()
+                .map(|(v, t)| (v.clone(), now.saturating_duration_since(*t).as_secs_f64()));
+            snap.ros.preview = samples
+                .preview
+                .as_ref()
+                .map(|(v, t)| (v.clone(), now.saturating_duration_since(*t).as_secs_f64()));
             snap.ros.clock = samples
                 .clock
                 .map(|(ns, at)| (ns, now.saturating_duration_since(at).as_secs_f64()));
@@ -388,4 +424,38 @@ impl BackendHook for RosBridge {
     fn shutdown(&mut self) {
         self.process = None;
     }
+}
+
+#[cfg(test)]
+mod sar_tests {
+    use super::*;
+    #[test]
+    fn validate_and_clear_camera() {
+        let mut samples = Samples::default();
+        samples.apply(Sample::SarPreview { rgb: "AA==".into() }, Instant::now());
+        assert!(samples.preview.is_none());
+        let rgb = base64::engine::general_purpose::STANDARD.encode(vec![128; 129600]);
+        samples.apply(Sample::SarPreview { rgb }, Instant::now());
+        assert_eq!(samples.preview.as_ref().unwrap().0.resolution(), [240, 180]);
+        samples.apply(Sample::Reset, Instant::now());
+        assert!(samples.preview.is_none());
+    }
+}
+
+#[test]
+fn sar_bridge_round_trip() {
+    let json = serde_json::json!({
+        "version":1,"kind":"sar","frame":"map","offset":[1.0,2.0],"yaw":0.3,
+        "report":{"frame":"odom","phase":"SEARCH","elapsed":10.0,"remaining":0.83,
+        "reserve":41.0,"localization":"LiDAR + IMU","fence_state":"Inside","result_dir":"run",
+        "boundary":[[1.0,2.0]],"trail":[],"route":[],
+        "people":[{"id":"H01","xy":[0.2,2.0],"score":0.91,"evidence":"evidence/H01.jpg"}]}
+    });
+    let record: Record = serde_json::from_value(json).unwrap();
+    let mut samples = Samples::default();
+    samples.apply(record.data, Instant::now());
+    let overlay = samples.sar.as_ref().unwrap();
+    assert_eq!(overlay.0.report.people[0].id.as_deref(), Some("H01"));
+    samples.apply(Sample::Reset, Instant::now());
+    assert!(samples.sar.is_none());
 }

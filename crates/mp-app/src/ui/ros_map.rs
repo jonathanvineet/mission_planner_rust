@@ -13,6 +13,7 @@ use crate::ui::common::{self, INFO, MUTED};
 
 pub struct MapView {
     texture: Option<(Arc<RosMap>, TextureHandle)>,
+    preview: Option<(Arc<egui::ColorImage>, TextureHandle)>,
     zoom: f32,
     pan: Vec2,
 }
@@ -21,6 +22,7 @@ impl Default for MapView {
     fn default() -> Self {
         Self {
             texture: None,
+            preview: None,
             zoom: 1.0,
             pan: Vec2::ZERO,
         }
@@ -85,6 +87,60 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
         return;
     };
 
+    let overlay = ros.sar.as_ref().filter(|(s, _)| s.frame == map.frame);
+    if let Some((sar, age)) = overlay {
+        let r = &sar.report;
+        ui.horizontal(|ui| {
+            if let Some((img, seconds)) = &ros.preview
+                && *seconds < 3.
+            {
+                let preview = &mut app.gnss.ros_map.preview;
+                if preview
+                    .as_ref()
+                    .is_none_or(|(prev, _)| !Arc::ptr_eq(prev, img))
+                {
+                    *preview = Some((
+                        img.clone(),
+                        ui.ctx().load_texture(
+                            "sar-camera",
+                            egui::ImageData::Color(img.clone()),
+                            TextureOptions::LINEAR,
+                        ),
+                    ));
+                }
+                if let Some((_, texture)) = preview {
+                    ui.image((texture.id(), vec2(160., 120.)));
+                }
+            }
+            ui.vertical(|ui| {
+                let found = r.people.iter().filter(|p| p.id.is_some()).count();
+                ui.strong(format!("AirMouse  ·  {}  ·  {found}/6 confirmed", r.phase));
+                if *age > 3. {
+                    ui.colored_label(Color32::YELLOW, "Mission updates stopped");
+                }
+                ui.label(format!(
+                    "{}  ·  {}  ·  {:.0} s",
+                    r.localization, r.fence_state, r.elapsed
+                ));
+                ui.label(format!(
+                    "Battery {:.0}%  ·  Return reserve {:.0} s",
+                    r.remaining * 100.,
+                    r.reserve
+                ));
+                ui.horizontal_wrapped(|ui| {
+                    for p in &r.people {
+                        if let Some(id) = &p.id {
+                            ui.label(format!("{id} {:.0}%", p.score * 100.))
+                                .on_hover_text(format!(
+                                    "({:.2}, {:.2}) m · {}/{}",
+                                    p.xy[0], p.xy[1], r.result_dir, p.evidence
+                                ));
+                        }
+                    }
+                });
+            });
+        });
+    }
     let width = map.image.resolution()[0] as f64 * map.resolution_m;
     let height = map.image.resolution()[1] as f64 * map.resolution_m;
     ui.horizontal_wrapped(|ui| {
@@ -178,6 +234,45 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     }
     mesh.indices.extend([0, 1, 2, 0, 2, 3]);
     painter.add(Shape::mesh(mesh));
+    if let Some((sar, _)) = overlay {
+        let project = |p| {
+            let q = rotate(p, sar.yaw);
+            projection.screen([
+                q[0] + sar.offset[0] - map.origin[0],
+                q[1] + sar.offset[1] - map.origin[1],
+            ])
+        };
+        let r = &sar.report;
+        for (path, color) in [
+            (&r.boundary, Color32::GOLD),
+            (&r.trail, Color32::LIGHT_BLUE),
+            (&r.route, Color32::LIGHT_GREEN),
+        ] {
+            if path.len() > 1 {
+                painter.add(Shape::line(
+                    path.iter().copied().map(project).collect(),
+                    Stroke::new(2., color),
+                ));
+            }
+        }
+        painter.circle_stroke(project([0., 0.]), 7., Stroke::new(2., Color32::WHITE));
+        for p in &r.people {
+            let pt = project(p.xy);
+            let color = if p.id.is_some() {
+                Color32::from_rgb(22, 140, 74)
+            } else {
+                Color32::GOLD
+            };
+            painter.circle_filled(pt, 6., color);
+            painter.text(
+                pt + vec2(8., 0.),
+                egui::Align2::LEFT_CENTER,
+                p.id.as_deref().unwrap_or("?"),
+                egui::FontId::monospace(14.),
+                color,
+            );
+        }
+    }
     if let Some(pose) = pose {
         draw_vehicle(&painter, &projection, map, pose);
     }

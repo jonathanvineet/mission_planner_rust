@@ -14,6 +14,8 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
+from std_msgs.msg import String
+from sensor_msgs.msg import Image
 from tf2_ros import Buffer, TransformException, TransformListener
 
 MAX_MAP_SIDE = 4096
@@ -59,7 +61,30 @@ class Bridge(Node):
         self.create_subscription(Clock, "/clock", self.receive_clock, qos_profile_sensor_data)
         self.create_subscription(Odometry, odometry_topic, self.receive_odometry, qos_profile_sensor_data)
         self.create_timer(0.1, self.publish_samples)
+        self.create_subscription(String, "/sar/status", self.sar_status, 1)
+        self.create_subscription(Image, "/sar/preview", self.sar_preview, 1)
         emit("ready")
+
+    def sar_preview(self, image):
+        if (image.encoding == 'rgb8' and image.width == 240 and image.height == 180
+                and image.step == 720 and len(image.data) == 129600):
+            emit("sar_preview", rgb=base64.b64encode(image.data).decode("ascii"))
+
+    def sar_status(self, message):
+        if not self.map_frame or len(message.data) > 131072:
+            return
+        try:
+            report = json.loads(message.data)
+            if not isinstance(report, dict) or report.get("frame") != "odom":
+                return
+            tf = self.tf_buffer.lookup_transform(self.map_frame, "odom", Time()).transform
+            yaw = quaternion_yaw(tf.rotation)
+            if yaw is None:
+                return
+            emit("sar", frame=self.map_frame, offset=[tf.translation.x, tf.translation.y],
+                 yaw=yaw, report=report)
+        except (TransformException, ValueError, RecursionError):
+            return
 
     def receive_clock(self, message):
         now = stamp_ns(message.clock)

@@ -1090,8 +1090,41 @@ pub struct RosMapPose {
     pub yaw: f64,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct Survivor {
+    pub id: Option<String>,
+    pub xy: [f64; 2],
+    pub score: f64,
+    pub evidence: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SarReport {
+    pub phase: String,
+    pub elapsed: f64,
+    pub remaining: f64,
+    pub reserve: f64,
+    pub localization: String,
+    pub fence_state: String,
+    pub people: Vec<Survivor>,
+    pub boundary: Vec<[f64; 2]>,
+    pub trail: Vec<[f64; 2]>,
+    pub route: Vec<[f64; 2]>,
+    pub result_dir: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SarOverlay {
+    pub frame: String,
+    pub offset: [f64; 2],
+    pub yaw: f64,
+    pub report: SarReport,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RosStatus {
+    pub sar: Option<(Arc<SarOverlay>, f64)>,
+    pub preview: Option<(Arc<egui::ColorImage>, f64)>,
     pub starting: bool,
     pub connected: bool,
     pub error: Option<String>,
