@@ -1100,6 +1100,10 @@ pub struct Survivor {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct SarReport {
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub outcome: String,
     pub phase: String,
     pub elapsed: f64,
     pub remaining: f64,

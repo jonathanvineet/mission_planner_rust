@@ -275,46 +275,51 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
     let g = &snap.gnss;
     // header strip
     ui.horizontal_wrapped(|ui| {
-        common::badge(
-            ui,
-            &format!("GNSS {}", g.gnss_level.label()),
-            grade_color(g.gnss_level),
-        );
-        common::badge(
-            ui,
-            &format!("Estimator {}", g.estimator_grade.label()),
-            grade_color(g.estimator_grade),
-        );
-        common::badge(
-            ui,
-            &format!("Source set {}", g.active_set),
-            if g.source_sets
-                .get((g.active_set.clamp(1, 3) - 1) as usize)
-                .is_some_and(SourceSet::gnss_free)
-            {
-                INFO
-            } else {
-                OK
-            },
-        );
-        common::badge(
-            ui,
-            if g.vio.tracking {
-                tr("VIO tracking")
-            } else {
-                tr("VIO LOST")
-            },
-            if g.vio.tracking { OK } else { BAD },
-        );
-        common::badge(
-            ui,
-            &format!("Fallback: {}", g.fallback_state),
-            if g.fallback_state == "Monitoring" {
-                MUTED
-            } else {
-                WARN
-            },
-        );
+        if app.gnss.tab == GnssTab::RosMap && snap.ros.sar.is_some() {
+            common::badge(ui, "AirMouse · PX4 SITL", INFO);
+            ui.label("See the ROS mission report for fusion and fence status.");
+        } else {
+            common::badge(
+                ui,
+                &format!("GNSS {}", g.gnss_level.label()),
+                grade_color(g.gnss_level),
+            );
+            common::badge(
+                ui,
+                &format!("Estimator {}", g.estimator_grade.label()),
+                grade_color(g.estimator_grade),
+            );
+            common::badge(
+                ui,
+                &format!("Source set {}", g.active_set),
+                if g.source_sets
+                    .get((g.active_set.clamp(1, 3) - 1) as usize)
+                    .is_some_and(SourceSet::gnss_free)
+                {
+                    INFO
+                } else {
+                    OK
+                },
+            );
+            common::badge(
+                ui,
+                if g.vio.tracking {
+                    tr("VIO tracking")
+                } else {
+                    tr("VIO LOST")
+                },
+                if g.vio.tracking { OK } else { BAD },
+            );
+            common::badge(
+                ui,
+                &format!("Fallback: {}", g.fallback_state),
+                if g.fallback_state == "Monitoring" {
+                    MUTED
+                } else {
+                    WARN
+                },
+            );
+        }
         let unack = snap
             .alerts
             .iter()

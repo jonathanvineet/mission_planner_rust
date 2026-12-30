@@ -115,7 +115,13 @@ pub fn show(ui: &mut Ui, app: &mut MpApp) {
             ui.vertical(|ui| {
                 let found = r.people.iter().filter(|p| p.id.is_some()).count();
                 ui.strong(format!("AirMouse  ·  {}  ·  {found}/6 confirmed", r.phase));
-                if *age > 3. {
+                let ended = matches!(r.phase.as_str(), "LANDED" | "ABORT");
+                if ended {
+                    ui.label(format!("{} · {}", r.outcome, r.reason));
+                } else if !r.reason.is_empty() && r.reason != "searching" {
+                    ui.label(&r.reason);
+                }
+                if *age > 3. && !ended {
                     ui.colored_label(Color32::YELLOW, "Mission updates stopped");
                 }
                 ui.label(format!(
